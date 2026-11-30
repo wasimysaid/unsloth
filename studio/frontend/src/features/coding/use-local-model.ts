@@ -22,7 +22,18 @@ import {
 
 export type LocalModelResidency = { state: "checking" | "unloaded" | "loading" | "loaded" };
 
-export function useLocalModel(selectedId: string | null, onLoaded: () => void) {
+/** One-off outcomes of a load or unload the user asked for. They are announced
+ * once; an unload refusal never becomes the persistent `error` (model state). */
+export type LocalModelFeedback = {
+  loadFailed: (message: string, retry: () => void) => void;
+  unloadFailed: (message: string) => void;
+};
+
+export function useLocalModel(
+  selectedId: string | null,
+  onLoaded: () => void,
+  onFeedback: LocalModelFeedback,
+) {
   const [loadedModels, setLoadedModels] = useState<LoadedModelSummary[]>([]);
   const residents = useRef<LoadedModelSummary[]>([]);
   const [unloading, setUnloading] = useState(false);
@@ -43,6 +54,8 @@ export function useLocalModel(selectedId: string | null, onLoaded: () => void) {
   );
   const mounted = useRef(true);
   const loaded = useEffectEvent(onLoaded);
+  const feedback = useRef(onFeedback);
+  feedback.current = onFeedback;
 
   useEffect(() => {
     mounted.current = true;
@@ -57,6 +70,16 @@ export function useLocalModel(selectedId: string | null, onLoaded: () => void) {
       (id, error) => {
         setRevision((value) => value + 1);
         if (selected.current !== id) return;
+        if (error && mounted.current) {
+          const options = preloader.current?.active()?.options;
+          feedback.current.loadFailed(
+            error instanceof Error ? error.message : "Model loading failed.",
+            () => {
+              if (mounted.current && selected.current === id)
+                preloader.current?.select(id, options);
+            },
+          );
+        }
         setActionFailure(
           error
             ? {
@@ -184,11 +207,9 @@ export function useLocalModel(selectedId: string | null, onLoaded: () => void) {
       return true;
     } catch (reason) {
       if (mounted.current)
-        setActionFailure({
-          id: selected.current ?? "",
-          message:
-            reason instanceof Error ? reason.message : "Model unload failed.",
-        });
+        feedback.current.unloadFailed(
+          reason instanceof Error ? reason.message : "Model unload failed.",
+        );
       return false;
     } finally {
       if (mounted.current) setUnloading(false);

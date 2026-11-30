@@ -43,6 +43,8 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
   let enabled = true;
   let connectionsChanged: (() => void) | undefined;
   let download!: Parameters<typeof import("../src/features/model-picker/use-load-after-download.ts").useLoadAfterDownload>;
+  const toasts: { message: string; id: string; retry?: { label: string; onClick: () => void } }[] = [];
+  let feedback: import("../src/features/coding/use-local-model.ts").LocalModelFeedback | undefined;
   const { CodingModelSelector } = loadWithStubs<typeof Selector>(
     new URL(
       "../src/features/coding/coding-model-selector.tsx",
@@ -96,10 +98,16 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
         ComposerModelPickerContext: { Provider: "provider" },
       },
       "@/components/ui/button": { Button: "button" },
-      "lucide-react": { RefreshCw: "icon" },
+      "@/lib/toast": { toast: { error: (message: string, options: { id: string; action?: { label: string; onClick: () => void } }) => {
+        toasts.push(options.action ? { message, id: options.id, retry: options.action } : { message, id: options.id });
+      } } },
+      "lucide-react": { RefreshCw: "icon", CircleAlert: "alert-icon", X: "x-icon" },
       "./coding-layout-context": { CodingLayoutHosts: { initial: { settingsPanel: null, settingsTrigger: null, contextUsage: null } } },
       "./model-selection": selection,
-      "./use-local-model": { useLocalModel: () => ({ loadedModels: [], unloading: false, unloadAll: async () => {}, ...local, refresh: local.refresh ?? (async () => local.models) }) },
+      "./use-local-model": { useLocalModel: (_id: unknown, _loaded: unknown, reported: typeof feedback) => {
+        feedback = reported;
+        return { loadedModels: [], unloading: false, unloadAll: async () => {}, ...local, refresh: local.refresh ?? (async () => local.models) };
+      } },
       "@/features/chat": { ...downloadStaging,
         useExternalProvidersStore: Object.assign(() => enabled, {
           getState: () => ({ connectionsEnabled: enabled }),
@@ -117,12 +125,19 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
       effectCursor = 0;
       const tree = CodingModelSelector(props) as unknown as StubElement;
       const children = tree.props.children as StubElement[];
+      // Anything rendered besides the portals and the shared picker is a notice.
+      const extra = children.filter(
+        (child) => child && child.type !== "provider",
+      );
       return {
         source: children.find((child) => child && child.type === "provider")!.props.value as ComposerModelPickerSource,
-        notice: children.at(-1),
+        notice: extra.length ? extra : null,
+        className: tree.props.className as string,
       };
     },
     download: () => download,
+    toasts,
+    feedback: () => feedback!,
     connectionsChanged() { connectionsChanged?.(); },
     setConnectionsEnabled(value: boolean) { enabled = value; },
     inventoryChanged() {
@@ -179,11 +194,10 @@ test("shared composer selection keeps exact native IDs, default effort, and fail
     after.source.selection?.id,
     selection.modelIdentity("first", "same"),
   );
-  assert.ok(
-    JSON.stringify(after.notice?.props.children).includes(
-      "Native refused selection",
-    ),
-  );
+  assert.equal(after.notice, null);
+  assert.deepEqual(view.toasts, [
+    { message: "Native refused selection", id: "coding-model-selection" },
+  ]);
   const blocked = view.render({ ...props, configuring: true }).source;
   blocked.runtimeControls?.reasoning.onChange("low");
   blocked.onPick(selection.modelIdentity("second", "same"), {
@@ -223,14 +237,16 @@ test("opening Coding and editing Studio connections reread the session catalog w
   view.setConnectionsEnabled(false);
   const disabled = view.render(props);
   assert.deepEqual(disabled.source.externalModels.map((row) => row.providerName), ["native"]);
-  assert.match(JSON.stringify(disabled.notice), /Studio connections are disabled/);
+  // The Send gate and request status explain a blocked or missing selection.
+  assert.equal(disabled.notice, null);
   view.setConnectionsEnabled(true);
   connections = ["Personal"];
   view.connectionsChanged();
   await tick();
   const after = view.render(props);
   assert.deepEqual(after.source.externalModels.map((row) => row.providerName), connections);
-  assert.match(JSON.stringify(after.notice), /selected model is unavailable/i);
+  assert.equal(after.notice, null);
+  assert.equal(view.toasts.length, 0);
   assert.deepEqual(reads, [false, false, false]);
   cleanup();
   view.connectionsChanged();
@@ -612,6 +628,72 @@ test("shared picker receives every resident and ejects a non-selected model or a
   assert.deepEqual(targets, ["/models/other.gguf", undefined]);
   source.ejectAll(); await tick();
   assert.equal(all, 1);
+});
+
+test("load and unload failures are one-off toasts; only a load offers Retry", async () => {
+  const view = mount(0, {
+    models: downloadedModels,
+    loadedModels: [{ id: "repo", checkpoint: "repo", quant: "Q4" }],
+    residency: { state: "loaded" },
+    preload: () => {},
+    unload: async () => {},
+  });
+  const props = localProps(async () => {});
+  view.render(props); view.start(); await tick();
+  const refusal = "Unloading the model would interrupt a running Coding request. Stop it in Coding, then try again.";
+  view.feedback().unloadFailed(refusal);
+  let retried = 0;
+  view.feedback().loadFailed("Out of memory", () => { retried++; });
+  assert.deepEqual(view.toasts.map(({ message, id }) => [message, id]), [
+    [refusal, "coding-model-unload"],
+    ["Out of memory", "coding-model-load"],
+  ]);
+  assert.equal(view.toasts[0].retry, undefined);
+  assert.equal(view.toasts[1].retry?.label, "Retry");
+  view.toasts[1].retry?.onClick();
+  assert.equal(retried, 1);
+  const after = view.render(props);
+  assert.equal(after.notice, null);
+  assert.doesNotMatch(after.className, /flex-wrap/);
+});
+
+test("catalog failures stay quiet in the background and toast with Retry when the user opens an empty picker", async () => {
+  const view = mount();
+  let fail = true;
+  let reads = 0;
+  const props = {
+    readCatalog: async () => {
+      reads++;
+      if (fail) throw new Error("Catalog offline");
+      return [{ id: "native", name: "native", models: [] }];
+    },
+    configuration: { provider: "native", model: "gone", reasoning: null },
+    disabled: false,
+    configuring: false,
+    configure: async () => {},
+  };
+  view.render(props); view.start(); await tick();
+  view.inventoryChanged(); await tick();
+  assert.equal(reads, 2);
+  assert.equal(view.toasts.length, 0, "startup and refresh failures are quiet");
+  assert.equal(view.render(props).notice, null);
+  view.render(props).source.onOpenChange(true);
+  await tick();
+  assert.deepEqual(view.toasts.map(({ message, id }) => [message, id]), [
+    ["Catalog offline", "coding-model-catalog"],
+  ]);
+  fail = false;
+  view.toasts[0].retry?.onClick();
+  await tick();
+  assert.equal(reads, 4);
+  assert.equal(view.toasts.length, 1);
+  // A reread while choices are on hand is never announced.
+  fail = true;
+  view.render(props).source.onOpenChange(false);
+  view.render(props).source.onOpenChange(true);
+  await tick();
+  assert.equal(view.toasts.length, 1);
+  assert.equal(view.render(props).notice, null);
 });
 
 test("toggle-only thinking and preserve thinking use the same coupled controls as Chat", async () => {

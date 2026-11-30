@@ -3,6 +3,7 @@
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "@/lib/toast";
 import {
   ModelInfo,
   RunSettingsBody,
@@ -22,7 +23,6 @@ import {
   type ComposerModelPickerSource,
 } from "@/components/assistant-ui/composer-model-picker/context";
 import { getInventoryVersion, subscribeInventory } from "@/features/hub";
-import { Button } from "@/components/ui/button";
 import {
   listModels,
   useExternalProvidersStore,
@@ -52,7 +52,6 @@ export function CodingModelSelector({
   readCatalog,
   adoptResident = true,
   configuration,
-  unavailable,
   preparing,
   disabled,
   configuring,
@@ -67,7 +66,6 @@ export function CodingModelSelector({
     CodingConfiguration,
     "provider" | "model" | "reasoning" | "preserve_thinking"
   > | null;
-  unavailable?: string | null;
   preparing?: Pick<CodingConfiguration, "provider" | "model"> | null;
   disabled: boolean;
   configuring: boolean;
@@ -84,15 +82,22 @@ export function CodingModelSelector({
   const currentConfiguration = useRef(configuration);
   currentConfiguration.current = configuration;
   const lifetime = useRef<AbortController | null>(null);
-  const requestCatalog = useRef<(refresh: boolean) => void>(() => {});
+  // `announce`: the user asked (opened the picker or pressed Retry), so a
+  // failure is told once; background refreshes fail quietly and keep choices.
+  const requestCatalog = useRef<(refresh: boolean, announce?: boolean) => void>(
+    () => {},
+  );
   const [result, setResult] = useState<{
     catalog: CodingProviderChoice[];
     loading: boolean;
     ready: boolean;
-    error: string | null;
-  }>({ catalog: [], loading: true, ready: false, error: null });
-  const [error, setError] = useState<string | null>(null);
+  }>({ catalog: [], loading: true, ready: false });
   const [applying, setApplying] = useState(false);
+  // A refused or failed selection is the outcome of one pick: told once, as a
+  // toast, never left in the composer. Unavailable or blocked selections are
+  // already explained by the request status and the Send gate.
+  const fail = (message: string) =>
+    toast.error(message, { id: "coding-model-selection" });
   const read = useRef(readCatalog);
   read.current = readCatalog;
   useEffect(() => {
@@ -112,13 +117,16 @@ export function CodingModelSelector({
       })
       .catch(() => {});
     let pending: boolean | null = null;
+    let announcing = false;
     let running = false;
     async function drain() {
       if (running) return;
       running = true;
       while (pending !== null && !controller.signal.aborted) {
         const refresh = pending;
+        const announce = announcing;
         pending = null;
+        announcing = false;
         setResult((previous) => ({ ...previous, loading: true }));
         try {
           const catalog = await read.current(refresh, controller.signal);
@@ -127,25 +135,33 @@ export function CodingModelSelector({
               catalog,
               loading: pending !== null,
               ready: true,
-              error: null,
             });
         } catch (reason) {
-          if (!controller.signal.aborted)
-            setResult((previous) => ({
-              ...previous,
-              loading: pending !== null,
-              error:
-                reason instanceof Error
-                  ? reason.message
-                  : "Models could not be loaded.",
-            }));
+          if (controller.signal.aborted) continue;
+          const message =
+            reason instanceof Error
+              ? reason.message
+              : "Models could not be loaded.";
+          setResult((previous) => ({
+            ...previous,
+            loading: pending !== null,
+          }));
+          if (announce)
+            toast.error(message, {
+              id: "coding-model-catalog",
+              action: {
+                label: "Retry",
+                onClick: () => request(false, true),
+              },
+            });
         }
       }
       running = false;
     }
-    const request = (refresh: boolean) => {
+    const request = (refresh: boolean, announce = false) => {
       if (controller.signal.aborted) return;
       pending = pending === true || refresh;
+      announcing ||= announce;
       void drain();
     };
     requestCatalog.current = request;
@@ -161,7 +177,6 @@ export function CodingModelSelector({
     };
   }, []);
   const connectionsEnabled = useExternalProvidersStore((state) => state.connectionsEnabled);
-  const connectionBlocked = studioConnectionBlockedReason(configuration?.provider, connectionsEnabled);
   const selectionCatalog = useMemo(
     () => codingSelectionCatalog(result.catalog.filter(
       (provider) => !studioConnectionBlockedReason(provider.id, connectionsEnabled),
@@ -179,6 +194,16 @@ export function CodingModelSelector({
   const local = useLocalModel(
     configuration?.provider === "studio-local" ? configuration.model : null,
     () => requestCatalog.current(true),
+    // Outcomes of the user's own load/unload: transient, as in Chat.
+    {
+      loadFailed: (message, retry) =>
+        toast.error(message, {
+          id: "coding-model-load",
+          action: { label: "Retry", onClick: retry },
+        }),
+      unloadFailed: (message) =>
+        toast.error(message, { id: "coding-model-unload" }),
+    },
   );
   const localChoice =
     configuration?.provider === "studio-local"
@@ -258,15 +283,10 @@ export function CodingModelSelector({
     )
       return;
     adoptedResident.current = choice.id;
+    // Automatic adoption is not a user action: on refusal the picker simply
+    // stays unselected, with nothing announced.
     void configure({ provider: "studio-local", model: choice.id }).catch(
-      (reason: unknown) => {
-        if (!lifetime.current?.signal.aborted)
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "The loaded model could not be selected.",
-          );
-      },
+      () => {},
     );
   }, [
     adoptResident,
@@ -282,16 +302,12 @@ export function CodingModelSelector({
     configuration?.model,
     configure,
   ]);
-  const missing =
-    unavailable ||
-    (result.ready && !result.error && configuration?.model && !selected);
   async function apply(
     change: CodingConfigurationChange,
     options: LocalModelLoadOptions = {},
   ) {
     if (blocked) return;
     setApplying(true);
-    setError(null);
     try {
       await configure(change);
       if (change.provider === "studio-local" && change.model) {
@@ -306,7 +322,7 @@ export function CodingModelSelector({
           local.preload(change.model, options);
       }
     } catch (reason) {
-      setError(
+      fail(
         reason instanceof Error
           ? reason.message
           : "The model selection was not confirmed.",
@@ -328,7 +344,6 @@ export function CodingModelSelector({
       currentConfiguration.current?.provider === origin?.provider &&
       currentConfiguration.current?.model === origin?.model;
     if (!signal || signal.aborted || !isCurrent()) return;
-    setError(null);
     try {
       let choice = findLocalPickerChoice(local.models, id, meta);
       let catalog = result.catalog;
@@ -343,7 +358,7 @@ export function CodingModelSelector({
         choice = findLocalPickerChoice(inventory, id, meta);
         catalog = await read.current(true, signal);
         if (signal.aborted || !isCurrent()) return;
-        setResult({ catalog, ready: true, loading: false, error: null });
+        setResult({ catalog, ready: true, loading: false });
       }
       if (!choice)
         throw new Error(
@@ -363,7 +378,7 @@ export function CodingModelSelector({
       await apply({ provider: "studio-local", model: choice.id }, meta);
     } catch (reason) {
       if (!signal.aborted && isCurrent()) {
-        setError(
+        fail(
           reason instanceof Error
             ? reason.message
             : "The model selection failed.",
@@ -376,7 +391,6 @@ export function CodingModelSelector({
     if (blocked) return;
     const generation = ++intent.current;
     setPendingDownload(null);
-    setError(null);
     if (meta.source === "external") {
       const choice = selectionCatalog.get(id);
       if (choice)
@@ -405,7 +419,7 @@ export function CodingModelSelector({
       if (pendingDownload?.isCurrent?.() !== true) return;
       void pickLocal(id, meta, Number(pendingDownload.originModel));
     },
-    setError,
+    fail,
   );
 
   function unload(id?: string) {
@@ -420,14 +434,6 @@ export function CodingModelSelector({
     setPendingDownload(null);
     void local.unload(id === localChoice?.group ? undefined : id);
   }
-  const notice =
-    error ??
-    connectionBlocked ??
-    (settingsOpen ? null : local.error) ??
-    result.error ??
-    (missing
-      ? "The selected model is unavailable. Choose another model."
-      : null);
   const modelInfoRepoId = localChoice ? hubRepoIdFor(localChoice.group) : null;
   const loadedConfig = useMemo(
     () => (local.status ? residentModelConfig(local.status) : null),
@@ -457,7 +463,9 @@ export function CodingModelSelector({
     open: open && !disabled,
     onOpenChange: (next) => {
       setOpen(next && !blocked);
-      if (next && !open && !blocked) requestCatalog.current(false);
+      // A reread with choices on hand stays quiet; an empty picker explains itself.
+      if (next && !open && !blocked)
+        requestCatalog.current(false, !result.ready);
     },
     configRequest: null,
     onConfigRequestAdopted: () => undefined,
@@ -552,7 +560,7 @@ export function CodingModelSelector({
   ) : null;
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-1"
+      className="flex min-w-0 items-center gap-1"
       data-testid="coding-model-selector"
     >
       {hosts.settingsTrigger && !settingsOpen &&
@@ -588,36 +596,6 @@ export function CodingModelSelector({
       <ComposerModelPickerContext.Provider value={source}>
         <ComposerModelPicker />
       </ComposerModelPickerContext.Provider>
-      {notice && (
-        <span
-          role={error || result.error || missing ? "alert" : "status"}
-          className="basis-full px-2 text-xs text-muted-foreground"
-        >
-          {notice}
-          {result.error && (
-            <Button
-              variant="link"
-              size="sm"
-              disabled={blocked}
-              onClick={() => requestCatalog.current(false)}
-            >
-              Retry catalog
-            </Button>
-          )}
-          {missing && (
-            <Button
-              variant="link"
-              size="sm"
-              disabled={blocked}
-              onClick={() => {
-                void apply({});
-              }}
-            >
-              Retry model
-            </Button>
-          )}
-        </span>
-      )}
     </div>
   );
 }
