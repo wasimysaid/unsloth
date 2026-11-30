@@ -19,10 +19,12 @@ import {
 import {
   hasAnswer,
   pickOption,
-  questionChipText,
+  attentionLabels,
+  type AttentionForm,
+  type OpenQuestionForm,
   questionStatus,
 } from "./question-flow";
-import type { CodingRun, QuestionAnswerForm } from "./run-session";
+import type { CodingRun } from "./run-session";
 import type { NativeAnswer, NativeQuestion } from "./run-types";
 
 // A pointer or digit pick on a single-choice page moves on after this beat, so
@@ -31,8 +33,8 @@ const AUTO_ADVANCE_MS = 180;
 /** Marks the controls that answer the question inside the composer shell. */
 const CONTROL = "data-question-control";
 
-export interface QuestionWizard {
-  form: QuestionAnswerForm;
+interface QuestionWizard {
+  form: OpenQuestionForm;
   ids: { heading: string; status: string; answer: string };
   index: number;
   count: number;
@@ -64,7 +66,7 @@ export function useQuestionWizard({
   focus,
   onReleaseFocus,
 }: {
-  form: QuestionAnswerForm | null;
+  form: OpenQuestionForm | null;
   run: CodingRun | null;
   /** The current live view holds answer authority for this exact question. */
   live: boolean;
@@ -472,7 +474,7 @@ export function QuestionAnswerButton({ wizard }: { wizard: QuestionWizard }) {
 
 /** A quiet transcript line for a question no longer asked by the composer whose
  * answer is unconfirmed or no longer live. */
-export function QuestionChip({ form }: { form: QuestionAnswerForm }) {
+export function QuestionChip({ form }: { form: AttentionForm }) {
   return (
     <div
       className="flex min-h-8 min-w-0 items-center gap-2 rounded-xl border border-border/70 px-3 py-1.5 text-[13px] leading-5"
@@ -493,7 +495,7 @@ export function QuestionChip({ form }: { form: QuestionAnswerForm }) {
       </span>
       <span className="sr-only">, </span>
       <span className="min-w-0 truncate text-foreground/85">
-        {questionChipText(form)}
+        {attentionLabels[form.status]}
       </span>
     </div>
   );

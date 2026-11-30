@@ -206,7 +206,7 @@ test("rendered question controls and submission preserve long native IDs, labels
     const target = currentTarget(h.run);
     h.run.editAnswer(target, input);
     const html = renderToStaticMarkup(React.createElement(Composer, {
-      form: h.run.getSnapshot().answerForms[0], run: h.run, live: true, focus: false,
+      form: questionFlow.composerQuestionForm(h.run.getSnapshot()), run: h.run, live: true, focus: false,
     }));
     assert.doesNotMatch(html, /<form\b/, "the composer's own form is the only form");
     assert.equal(/\bmaxlength=/i.test(html), false, "the textarea must not impose an independent answer cap");
@@ -801,7 +801,6 @@ test("tool approvals and answered questions never take the question slot", async
     const answered = { ...state, rows: [{ id: "answer", kind: "user" as const, text: "x",
       answer: { request_id: form.target.request_id, user_request_id: form.target.user_request_id, answers } }] };
     assert.equal(questionFlow.composerQuestionForm(answered), null);
-    assert.deepEqual(questionFlow.unansweredQuestionForms(answered), []);
     const approval = { ...state, answerForms: [{ ...form, question: { ...form.question,
       approval: { tool: "shell", cwd: "/project", reason: "", input: null } } }] };
     assert.equal(questionFlow.composerQuestionForm(approval), null);

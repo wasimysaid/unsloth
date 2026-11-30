@@ -28,44 +28,45 @@ const answered = (
       row.answer.user_request_id === form.target.user_request_id,
   );
 
-/** Questions (not tool approvals) whose native answer row is not shown yet. */
-export function unansweredQuestionForms(
-  state: Pick<CodingRunState, "answerForms" | "rows" | "viewingEarlier">,
-): QuestionAnswerForm[] {
+type QuestionState = Pick<CodingRunState, "answerForms" | "rows">;
+export type OpenQuestionForm = QuestionAnswerForm & {
+  status: "waiting" | "error" | "submitting" | "uncertain";
+};
+
+function openQuestion(forms: QuestionAnswerForm[]) {
+  return forms
+    .filter(
+      (form): form is OpenQuestionForm =>
+        form.status !== "accepted" && form.status !== "inactive",
+    )
+    .at(-1);
+}
+
+function unansweredQuestions(state: QuestionState) {
   return state.answerForms.filter(
-    (form) =>
-      !form.question.approval &&
-      !(state.viewingEarlier && form.status === "accepted") &&
-      !answered(state, form),
+    (form) => !form.question.approval && !answered(state, form),
   );
 }
 
-/** The one question the composer asks: the latest still open for an answer. */
-export function composerQuestionForm(
-  state: Pick<CodingRunState, "answerForms" | "rows" | "viewingEarlier">,
-): QuestionAnswerForm | null {
-  return (
-    unansweredQuestionForms(state)
-      .filter((form) =>
-        ["waiting", "error", "submitting", "uncertain"].includes(form.status),
-      )
-      .at(-1) ?? null
-  );
+export function composerQuestionForm(state: QuestionState) {
+  return openQuestion(unansweredQuestions(state)) ?? null;
 }
 
-/**
- * Questions that need attention outside the composer: no longer live or
- * unconfirmed, and not the one the composer is asking. An ordinary pending
- * question gets no transcript marker (the native row and composer say it).
- */
-export function questionsNeedingAttention(
-  state: Pick<CodingRunState, "answerForms" | "rows" | "viewingEarlier">,
-): QuestionAnswerForm[] {
-  const asking = composerQuestionForm(state);
-  return unansweredQuestionForms(state).filter(
-    (form) =>
-      form !== asking &&
-      ["inactive", "uncertain", "error"].includes(form.status),
+export const attentionLabels = {
+  inactive: "No longer live · answer unconfirmed",
+  uncertain: "Answer delivery unconfirmed",
+  error: "Answer not accepted",
+};
+export type AttentionForm = QuestionAnswerForm & {
+  status: keyof typeof attentionLabels;
+};
+
+export function questionsNeedingAttention(state: QuestionState) {
+  const forms = unansweredQuestions(state);
+  const current = openQuestion(forms);
+  return forms.filter(
+    (form): form is AttentionForm =>
+      form !== current && form.status in attentionLabels,
   );
 }
 
@@ -93,42 +94,17 @@ export function pickOption(
 }
 
 /** The status line under an open question. Empty while simply waiting. */
-export function questionStatus(
-  form: QuestionAnswerForm,
-  live: boolean,
-): string {
+export function questionStatus(form: OpenQuestionForm, live: boolean): string {
   switch (form.status) {
-    case "accepted":
-      return "Accepted · confirmed by Mimir";
     case "submitting":
       return "Submitting… waiting for native acceptance";
     case "uncertain":
       return "Answer delivery unconfirmed · reconciling native state";
-    case "inactive":
-      return "Question no longer live · draft retained";
     default:
       if (!live)
         return "Answer controls unavailable until native state is confirmed";
       return form.status === "error"
         ? "Answer not accepted · review the error and draft"
         : "";
-  }
-}
-
-/** The quiet transcript line for a question that needs attention. */
-export function questionChipText(form: QuestionAnswerForm): string {
-  switch (form.status) {
-    case "accepted":
-      return "Answered · waiting for Mimir to record it";
-    case "submitting":
-      return "Submitting your answer…";
-    case "uncertain":
-      return "Answer delivery unconfirmed";
-    case "inactive":
-      return "No longer live · answer unconfirmed";
-    case "error":
-      return "Answer not accepted";
-    default:
-      return "Awaiting your answer";
   }
 }
