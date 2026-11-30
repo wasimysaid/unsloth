@@ -77,14 +77,14 @@ def input_scenarios(page, context, base, provider, project, report, scenario, sn
 
     files = page.get_by_label("Image files", exact = True)
     files.set_input_files({"name": "bad.svg", "mimeType": "image/svg+xml", "buffer": b"<svg/>"})
-    expect(page.get_by_role("alert").filter(has_text = "PNG, JPEG, WebP or GIF images only")).to_be_visible()
+    expect(page.locator("[data-sonner-toast]").filter(has_text = "PNG, JPEG, WebP or GIF images only")).to_be_visible()
     files.set_input_files({"name": "corrupt.png", "mimeType": "image/png", "buffer": PNG[:8] + b"invalid"})
-    expect(page.get_by_role("alert").filter(has_text = "cannot be decoded")).to_be_visible()
+    expect(page.locator("[data-sonner-toast]").filter(has_text = "cannot be decoded")).to_be_visible()
     # The composer's per-image bound is 10 MiB (input.ts MAX_IMAGE_BYTES).
     files.set_input_files({"name": "huge.png", "mimeType": "image/png", "buffer": PNG[:8] + b"x" * (10 * 1024 * 1024)})
-    expect(page.get_by_role("alert").filter(has_text = "at most 10 MiB")).to_be_visible()
+    expect(page.locator("[data-sonner-toast]").filter(has_text = "at most 10 MiB")).to_be_visible()
     expect(page.get_by_role("list", name = "Attached images")).to_have_count(0)
-    scenario("A2-image-rejections", "SVG, corrupt PNG and oversized image remain explicit actionable composer failures, no accepted attachment or native request")
+    scenario("A2-image-rejections", "SVG, corrupt PNG and oversized image show a validation toast, no accepted attachment or native request")
     files.set_input_files({"name": "visual.png", "mimeType": "image/png", "buffer": PNG})
     inspect = page.get_by_role("button", name = "Inspect visual.png", exact = True)
     expect(inspect).to_be_visible()

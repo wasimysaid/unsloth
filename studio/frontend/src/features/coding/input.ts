@@ -492,7 +492,7 @@ export function createInputDraft() {
           filename: `Restored image ${index + 1}`,
           bytes: Math.floor((image.data.length * 3) / 4),
         })),
-      });
+      }, input.text);
     },
   };
 }

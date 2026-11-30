@@ -34,21 +34,23 @@ export interface PendingUserMessage {
 export function pendingUserMessage(
   state: Pick<
     CodingRunState,
-    "acceptedSubmission" | "rows" | "viewingEarlier"
+    "acceptedSubmission" | "uncertainSubmission" | "native" | "rows" | "viewingEarlier"
   > | null,
 ): PendingUserMessage | null {
-  const accepted = state?.acceptedSubmission;
-  if (
-    !accepted ||
-    state?.viewingEarlier ||
-    state?.rows.some(
-      (row) => row.kind === "user" && row.request_id === accepted.requestId,
-    )
-  ) return null;
+  if (!state || state.viewingEarlier) return null;
+  const pending = state.uncertainSubmission;
+  const accepted = state.acceptedSubmission;
+  const input = pending ?? accepted?.input;
+  if (!input || input.delivery) return null;
+  const requestId = pending
+    ? state.native?.requests.find((request) => request.submission_key === pending.key)?.id
+    : accepted?.requestId;
+  if (requestId && state.rows.some((row) => row.kind === "user" && row.request_id === requestId))
+    return null;
   return {
-    key: `pending-user:${accepted.requestId}`,
-    text: accepted.input.text,
-    imageCount: pendingImageCount(accepted.input),
+    key: `pending-user:${input.key}`,
+    text: input.text,
+    imageCount: pendingImageCount(input),
   };
 }
 

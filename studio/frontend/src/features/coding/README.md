@@ -388,9 +388,11 @@ is removed only after confirmed acceptance/native request identity or explicit
 pre-admission rejection; read/write/readback/cleanup failures disable sending.
 If storage fails before HTTP, the eagerly-cleared assistant-ui composer text is
 retained separately as a **known-unsent draft**, not a transcript row or uncertain
-submission. A selectable, read-only `coding-unsent-draft` field lets the user copy it
+submission. A selectable, read-only `coding-unsent-draft` field in the transcript lets the user copy it
 before leaving/reopening. This draft is in-memory only because storage failed;
 nothing is sent or retried automatically.
+
+During a send, the transcript shows the outgoing message while awaiting its native row. Delivery uncertainty appears below it with Retry only after an unconfirmed response.
 
 Reload/reopen restores pending metadata, never automatically replays the prompt,
 and blocks new input. Only after a reconstructed, non-recovering native view may
@@ -442,7 +444,7 @@ retain their original errors.
 
 Stable browser evidence selectors: `coding-disconnect-banner`,
 `coding-delivery-recovery` (with `data-submission-key`), `coding-retry-submission`,
-`coding-submission-recovered`, `coding-submission-storage-error`, `coding-unsent-draft`,
+`coding-delivery-recovery`, `coding-submission-storage-error`, `coding-unsent-draft`,
 `coding-action-reconciliation`, and `coding-opening-reconciliation`.
 
 ## Autonomous goals (#240)
@@ -652,16 +654,32 @@ identity and memoized components skip work.
 
 Activity groups always have a title row, even for one call ("Thought 2 times · Ran
 1 command · read 1 file"); it stays quiet when calls failed (the count and the
-failed rows say so) and shimmers while live. Header chevron, tool icons and agent
-icons share one gutter: each row's icon sits on the group's trunk, which breaks
-around the icon, continues alongside expanded output and ends at the last row's
-icon (no elbow connectors). Verb and argument sit on one line in the summary's text
-column — a shell call's argument is its bounded `tool.argument` command, other
-subjects come from the native title, file paths are a basename chip titled with
-the full path — and the whole row brightens on hover. A caret follows the text
-(shown on hover/focus and while open); the row expands, in the same text column,
-to the full command and its verbatim output, or a colored diff. Failed rows are
-tinted; cancelled/interrupted keep their status word. A delegation launch
+failed rows say so) and shimmers while live. Rows hang off a tree: the trunk runs
+under the title's chevron and each 32px row bends (6px radius) into a branch that
+stops just short of its 16px icon; the last row's trunk ends in its elbow, others
+continue past expanded output. Each row draws its connector as one SVG, so the
+lines stay crisp at any height. Verb and argument sit on one line in the text
+column — a shell call's argument is its bounded `tool.argument` command (a saved
+result without input keeps its call's argument), other subjects come from the
+native title, file paths are a basename chip titled with the full path. The verb
+is the same for every status (a shell call is "Run" while running and after), so
+completion never shifts the command; only the subject truncates, and the caret
+after it is always laid out (shown on hover/focus and while open). The row expands
+in the text column to the full command and its verbatim output, or a colored diff.
+Failed rows are tinted; cancelled/interrupted keep their status word.
+
+A tool call arriving in a live group reveals once: its slot grows open, its
+connector draws trunk then elbow, then icon and text rise 4px into place; a row
+joining a tree first grows the previous row's trunk toward it, and a wholly new
+group shows its title first (rows start 90ms later, 65ms apart). Arrival is
+decided once per invocation identity, recorded in the transcript's disclosure
+memory and latched on the element, so nothing replays: rows present in the
+transcript's first populated frame, history pages, reopened or remounted groups,
+settled groups and the live-to-saved swap (same invocation key) stay still.
+Thinking rows never arrive, since their live and saved identities differ. Both
+OS reduced motion and Studio's reduced-motion setting turn the reveal off. A fast tool keeps its group open until the connector finishes drawing. The reader can still collapse it immediately.
+
+A delegation launch
 (native `agent` tool) is one quiet **Agent** row on the activity-header column
 (icon, description, faint model, failure status or spinner, ↗) with no border or
 tinted fill; the whole row opens the inspector (`aria-expanded` reflects it) and
@@ -673,8 +691,8 @@ only the growing tail, repaired unfinished syntax and a short fade for new words
 A **Working…** line with elapsed time shows while a request runs and nothing
 streams at the tail.
 
-Layout: a header with the conversation title; a full-height transcript; a bottom
-dock with only actionable notices, the current plan and goal, command feedback, the
+Layout: a header with the conversation title; a full-height transcript with delivery recovery and command feedback at its tail; a bottom
+dock with question, approval and plan decisions, the current goal, the
 composer (attach, prompt, model chip, Send/Stop) and a footer (folder, Plan mode
 chip, compaction, context ring). The runtime notice appears only when the Mimir
 process needs attention and offers **Restart Mimir**. Stable selectors:

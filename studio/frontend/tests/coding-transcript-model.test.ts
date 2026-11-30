@@ -641,14 +641,17 @@ test("accepted input is a transient user presentation until its native row arriv
       image_manifest: [{ mime_type: "image/png", length: 12, sha256: "digest" }],
     },
   };
-  const state = { acceptedSubmission, rows: [], viewingEarlier: false };
+  const state = { acceptedSubmission, uncertainSubmission: null, native: null, rows: [], viewingEarlier: false };
   assert.deepEqual(pendingUserMessage(state), {
-    key: "pending-user:request-pending", text: "hi", imageCount: 1,
+    key: "pending-user:submission", text: "hi", imageCount: 1,
   });
   assert.equal(pendingUserMessage({ ...state, viewingEarlier: true }), null);
   assert.equal(pendingUserMessage({ ...state, acceptedSubmission: null }), null);
   const native: CodingRow = { id: "native-user", kind: "user", request_id: "request-pending", text: "hi" };
   assert.equal(pendingUserMessage({ ...state, rows: [native] }), null);
+  const sending = { ...state, acceptedSubmission: null, uncertainSubmission: acceptedSubmission.input };
+  assert.deepEqual(pendingUserMessage(sending), pendingUserMessage(state));
+  assert.equal(pendingUserMessage({ ...sending, uncertainSubmission: { ...acceptedSubmission.input, delivery: "queue" } }), null);
   assert.equal(state.rows.length, 0);
 });
 

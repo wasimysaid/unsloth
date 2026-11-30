@@ -1,22 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-/** Known-unsent text, selectable even while failed storage disables the composer. */
-export function CodingUnsentDraft({ text }: { text: string }) {
+import { useSyncExternalStore } from "react";
+import type { CodingInput, CodingInputDraft } from "./input";
+
+export function CodingUnsentDraft({
+  input, draft, canEdit, onRestore,
+}: {
+  input: CodingInput;
+  draft: CodingInputDraft;
+  canEdit: boolean;
+  onRestore: () => void;
+}) {
+  const current = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
+  const occupied = Boolean(current.text || current.images.length || current.reading.length);
   return (
-    <section
-      className="space-y-2 rounded-2xl border border-border/60 p-3 text-xs"
-      aria-label="Unsent prompt recovery"
-    >
-      <p className="font-medium">Not sent · copy your message below.</p>
+    <div className="ml-auto w-fit max-w-[85%] text-right" data-testid="coding-input-recovery">
       <textarea
-        aria-label="Unsent coding prompt"
+        readOnly
+        aria-label="Unsent message"
+        className="block field-sizing-content max-h-52 w-full min-w-32 resize-none bg-transparent text-left"
+        rows={1}
         data-testid="coding-unsent-draft"
-        className="max-h-40 w-full resize-y rounded-lg border border-border bg-background p-2 text-sm"
-        readOnly={true}
-        rows={3}
-        value={text}
+        value={input.text}
       />
-    </section>
+      <span className="text-muted-foreground">Not sent</span>
+      <button
+        type="button"
+        className="ml-2 text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50"
+        disabled={!canEdit || occupied}
+        title={occupied ? "Clear the current draft to restore this input." : undefined}
+        onClick={() => {
+          draft.restore(input);
+          onRestore();
+        }}
+      >
+        Restore input
+      </button>
+    </div>
   );
 }

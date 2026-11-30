@@ -71,6 +71,7 @@ function text(value: unknown): string {
 const composer = loadWithStubs<typeof Composer>(
   new URL("../src/features/coding/coding-composer.tsx", import.meta.url),
   {
+    "@/lib/toast": { toast: { error() {} } },
     "react/jsx-runtime": stubJsxRuntime(),
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/dialog": {

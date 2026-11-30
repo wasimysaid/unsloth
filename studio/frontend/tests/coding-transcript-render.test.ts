@@ -318,7 +318,9 @@ test("tool rows show the verb with its argument, and groups are titled even for 
     }),
   );
   assert.match(live, /coding-shimmer/, "a live group title shimmers");
-  assert.match(live, /Running<\/span>/);
+  // One verb whatever the status: completion never shifts the command.
+  assert.match(live, /coding-shimmer">Run<\/span>/);
+  assert.doesNotMatch(live, /Running<\/span>/);
   assert.match(live, /head -100/);
   assert.match(live, /title="crates\/mimir-cli\/src\/main.rs"[^>]*>main.rs</);
 });
@@ -401,37 +403,30 @@ test("delegated agents are quiet inspectable rows, not bordered cards", () => {
   assert.match(markup, /Failed<\/span>/);
 });
 
-test("an open tool group is one column: icons on the trunk under the chevron, output under the summary", () => {
-  const tool = (id: string, status: string, output: string): CodingRow => ({
-    id,
-    kind: "tool",
+const shellRow = (id: string, status: string, output: string): CodingRow => ({
+  id,
+  kind: "tool",
+  request_id: "request",
+  tool: {
+    invocation_id: id,
+    call_id: `call-${id}`,
     request_id: "request",
-    tool: {
-      invocation_id: id,
-      call_id: `call-${id}`,
-      request_id: "request",
-      name: "shell",
-      title: "Run command",
-      argument: `echo ${id}`,
-      status,
-      output,
-      clipped: false,
-      quiet: false,
-      row_group: null,
-      display_kind: "shell",
-    },
-  });
-  const blocks = projectTranscript(
-    [tool("one", "completed", "one\n"), tool("two", "failed", "boom\n")],
-    latestWindow(),
-  );
-  assert.equal(blocks.length, 1);
-  // The reader opened the settled group and its last (failed) call.
-  const memory = new Map([
-    [blocks[0].key, true],
-    ["invocation:two", true],
-  ]);
-  const markup = renderToStaticMarkup(
+    name: "shell",
+    title: "Run command",
+    argument: `echo ${id}`,
+    status,
+    output,
+    clipped: false,
+    quiet: false,
+    row_group: null,
+    display_kind: "shell",
+  },
+});
+const renderGroup = (
+  blocks: ReturnType<typeof projectTranscript>,
+  memory: Map<string, boolean>,
+) =>
+  renderToStaticMarkup(
     React.createElement(
       toolReport.DisclosureMemory,
       { value: memory },
@@ -441,26 +436,145 @@ test("an open tool group is one column: icons on the trunk under the chevron, ou
       }),
     ),
   );
+const rowsOf = (markup: string): [string, string, ...string[]] => {
+  const rows = markup.match(/data-reading-key="invocation:[\s\S]*?(?=data-reading-key="invocation:|$)/g) ?? [];
+  assert.ok(rows.length >= 2, "two rows rendered");
+  return rows as [string, string, ...string[]];
+};
+
+test("tool rows branch off the trunk with elbows; output stays in the text column", () => {
+  const blocks = projectTranscript(
+    [shellRow("one", "completed", "one\n"), shellRow("two", "failed", "boom\n")],
+    latestWindow(),
+  );
+  assert.equal(blocks.length, 1);
+  // The reader opened the settled group and its last (failed) call.
+  const markup = renderGroup(
+    blocks,
+    new Map([
+      [blocks[0].key, true],
+      ["invocation:two", true],
+    ]),
+  );
   assert.match(markup, /Ran 2 commands · 1 failed/);
-  // Header chevron and row icons share the gutter column.
-  const header = markup.match(/<button[^>]*data-reading-control="activity:[^"]*"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
-  assert.match(header, /<span class="flex w-5\.75 shrink-0 justify-center">/);
-  const rows = markup.match(/data-testid="coding-tool-row"[\s\S]*?(?=data-testid="coding-tool-row"|$)/g) ?? [];
+  // The header chevron is centered on the trunk (x 12.5).
+  assert.match(markup, /<span class="flex w-6\.25 shrink-0 justify-center"><svg[^>]*lucide-chevron-down/);
+  const rows = rowsOf(markup);
   assert.equal(rows.length, 2);
+  const elbow = 'd="M12.5 0V10.5Q12.5 16.5 18.5 16.5H28"';
   for (const row of rows) {
-    assert.match(row, /<span class="flex w-5\.75 shrink-0 justify-center"><svg/);
-    assert.doesNotMatch(row, /rounded-bl/, "no elbow connector");
+    assert.ok(row.includes(elbow), "every row bends into its own branch");
+    assert.match(row, /class="relative min-w-0 pl-14"/);
+    assert.match(row, /lucide-square-terminal absolute -left-6 top-2 size-4/);
   }
-  // The trunk continues past the first row and ends at the last row's icon.
-  assert.match(rows[0], /top-6\.5 w-px/);
-  assert.doesNotMatch(rows[1], /top-6\.5 w-px/);
-  // Only the opened call is expanded; its output sits in the text column and is
-  // labelled by the toggle that controls it.
+  // The trunk continues past the first row and ends in the last row's elbow.
+  assert.match(rows[0], /data-rail="trunk"[\s\S]*data-rail-continue=""/);
+  assert.match(rows[1], /data-rail="end"/);
+  assert.doesNotMatch(rows[1], /data-rail-continue/);
+  // Only the opened call is expanded, inside the padded text column.
   assert.match(rows[0], /aria-expanded="false"/);
-  assert.match(rows[1], /aria-expanded="true" aria-controls="([^"]+)"[\s\S]*id="\1" class="min-w-0 pb-2 pl-7\.25"/);
+  assert.match(rows[1], /aria-expanded="true" aria-controls="([^"]+)"[\s\S]*id="\1" class="min-w-0 pb-2"/);
   assert.match(rows[1], /boom/);
   assert.doesNotMatch(rows[0], /aria-label="Tool output"/);
-  // The caret follows the text instead of sitting at the far edge.
-  assert.doesNotMatch(markup, /ml-auto size-3\.5/);
   assert.match(rows[1], /text-destructive/);
+  // Settled history never animates.
+  assert.doesNotMatch(markup, /coding-arrive|data-arriving/);
+});
+
+test("rows arriving in a live group reveal once, staggered; seen, baseline and settled rows never replay", () => {
+  const rows = [shellRow("a", "completed", ""), shellRow("b", "running", "")];
+  const live = projectTranscript(rows, latestWindow("request"));
+  assert.equal(live.length, 1);
+  assert.equal((live[0] as { live: boolean }).live, true);
+
+  // Before the transcript's first populated frame: the baseline, no motion.
+  assert.doesNotMatch(renderGroup(live, new Map()), /coding-arrive/);
+
+  // A wholly new group after attach: title first, then rows 90ms + 65ms apart.
+  const fresh = renderGroup(live, new Map([["arrival:attached", true]]));
+  assert.match(fresh, /<div class="coding-arrive" style="--arrive-delay:0ms"><button[^>]*data-reading-control="activity:/);
+  const [first, second] = rowsOf(fresh);
+  assert.match(first, /^data-reading-key="invocation:a" class="coding-arrive" style="--arrive-delay:90ms"/);
+  assert.match(second, /^data-reading-key="invocation:b" class="coding-arrive" data-predecessor="" style="--arrive-delay:155ms"/);
+  // The first row's trunk grows toward the arriving second row on its clock.
+  assert.match(first, /data-rail-continue="" data-arriving="" style="--arrive-delay:155ms"/);
+
+  // One new call joining a known group: only it arrives, without the title delay.
+  const joined = renderGroup(
+    live,
+    new Map([
+      ["arrival:attached", true],
+      ["arrival:invocation:a", true],
+    ]),
+  );
+  assert.doesNotMatch(joined, /<div class="coding-arrive"[^>]*><button[^>]*activity:/);
+  const [kept, arriving] = rowsOf(joined);
+  assert.doesNotMatch(kept, /^data-reading-key="invocation:a" class="coding-arrive"/);
+  assert.match(arriving, /^data-reading-key="invocation:b" class="coding-arrive" data-predecessor="" style="--arrive-delay:0ms"/);
+
+  // Remounts (history paging, reopen, live-to-saved) of seen rows stay still.
+  const seen = new Map([
+    ["arrival:attached", true],
+    ["arrival:invocation:a", true],
+    ["arrival:invocation:b", true],
+  ]);
+  assert.doesNotMatch(renderGroup(live, seen), /coding-arrive|data-arriving/);
+  // A settled group never arrives, even if unseen.
+  const settled = projectTranscript(
+    [shellRow("a", "completed", ""), shellRow("b", "completed", "")],
+    latestWindow(),
+  );
+  assert.equal((settled[0] as { live: boolean }).live, false);
+  assert.doesNotMatch(
+    renderGroup(settled, new Map([["arrival:attached", true], [settled[0].key, true]])),
+    /coding-arrive|data-arriving/,
+  );
+});
+
+test("thinking never arrives, so a thinking row re-keyed at its checkpoint cannot replay the group", () => {
+  const thinking = (id: string): CodingRow => ({
+    id,
+    kind: "reasoning",
+    request_id: "request",
+    text: "Checking the tree",
+  });
+  const tool = shellRow("t", "running", "");
+  // Live: provisional thinking identity; saved: the entry identity.
+  const saved = projectTranscript([thinking("entry-1"), tool], latestWindow("request"));
+  const memory = new Map([
+    ["arrival:attached", true],
+    ["arrival:row:live:request:0", true],
+    ["arrival:invocation:t", true],
+  ]);
+  const markup = renderGroup(saved, memory);
+  assert.match(markup, /data-testid="coding-reasoning"/);
+  assert.doesNotMatch(markup, /coding-arrive|data-arriving/);
+  // A brand-new group led by thinking still reveals its title and the call.
+  const fresh = renderGroup(
+    projectTranscript([thinking("entry-2"), shellRow("u", "running", "")], latestWindow("request")),
+    new Map([["arrival:attached", true]]),
+  );
+  assert.match(fresh, /<div class="coding-arrive" style="--arrive-delay:0ms"><button/);
+  assert.doesNotMatch(fresh, /data-reading-key="row:entry-2" class="coding-arrive"/);
+  assert.match(fresh, /data-reading-key="invocation:u" class="coding-arrive" data-predecessor="" style="--arrive-delay:90ms"/);
+});
+
+test("arrival motion is disabled under both reduced-motion settings", async () => {
+  const css = await import("node:fs").then((fs) =>
+    fs.readFileSync(new URL("../src/index.css", import.meta.url), "utf8"),
+  );
+  for (const block of [
+    css.slice(css.indexOf("@media (prefers-reduced-motion: reduce) {\n\t.coding-shimmer")),
+    css.slice(css.indexOf("html.force-reduced-motion\n\t:is(\n\t\t.coding-shimmer")),
+  ]) {
+    const rule = block.slice(0, block.indexOf("}"));
+    for (const selector of [
+      ".coding-arrive,",
+      ".coding-arrive [data-rail-in]",
+      ".coding-arrive [data-row-content]",
+      "[data-rail-continue][data-arriving]",
+    ])
+      assert.ok(rule.includes(selector), `${selector} in ${rule}`);
+    assert.match(block, /animation: none/);
+  }
 });

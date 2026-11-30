@@ -202,7 +202,7 @@ test("turning off Studio connections preserves an unsent prompt in an open sessi
   await h.start(state);
   assert.equal(await h.run.send("hello"), false);
   assert.deepEqual(h.submissions, []);
-  assert.equal(h.run.getSnapshot().unsentDraft, "hello");
+  assert.equal(h.run.getSnapshot().rejectedSubmission?.text, "hello");
   enabled = true;
   assert.equal(await h.run.send("hello"), true);
   assert.equal(h.submissions.length, 1);
@@ -2033,7 +2033,7 @@ test("delivery identity is durable before HTTP and survives reload without autom
   await h.event({ type: "state", state: interrupted });
   assert.equal(reopened.getSnapshot().uncertainSubmission, null);
   assert.equal(h.storage.getItem(storageName), null);
-  assert.equal(reopened.getSnapshot().deliveryRecovered, true);
+  assert.equal(reopened.getSnapshot().acceptedSubmissionKey, "key");
   assert.match(
     codingRunLabel(reopened.getSnapshot()),
     /explicit continuation required/,
@@ -2060,7 +2060,7 @@ test("accepted lost ACK is reconciled by fresh captured native history after res
   assert.equal(reopened.getSnapshot().uncertainSubmission, null);
   assert.equal(h.storage.getItem(storageName), null);
   assert.equal(h.submissions.length, 1);
-  assert.equal(reopened.getSnapshot().deliveryRecovered, true);
+  assert.equal(reopened.getSnapshot().acceptedSubmissionKey, "key");
   reopened.detach();
 });
 
@@ -2821,7 +2821,7 @@ test("same-key uncertain-delivery reconciliation remains distinct from new inter
   ];
   await h.start(interrupted);
   assert.equal(h.run.getSnapshot().uncertainSubmission, null);
-  assert.equal(h.run.getSnapshot().deliveryRecovered, true);
+  assert.equal(h.run.getSnapshot().acceptedSubmissionKey, "key");
   assert.equal(
     h.submissions.length,
     2,
@@ -2973,7 +2973,7 @@ test("canonical overlap warning precedes prompt submission and durable pending i
   await assert.rejects(h.run.send("second draft"), /warning/);
   h.run.cancelOverlap();
   assert.equal(h.run.getSnapshot().overlapWarning, null);
-  assert.equal(h.run.getSnapshot().unsentDraft, "overlapping draft");
+  assert.equal(h.run.getSnapshot().rejectedSubmission?.text, "overlapping draft");
   assert.deepEqual(h.submissions, []);
   assert.deepEqual(h.cancellations, []);
   h.run.detach();
@@ -3044,7 +3044,7 @@ test("failed or superseded preflight never sends a prompt and keeps a known-unse
     }
     await sending;
     assert.deepEqual(h.submissions, []);
-    assert.equal(h.run.getSnapshot().unsentDraft, "do not lose draft");
+    assert.equal(h.run.getSnapshot().rejectedSubmission?.text, "do not lose draft");
     assert.equal(h.run.getSnapshot().submitting, false);
     assert.equal(h.run.getSnapshot().overlapWarning, null);
     h.run.detach();
@@ -3180,7 +3180,7 @@ test("native capacity rejection after overlap continuation preserves the known-u
     );
     await h.run.continueOverlap();
     assert.equal(
-      h.run.getSnapshot().unsentDraft,
+      h.run.getSnapshot().rejectedSubmission?.text,
       "retain this capacity-refused draft",
     );
     assert.match(h.run.getSnapshot().error ?? "", /capacity.*Wait/);
@@ -3375,7 +3375,7 @@ test("durable submission recovery survives a lost stream and Stop without replay
   const recovered = h.run.getSnapshot();
   assert.equal(recovered.stopping, null);
   assert.equal(recovered.uncertainSubmission, null);
-  assert.equal(recovered.deliveryRecovered, true);
+  assert.equal(recovered.acceptedSubmissionKey, "durable-key");
   assert.equal(storage.getItem(storageName), null);
   assert.deepEqual(h.submissions, [], "recovery never resubmits");
   h.run.detach();

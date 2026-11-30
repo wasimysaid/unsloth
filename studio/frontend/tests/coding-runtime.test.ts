@@ -186,8 +186,6 @@ test("installed runtime upcoming assistant placeholder is not a native transcrip
     completion: null,
     uncertainSubmission: null,
     storageError: null,
-    unsentDraft: null,
-    deliveryRecovered: false,
     disconnected: false,
     reopenRequired: false,
     reconcilingAction: null,
@@ -342,7 +340,7 @@ test("installed composer.send retains a recoverable unsent draft when submission
     null,
     "an unsent draft is not unconfirmed HTTP delivery",
   );
-  assert.partialDeepStrictEqual(run.getSnapshot(), { unsentDraft: draft });
+  assert.partialDeepStrictEqual(run.getSnapshot(), { rejectedSubmission: { text: draft } });
   runtime.__internal_setAdapter(codingRunAdapter(run.getSnapshot(), run));
   assert.equal(
     runtime.isDisabled,
@@ -355,12 +353,16 @@ test("installed composer.send retains a recoverable unsent draft when submission
     "the unsent draft must not become a transcript row",
   );
   const { CodingUnsentDraft } = loadWithStubs<{
-    CodingUnsentDraft: (props: { text: string }) => StubElement;
+    CodingUnsentDraft: (props: Record<string, unknown>) => StubElement;
   }>(new URL("../src/features/coding/unsent-draft.tsx", import.meta.url), {
+    react: { useSyncExternalStore: (_: unknown, snapshot: () => unknown) => snapshot() },
     "react/jsx-runtime": stubJsxRuntime(),
   });
   const recovery = CodingUnsentDraft({
-    text: run.getSnapshot().unsentDraft!,
+    input: run.getSnapshot().rejectedSubmission!,
+    draft: { getSnapshot: () => ({ text: "", images: [], reading: [] }) },
+    canEdit: false,
+    onRestore() {},
   });
   const textarea = (recovery.props.children as StubElement[]).find(
     (child) => child.type === "textarea",
@@ -374,8 +376,4 @@ test("installed composer.send retains a recoverable unsent draft when submission
     "disabled composer must not prevent selecting/copying the unsent draft",
   );
   assert.equal(textarea.props["data-testid"], "coding-unsent-draft");
-  assert.match(
-    source("../src/features/coding/coding-surface.tsx"),
-    /CodingUnsentDraft text=\{state.unsentDraft\}/,
-  );
 });
