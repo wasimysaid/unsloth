@@ -2,7 +2,7 @@
   "frontend": {
     "artifacts": {
       "mimir-plugin.toml": "43f29a1dbb2dc30edc7ddd0c604c90c47d2cf8daedfe449565287b6efcff7d1c",
-      "plugin.wasm": "ba02c00857357fdcdaf9f269f7d35a5f5ffa26b2a75dd5cb01530dd308bc4022"
+      "plugin.wasm": "73a2749ee435f37e0c37a3c4d86b7d7c2da7274ca055c32b2846cb83be17ab3c"
     },
     "build": [
       {
@@ -29,7 +29,7 @@
   },
   "mimir": {
     "repository": "wasimysaid/mimir",
-    "revision": "ef0b6e1ea087547fee16203833c1d6da71ddefb8"
+    "revision": "f914a31055738ccb81ce4def47891cf60691c47c"
   },
   "version": 1
 }

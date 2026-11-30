@@ -158,6 +158,7 @@ class CodingRuntime:
         self._connection_account: AccountContext | None = None
         self._connection_token: str | None = None
         self._connection_snapshot: list | None = []
+        self._connection_formats: list[str] | None = None
         self._connection_lock = asyncio.Lock()
         self._capability_directory: tempfile.TemporaryDirectory | None = None
         self._capability_lock = asyncio.Lock()
@@ -469,6 +470,7 @@ class CodingRuntime:
             self._connection_account = None
             self._connection_token = None
             self._connection_snapshot = []
+            self._connection_formats = None
             if self._generation:
                 self.observation_epoch = uuid.uuid4().hex
             self._generation = self._next_generation
@@ -609,7 +611,7 @@ class CodingRuntime:
         if self._connection_origin and method in {"catalog", "models", "models.refresh", "create", "open", "configure"}:
             if expected_generation is None:
                 expected_generation = self._generation
-            await self._sync_connections(expected_generation)
+            await self._sync_connections(expected_generation, catalog_method = method)
         if method in {"create", "open"} and self._capability_directory is not None:
             from core.coding_capabilities import write_catalog
 
@@ -624,8 +626,8 @@ class CodingRuntime:
                         raise CodingRuntimeError("unavailable", "Studio could not prepare the Coding capabilities.") from exc
         return await self._request(method, params, expected_generation = expected_generation)
 
-    async def _sync_connections(self, generation: int) -> None:
-        from core.coding_connections import provider_snapshot
+    async def _sync_connections(self, generation: int, *, catalog_method: str | None = None) -> None:
+        from core.coding_connections import provider_snapshot, refresh_codex_catalogs
 
         account = current_account()
         if account.via_api_key or not account.credential_gen:
@@ -636,7 +638,21 @@ class CodingRuntime:
             if self._connection_account != account or self._connection_account.credential_gen != account.credential_gen:
                 self._connection_account = account
                 self._connection_token = secrets.token_urlsafe(32)
+            if catalog_method in {"catalog", "models", "models.refresh"}:
+                await refresh_codex_catalogs(force = catalog_method == "models.refresh")
             snapshot = await asyncio.to_thread(provider_snapshot, self._connection_origin, self._connection_token)
+            if any("api_format" in provider for provider in snapshot):
+                if self._connection_formats is None:
+                    try:
+                        formats = await self._request("connection_formats", {}, expected_generation = generation)
+                    except CodingRuntimeError as exc:
+                        if exc.code != "invalid":
+                            raise
+                        formats = ["chat_completions"]
+                    if not isinstance(formats, list) or not all(isinstance(fmt, str) for fmt in formats):
+                        raise CodingRuntimeError("protocol", "Coding returned invalid connection formats.")
+                    self._connection_formats = formats
+                snapshot = [p for p in snapshot if p.get("api_format", "chat_completions") in self._connection_formats]
             if snapshot == self._connection_snapshot:
                 return
             # If the ACK is lost, even a change back to the previous snapshot must be replayed.
