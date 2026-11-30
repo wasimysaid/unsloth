@@ -7,6 +7,8 @@ import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as ApprovalModule from "../src/features/coding/pending-approval.tsx";
 import type * as QuestionCardModule from "../src/features/coding/question-card.tsx";
+import * as lucide from "lucide-react";
+import * as questionFlow from "../src/features/coding/question-flow.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 import { createCodingRun } from "../src/features/coding/run-session.ts";
 import { CodingHttpError } from "../src/features/coding/errors.ts";
@@ -162,12 +164,32 @@ function harness() {
   };
 }
 
+function loadQuestionCard() {
+  const card = loadWithStubs<typeof QuestionCardModule>(
+    new URL("../src/features/coding/question-card.tsx", import.meta.url),
+    {
+      react: React,
+      "react/jsx-runtime": jsxRuntime,
+      "@/components/ui/button": { Button: "button" },
+      "lucide-react": lucide,
+      "./question-flow": questionFlow,
+    },
+  );
+  /** The connected composer pieces, as the composer places them. */
+  function Composer(props: Omit<Parameters<typeof card.useQuestionWizard>[0], "onReleaseFocus">) {
+    const wizard = card.useQuestionWizard({ ...props, onReleaseFocus: () => {} });
+    if (!wizard) return null;
+    return React.createElement(React.Fragment, null,
+      React.createElement(card.QuestionPrompt, { wizard }),
+      React.createElement(card.QuestionAnswerInput, { wizard }),
+      React.createElement(card.QuestionAnswerButton, { wizard }));
+  }
+  return { ...card, Composer };
+}
+
 test("rendered question controls and submission preserve long native IDs, labels and verbatim freeform", async () => {
   // Real React/HTML rendering; only the unrelated styled Button is substituted.
-  const { QuestionCard } = loadWithStubs<typeof QuestionCardModule>(
-    new URL("../src/features/coding/question-card.tsx", import.meta.url),
-    { react: React, "react/jsx-runtime": jsxRuntime, "@/components/ui/button": { Button: "button" } },
-  );
+  const { Composer } = loadQuestionCard();
   const h = harness();
   const questionId = "q".repeat(4096);
   const label = "L".repeat(8192);
@@ -183,10 +205,10 @@ test("rendered question controls and submission preserve long native IDs, labels
     });
     const target = currentTarget(h.run);
     h.run.editAnswer(target, input);
-    const html = renderToStaticMarkup(React.createElement(QuestionCard, {
-      form: h.run.getSnapshot().answerForms[0], run: h.run, live: true, focus: false,
-      onReleaseFocus: () => {},
+    const html = renderToStaticMarkup(React.createElement(Composer, {
+      form: questionFlow.composerQuestionForm(h.run.getSnapshot()), run: h.run, live: true, focus: false,
     }));
+    assert.doesNotMatch(html, /<form\b/, "the composer's own form is the only form");
     assert.equal(/\bmaxlength=/i.test(html), false, "the textarea must not impose an independent answer cap");
     assert.equal(html.includes(`value="${label}"`), true);
     assert.equal(html.includes(freeform), true, "the rendered draft is not clipped or normalized");
@@ -701,6 +723,92 @@ test("the composer presents only a host-confirmed approval with the complete eff
     assert.equal(h.calls.length, 0);
     await h.event({type: "state", state: {...state, user_request: null, pending_user_request: false}});
     assert.equal(render(), "");
+  } finally {
+    h.run.detach();
+  }
+});
+
+test("the composer asks one question at a time with numbered options, paging and Stop", async () => {
+  const { Composer, QuestionChip } = loadQuestionCard();
+  const h = harness();
+  try {
+    await h.start({
+      ...waiting(),
+      user_request: { id: "question", questions: [
+        { id: "change", prompt: "Which change?", allow_multiple: false,
+          options: [{ label: "Focused", description: "Small" }, { label: "Careful", description: "" }] },
+        { id: "checks", prompt: "Which checks?", allow_multiple: true,
+          options: [{ label: "Unit", description: "" }] },
+        { id: "notes", prompt: "Anything else?", allow_multiple: false, options: [] },
+      ] },
+    });
+    const state = h.run.getSnapshot();
+    const form = questionFlow.composerQuestionForm(state);
+    assert.ok(form);
+    assert.equal(questionFlow.questionLive(state, form), true);
+    const html = renderToStaticMarkup(React.createElement(Composer, {
+      form, run: h.run, live: true, focus: false,
+    }));
+    // No nested form: every control is an explicit button or input.
+    assert.doesNotMatch(html, /<form\b|type="submit"/);
+    // Only the first question is asked; the rest wait behind Next.
+    assert.match(html, /<h3[^>]*>Which change\?<\/h3>/);
+    assert.doesNotMatch(html, /Which checks\?|Anything else\?/);
+    assert.match(html, /data-testid="coding-question-counter">1\/3</);
+    assert.match(html, /data-testid="coding-question-next"/);
+    assert.doesNotMatch(html, /data-testid="coding-submit-answer"/);
+    assert.doesNotMatch(html, /data-testid="coding-question-back"/);
+    assert.match(html, /type="radio"[^>]*aria-label="Focused"/);
+    assert.match(html, /aria-label="Which change\? — Additional or custom answer"/);
+    // The answer sits in the composer's own input slot and button place.
+    assert.match(html, /<textarea[^>]*class="aui-composer-input unsloth-composer-input/);
+    assert.match(html, /data-testid="coding-question-next"[^>]*>|aria-label="Next question"/);
+    assert.doesNotMatch(html, /Stop/);
+    // Waiting needs no visible status line; assistive technology still hears it.
+    assert.match(html, /class="sr-only"[^>]*>Waiting for your answer</);
+    // An ordinary pending question gets no transcript marker: the native
+    // "Asking user" row and the composer already say it.
+    assert.deepEqual(questionFlow.questionsNeedingAttention(state), []);
+    // A question no longer live keeps a quiet marker, without repeating itself.
+    const stale = { ...form, status: "inactive" as const, error: "No longer live" };
+    const chip = renderToStaticMarkup(React.createElement(QuestionChip, { form: stale }));
+    assert.match(chip, /Question/);
+    assert.match(chip, /No longer live · answer unconfirmed/);
+    assert.match(chip, /title="No longer live"/);
+    assert.doesNotMatch(chip, /Which change\?|Awaiting/);
+    // Nothing to carry yet: Next waits for a choice or text.
+    assert.equal(questionFlow.hasAnswer(form.answers[0]), false);
+    const picked = questionFlow.pickOption(form.question.questions[1], form.answers[1], "Unit");
+    assert.deepEqual(picked.selected_options, ["Unit"]);
+    assert.deepEqual(
+      questionFlow.pickOption(form.question.questions[1], picked, "Unit").selected_options,
+      [],
+    );
+    assert.equal(questionFlow.hasAnswer({ ...form.answers[2], freeform_text: "  " }), false);
+    assert.equal(questionFlow.hasAnswer({ ...form.answers[2], freeform_text: "x" }), true);
+  } finally {
+    h.run.detach();
+  }
+});
+
+test("tool approvals and answered questions never take the question slot", async () => {
+  const h = harness();
+  try {
+    await h.start();
+    const state = h.run.getSnapshot();
+    const form = state.answerForms[0];
+    assert.equal(questionFlow.composerQuestionForm(state), form);
+    const answered = { ...state, rows: [{ id: "answer", kind: "user" as const, text: "x",
+      answer: { request_id: form.target.request_id, user_request_id: form.target.user_request_id, answers } }] };
+    assert.equal(questionFlow.composerQuestionForm(answered), null);
+    const approval = { ...state, answerForms: [{ ...form, question: { ...form.question,
+      approval: { tool: "shell", cwd: "/project", reason: "", input: null } } }] };
+    assert.equal(questionFlow.composerQuestionForm(approval), null);
+    const inactive = { ...state, answerForms: [{ ...form, status: "inactive" as const }] };
+    assert.equal(questionFlow.composerQuestionForm(inactive), null);
+    assert.equal(questionFlow.questionsNeedingAttention(inactive).length, 1, "the marker still discloses it");
+    assert.deepEqual(questionFlow.questionsNeedingAttention(state), [], "the asked question has no marker");
+    assert.deepEqual(questionFlow.questionsNeedingAttention(answered), []);
   } finally {
     h.run.detach();
   }

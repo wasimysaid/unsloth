@@ -151,7 +151,22 @@ turn's reply actions sit beneath it. The composer asks for a decision with three
 vertically stacked actions. Saving dismisses the question and leaves a collapsed
 control to resume implementation. Earlier plans and saved lifecycle rows are
 inspection-only one-line records (`Plan`, name, lifecycle) that open to the full
-plan, without actionable controls. Clipping is disclosed. Controls explain busy/refused
+plan, without actionable controls. Clipping is disclosed.
+
+One plan identity reads in one place. Mimir records each lifecycle step (saved,
+accepted, implementing, implemented) as another plan entry, often under a new
+native revision; `transcript-model.ts` folds every record of a plan id into the
+block at its proposal (stable key `plan:{id}`), carrying the latest status over
+the fullest known text (a record without text, or a clipped prefix, keeps the
+proposal's). Only distinct text is a real revision: it gets its own block
+(`plan:{id}:{n}`) where it was proposed, and the earlier block reads **Revised**
+(`data-plan-superseded`). The native current plan renders in its latest
+revision's slot, or after the transcript when that slot is outside the bounded
+window or its text differs. A finished plan (Implemented or Abandoned) is
+always the one-line record, even when it is the native current plan: its text
+was read when proposed and opens on request instead of repeating. Historical
+reading windows apply the same folding to the rows they hold; handoff still
+reads the native current plan. Controls explain busy/refused
 states, action failures and reconnect uncertainty in text. After a mode/plan command,
 reconstruct a fresh captured view before permitting another choice (a mode-only
 command settles from ordered state instead, as above). Lost responses
@@ -164,14 +179,28 @@ Stable selectors: `coding-plan-decision`, `coding-current-plan`, `coding-histori
 `coding-plan-reconciliation`. Plan sections expose `data-plan-id`, `data-plan-status` and
 `data-plan-view` (`preview`, `full` or `collapsed`).
 
-## Native question cards (#237)
+## Native questions in the composer (#237)
 
 The authoritative `state.user_request` supplies question IDs, prompts, native option
-labels/descriptions, and single/multiple selection. Expanded inline cards render
-those controls separately from the disabled ordinary composer. HTML radio groups,
-checkboxes, freeform textareas and Submit support keyboard operation and wrap at
-narrow widths. A new card focuses its heading only while following latest activity;
-reconnect does not steal focus from an existing draft or earlier reading.
+labels/descriptions, and single/multiple selection. The open question is asked
+inside the composer shell (`question-card.tsx`, `question-flow.ts`), one question
+per page: the prompt and its numbered options (radio/checkbox inputs) at the top
+of the shell, with an `n/N` counter and Back when there are several; the typed
+answer in the composer's own input slot (same look and place); Next / Submit
+answer where Send sits. The composer's toolbar, model picker and Stop stay where
+they are. The ordinary prompt and its draft stay mounted but hidden, so the
+draft is untouched by answering. Tool approvals keep their own composer prompt.
+
+There is no nested form: every control is an explicit button, and Enter is routed
+(newline with Shift) and never submits the composer form. Digits 1–9 pick an
+option unless text is being typed; a pointer or digit pick on a single-choice page
+moves to the next page, the last page never submits by itself. Escape goes back.
+While simply waiting there is no visible status line (the text stays available to
+assistive technology); submitting, unconfirmed and error states are shown in the
+shell. A newly asked question focuses its heading only while following latest
+activity and only when focus is free; reconnect does not steal focus from an
+existing draft or earlier reading. When controls that held focus disappear after
+acceptance, focus moves to the accepted answer row.
 
 `POST /conversations/{id}/requests/{request_id}/questions/{user_request_id}/answers`
 uses `{subscription, answers:[{question_id,selected_options,freeform_text}]}`. Every
@@ -180,21 +209,28 @@ question identity. Browser guards invalidate old controls on Stop, replacement,
 completion, reconnect and detach; host/native validation is the final authority.
 A command being sent is **Submitting**, never accepted. Only a matching native
 acceptance or typed saved public answer evidence can confirm **Accepted**. The
-transcript displays native accepted answer rows, including after history restoration.
+transcript shows native accepted answers as a quiet one-line **Answered** record
+(`coding-question-answer`, opening in place when long), including after history
+restoration. An ordinary pending question adds no transcript marker: the native
+tool row and the composer already say it.
 
 A lost acknowledgement never triggers automatic replay. A fresh atomic view and
 captured-cut history reconcile the exact answer. If the native question is still
 waiting, the retained draft is actionable only through explicit resubmission using
 the new live view. If it is gone with no available accepted evidence, its outcome
-stays unconfirmed and the old draft cannot answer a replacement. Transport loss
-neither cancels the question nor releases the host owner. Native errors remain
-visible with their draft. Up to eight form drafts are ephemeral, not saved public
-history; a full browser reload drops unsent drafts but never replays an answer.
+stays unconfirmed, the old draft cannot answer a replacement, and the transcript
+keeps a quiet `Question · No longer live` line (`coding-question-chip`) for it.
+Transport loss neither cancels the question nor releases the host owner. Native
+errors remain visible with their draft. Up to eight answer drafts are ephemeral,
+not saved public history; a full browser reload drops unsent drafts but never
+replays an answer.
 
-Evidence selectors: `coding-question-card` (native `data-question-id`,
-`data-request-id`, `data-subscription`), `coding-answer-status`, and
-`coding-submit-answer`. Cards disappear from latest activity when their accepted
-native transcript row is visible; no optimistic or duplicate answer row is added.
+Evidence selectors: `coding-question-card` (the question section, with native
+`data-question-id`, `data-request-id`, `data-subscription`, `data-question-page`),
+`coding-question-counter`, `coding-question-back`, `coding-question-next`,
+`coding-submit-answer`, `coding-answer-status`, `coding-question-answer` and
+`coding-question-chip`. The question leaves the composer when its accepted native
+transcript row is visible; no optimistic or duplicate answer row is added.
 
 ## Concurrent conversations and overlap (#247)
 

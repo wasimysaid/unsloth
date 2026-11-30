@@ -112,10 +112,9 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         open_saved(page, base, conversation, ready=False)
         expect_connected(page)
 
-    # Accepted answers render as durable transcript rows tagged with their
-    # native question identity (the visible label is "Your answer").
-    accepted_rows = page.get_by_test_id("coding-transcript").locator("[data-native-answer]").filter(
-        has=page.get_by_text("Your answer", exact=True))
+    # Accepted answers render as quiet durable transcript records tagged with
+    # their native question identity (the visible label is "Answered").
+    accepted_rows = page.get_by_test_id("coding-transcript").get_by_test_id("coding-question-answer")
     send_blocker = page.locator("#coding-send-explanation")
 
     # This existing shim discards actual SSE bytes and cancels only that view. It
@@ -182,18 +181,38 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         return ack
 
     def question_card(request_id, questions):
-        card = page.get_by_test_id("coding-question-card").filter(has=page.get_by_text(questions[0]["prompt"], exact=True)).last
+        # The question is asked inside the composer shell, one question per page:
+        # choices at its top, the answer in the input slot, Next/Submit where Send
+        # sits. `card` is that shell; native identity is on the question section.
+        card = page.get_by_test_id("coding-composer-surface").filter(
+            has=page.get_by_test_id("coding-question-card").filter(
+                has=page.get_by_role("heading", name=questions[0]["prompt"], exact=True)))
         expect(card).to_be_visible(timeout=60000)
         expect(card.get_by_test_id("coding-answer-status")).to_have_text("Waiting for your answer", timeout=60000)
-        target = {"conversation_id": conversation, "request_id": card.get_attribute("data-request-id"),
-                  "user_request_id": card.get_attribute("data-question-id"), "subscription": card.get_attribute("data-subscription")}
+        question = card.get_by_test_id("coding-question-card")
+        target = {"conversation_id": conversation, "request_id": question.get_attribute("data-request-id"),
+                  "user_request_id": question.get_attribute("data-question-id"), "subscription": question.get_attribute("data-subscription")}
         assert target["request_id"] == request_id and target["user_request_id"] and target["subscription"]
+        # Paging replaces the heading; the shell stays bound to the native question identity.
+        card = page.get_by_test_id("coding-composer-surface").filter(has=page.locator(
+            '[data-testid="coding-question-card"][data-question-id="' + target["user_request_id"] + '"]'))
         state = captured_state(base, headers, conversation)
         assert state["active_request"] == request_id and state["pending_user_request"] is True
         assert state["user_request"] == {"id": target["user_request_id"], "questions": questions}
-        # The prompt stays editable, but sending is blocked until the question is answered.
+        # The answer takes the composer's input slot: the prompt (and its draft)
+        # stays mounted but hidden, sending stays blocked, the composer's own
+        # Stop stays in place, and no visible blocker/status line repeats it.
         expect(send_blocker).to_have_text("Answer the native question first.", timeout=60000)
-        expect(card.get_by_role("heading", name="Mimir needs your input")).to_be_visible()
+        expect(page.get_by_label("Coding prompt", exact=True)).to_be_hidden()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_have_count(1)
+        expect(card.get_by_role("button", name="Stop", exact=True)).to_be_visible()
+        # One connected shell: no nested form, one visible text entry (the answer).
+        expect(card.locator("form")).to_have_count(0)
+        expect(card.locator("textarea:visible")).to_have_count(1)
+        expect(card.get_by_test_id("coding-answer-status")).to_have_class(re.compile(r"\bsr-only\b"))
+        # An ordinary pending question has no transcript marker; the native
+        # "Asking user" row and the composer already say it.
+        expect(page.get_by_test_id("coding-transcript").get_by_test_id("coding-question-chip")).to_have_count(0)
         return card, target
 
     def start_question(marker, tool_id, questions):
@@ -232,7 +251,7 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
             def held_before_delivery(route):
                 expect(card.get_by_test_id("coding-answer-status")).to_contain_text("Submitting", timeout=60000)
                 expect(card.get_by_test_id("coding-submit-answer")).to_be_disabled()
-                expect(card.locator("textarea").first).to_be_disabled()
+                expect(card.locator("textarea[data-question-control]")).to_be_disabled()
                 snapshot(page, "questions-desktop-submitting")
                 page.set_viewport_size({"width": 390, "height": 844})
                 card.get_by_test_id("coding-submit-answer").scroll_into_view_if_needed()
@@ -300,8 +319,11 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         # Actual native question objects, separate expanded controls, and keyboard
         # input. The radio arrow changes choice; Space toggles independent checks.
         card, target = start_question("QUESTION_KEYBOARD_ACCEPTANCE", "question-keyboard", QUESTION_SET)
-        heading = card.get_by_role("heading", name="Mimir needs your input")
+        counter = card.get_by_test_id("coding-question-counter")
+        heading = card.get_by_role("heading", name=QUESTION_SET[0]["prompt"], exact=True)
         expect(heading).to_be_focused()
+        expect(counter).to_have_text("1/3")
+        expect(card.get_by_test_id("coding-question-next")).to_be_disabled()
         heading.press("Tab")
         radio = card.locator('input[type="radio"]').first
         expect(radio).to_be_focused()
@@ -310,14 +332,30 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         radio.press("ArrowDown")
         expect(card.locator('input[type="radio"]').nth(1)).to_be_checked()
         expect(radio).not_to_be_checked()
+        # Keyboard choices never auto-advance; Enter moves to the next question.
+        expect(counter).to_have_text("1/3")
+        card.locator('input[type="radio"]').nth(1).press("Enter")
+        expect(counter).to_have_text("2/3")
+        expect(card.get_by_role("heading", name=QUESTION_SET[1]["prompt"], exact=True)).to_be_focused()
         for checkbox in (card.locator('input[type="checkbox"]').nth(0), card.locator('input[type="checkbox"]').nth(1)):
             checkbox.focus()
             checkbox.press("Space")
             expect(checkbox).to_be_checked()
+        # Back keeps the earlier page's retained choice.
+        card.get_by_test_id("coding-question-back").click()
+        expect(counter).to_have_text("1/3")
+        expect(card.locator('input[type="radio"]').nth(1)).to_be_checked()
+        card.get_by_test_id("coding-question-next").click()
+        expect(counter).to_have_text("2/3")
+        expect(card.locator('input[type="checkbox"]').nth(0)).to_be_checked()
+        card.get_by_test_id("coding-question-next").click()
+        expect(counter).to_have_text("3/3")
+        expect(card.get_by_test_id("coding-submit-answer")).to_be_disabled()
         textarea = card.get_by_label(QUESTION_SET[2]["prompt"] + " — Your answer", exact=True)
         textarea.focus()
         page.keyboard.type("QUESTION_CUSTOM_ACCEPTED")
         expect(textarea).to_have_value("QUESTION_CUSTOM_ACCEPTED")
+        expect(card.get_by_test_id("coding-submit-answer")).to_be_enabled()
         answers = [{"question_id": "change", "selected_options": ["Careful change"], "freeform_text": None},
                    {"question_id": "checks", "selected_options": ["Unit checks", "Browser checks"], "freeform_text": None},
                    {"question_id": "notes", "selected_options": [], "freeform_text": "QUESTION_CUSTOM_ACCEPTED"}]
@@ -361,7 +399,7 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         expect(accepted_rows).to_have_count(1)
         reject(target, answers, "completed-and-reopened-question")
         audit()
-        scenario("A2-A10-keyboard-accepted-restored", "Native single/multiple/freeform controls operated by Tab/Space/arrow keys and typing; accepted public input restored after reopen, desktop/narrow layouts captured, exact values retained once")
+        scenario("A2-A10-keyboard-accepted-restored", "Composer-slot wizard paged native single/multiple/freeform questions by Tab/Space/arrow keys, Enter, Back/Next and typing; accepted public input restored after reopen as a quiet answered record, desktop/narrow layouts captured, exact values retained once")
 
         # Loss BEFORE delivery: fresh view confirms still waiting, retains the
         # draft, and permits only an explicit second user action with a new view.
@@ -381,9 +419,9 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         page.evaluate("window.codingDropView = false")
         expect_connected(page)
         assert page.evaluate("document.activeElement === document.body"), "Reconnected card stole earlier-reading focus"
-        before_target = {**before_target, "subscription": card.get_attribute("data-subscription")}
+        before_target = {**before_target, "subscription": card.get_by_test_id("coding-question-card").get_attribute("data-subscription")}
         reject(focus_target, before_answers, "outside-focus-reconnect-stale-view", live_target=before_target)
-        expect(card.locator("textarea")).to_have_value("QUESTION_DRAFT_RETAINED")
+        expect(card.locator("textarea[data-question-control]")).to_have_value("QUESTION_DRAFT_RETAINED")
         scenario("A10-question-focus-recovery", "Deliberate outside transcript click/body blur preserved reading focus through actual stream loss/reconnect; draft retained and stale view rejected")
         failures = []
         def lose_before(route):
@@ -396,14 +434,14 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         expect(card.get_by_role("alert")).to_be_visible()
         expect(card.get_by_label(questions[0]["prompt"] + " — Your answer", exact=True)).to_have_value("QUESTION_DRAFT_RETAINED")
         expect(card.get_by_test_id("coding-submit-answer")).to_be_enabled(timeout=60000)
-        page.wait_for_function("old => { const card = document.querySelector('[data-question-id=' + JSON.stringify(old.id) + ']'); return card && card.dataset.subscription && card.dataset.subscription !== old.subscription; }",
+        page.wait_for_function("old => { const card = document.querySelector('[data-testid=\"coding-question-card\"][data-question-id=' + JSON.stringify(old.id) + ']'); return card && card.dataset.subscription && card.dataset.subscription !== old.subscription; }",
                                arg={"id": before_target["user_request_id"], "subscription": before_target["subscription"]}, timeout=60000)
         assert failures == [{"subscription": before_target["subscription"], "answers": before_answers}]
         assert len(evidence["answer_attempts"]) == count + 1, "Uncertain answer was blindly replayed"
         assert_waiting(before_target)
         card.scroll_into_view_if_needed()
         snapshot(page, "questions-before-delivery-draft-error")
-        current_target = {**before_target, "subscription": card.get_attribute("data-subscription")}
+        current_target = {**before_target, "subscription": card.get_by_test_id("coding-question-card").get_attribute("data-subscription")}
         reject(before_target, before_answers, "before-delivery-reconnected-stale-view", live_target=current_target)
         send(card, current_target, before_answers)
         complete(result_request("question-before", before_answers), "QUESTION_BEFORE_COMPLETED")
@@ -495,6 +533,8 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         snapshot(page, "questions-stop-terminal-cleanup")
         reopen()
         expect(page.get_by_test_id("coding-question-card")).to_have_count(0)
+        # The cancelled question leaves the composer slot; the prompt returns.
+        expect(page.get_by_label("Coding prompt", exact=True)).to_be_visible()
         expect(accepted_rows).to_have_count(len(expected))
         audit()
         scenario("A2-A7-stop-waiting-terminal-cleanup", "Deliberate waiting reopen rejected old subscription; Stop targeted the exact native request, eventual cancelled state cleared active/pending question, stale answer rejected, no continuation or accepted stopped draft")
@@ -509,7 +549,10 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
                           {"label": long_label, "description": "Preserve the complete selected label"},
                           {"label": "Short choice", "description": "Alternate answer"}]}]
         card, target = start_question("QUESTION_LONG_CONTROLS", "question-long-controls", questions)
-        card.locator('input[type="radio"]').first.check()
+        # Options are labelled rows over visually hidden native inputs; a pointer
+        # picks the row. The single page never auto-submits.
+        card.locator("label").filter(has=card.locator('input[type="radio"]')).first.click()
+        expect(card.locator('input[type="radio"]').first).to_be_checked()
         textarea = card.get_by_label(questions[0]["prompt"] + " — Additional or custom answer", exact=True)
         assert textarea.get_attribute("maxlength") is None
         textarea.fill(long_text)

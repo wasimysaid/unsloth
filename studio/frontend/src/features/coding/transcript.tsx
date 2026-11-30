@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import { MarkdownPreview } from "@/components/markdown/markdown-preview";
-import { Check, ChevronDown, Copy, Image as ImageIcon, Info } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Image as ImageIcon,
+  Info,
+  MessageCircleQuestionMark,
+} from "lucide-react";
 import {
   createContext,
   memo,
@@ -15,7 +22,7 @@ import { restoreAnswerFocus } from "./answer-focus";
 import { boundedContentKeyDown } from "./bounded-content";
 import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
-import type { NativePlan } from "./plan-types";
+import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
@@ -221,22 +228,65 @@ function AnswerBlock({
         answerFocus.current = questionId;
     };
   }, [questionId, answerFocus]);
+  const text = row.text ?? "";
+  // A long or multi-line answer opens in place; a short one is the whole record.
+  const long = text.includes("\n") || text.length > 90;
+  const [open, toggle] = useDisclosure(`${block.key}:answer`, false);
+  const shown = long && open;
+  const content = (
+    <>
+      <MessageCircleQuestionMark
+        aria-hidden="true"
+        className="mt-px size-3.5 shrink-0 self-start text-muted-foreground"
+      />
+      <span className="shrink-0 font-medium text-muted-foreground">
+        Answered
+      </span>
+      <span className="sr-only">: </span>
+      <span
+        className={`min-w-0 flex-1 text-foreground/85 ${shown ? "whitespace-pre-wrap break-words" : "truncate"}`}
+      >
+        {text}
+      </span>
+      {row.clipped && (
+        <span className="shrink-0 text-xs text-muted-foreground">
+          Content clipped
+        </span>
+      )}
+      {long && (
+        <ChevronDown
+          aria-hidden="true"
+          className={`mt-px size-3.5 shrink-0 self-start text-muted-foreground transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+        />
+      )}
+    </>
+  );
+  const line =
+    "flex min-h-8 w-full min-w-0 items-start gap-2 rounded-xl border border-border/70 px-3 py-1.5 text-left text-[13px] leading-5";
   return (
     <div
       ref={root}
-      className="flex justify-end focus-visible:outline-none"
+      className="min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-reading-key={block.key}
       data-native-entry={row.id}
       data-native-answer={questionId}
+      data-testid="coding-question-answer"
       tabIndex={-1}
     >
-      <div className="min-w-0 max-w-[85%] rounded-[18px] bg-muted px-4 py-2.5 dark:bg-accent">
-        <p className="text-xs text-muted-foreground">Your answer</p>
-        <p className="whitespace-pre-wrap break-words text-[15px] leading-6">
-          {row.text}
-        </p>
-        <Clipped row={row} />
-      </div>
+      {long ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          data-reading-control={`${block.key}:answer`}
+          onClick={toggle}
+          title={open ? undefined : text}
+          className={`${line} transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11`}
+        >
+          {content}
+        </button>
+      ) : (
+        <p className={line}>{content}</p>
+      )}
     </div>
   );
 }
@@ -377,11 +427,16 @@ const BlockView = memo(function BlockView({
         </div>
       );
     case "plan":
-      return block.row.plan ? (
+      return (
         <div className="min-w-0" data-reading-key={block.key}>
-          <PlanCard plan={block.row.plan} actions={actions} />
+          <PlanCard
+            plan={block.plan}
+            slot={block.key}
+            superseded={block.superseded}
+            actions={actions}
+          />
         </div>
-      ) : null;
+      );
     case "content_ref":
       return (
         <div data-reading-key={block.key}>
@@ -422,11 +477,16 @@ export function TranscriptBlocks({
   /** Actions under the latest finished reply or plan only. */
   turnActions?: React.ReactNode;
 }) {
+  // The native current plan reads in its proposal's slot. Its latest revision
+  // block is that slot unless the native text differs (a revision not yet saved).
   let currentKey: string | undefined;
   let latestTurn: string | undefined;
   for (const block of blocks) {
-    if (block.kind === "plan" && currentPlan && block.row.plan?.id === currentPlan.id)
-      currentKey = block.key;
+    if (block.kind === "plan" && currentPlan && block.plan.id === currentPlan.id)
+      currentKey =
+        !block.superseded && samePlanContent(block.plan, currentPlan)
+          ? block.key
+          : undefined;
     if ((block.kind === "prose" && block.turnEnd) || block.kind === "plan")
       latestTurn = block.key;
   }
@@ -437,7 +497,12 @@ export function TranscriptBlocks({
     <>
       {blocks.map((block) => currentPlan && block.key === currentKey ? (
         <div key={block.key} className="min-w-0" data-reading-key={block.key}>
-          <PlanCard plan={currentPlan} current actions={actionsAt(block.key)} />
+          <PlanCard
+            plan={currentPlan}
+            slot={block.key}
+            current
+            actions={actionsAt(block.key)}
+          />
         </div>
       ) : (
         <BlockView

@@ -659,3 +659,93 @@ test("a saved proposal takes the place of its tagged reply and preserves the lea
   const kept = project(different);
   assert.equal(kept[0]?.kind === "prose" && kept[0].text, different);
 });
+
+const planRow = (
+  id: string,
+  status: NonNullable<CodingRow["plan"]>["status"],
+  markdown: string,
+  revision = `rev-${id}`,
+  request = "plan-request",
+): CodingRow => ({
+  id,
+  kind: "plan",
+  request_id: request,
+  plan: { id: "calc", name: "Calculator", path: "calc.md", revision, status, markdown },
+});
+
+test("lifecycle records of one plan collapse into its proposal slot", () => {
+  const markdown = "# Calculator\n\nAdd add and subtract.";
+  const user = (id: string, value: string, request: string): CodingRow => ({
+    id, kind: "user", text: value, request_id: request,
+  });
+  const rows = [
+    user("ask", "Plan it", "plan-request"),
+    text("lead", "Here is the plan:", "plan-request"),
+    planRow("proposed", "review_pending", markdown),
+    planRow("saved", "saved_stopped", markdown),
+    planRow("accepted", "accepted", markdown.replace("\n", "\r\n") + "\n"),
+    user("go", "Implement the suggested plan", "build"),
+    planRow("implementing", "implementing", "", "rev-later", "build"),
+    text("done", "Done.", "build"),
+    planRow("completed", "completed", markdown, "rev-final", "build"),
+  ];
+  const blocks = projectTranscript(rows, latestWindow(null));
+  assert.deepEqual(
+    blocks.map((block) => block.kind),
+    ["user", "prose", "plan", "user", "prose"],
+  );
+  const plan = blocks[2];
+  assert.ok(plan.kind === "plan");
+  // One stable slot at the proposal, carrying the latest lifecycle status and
+  // the proposal's text even when a lifecycle record omitted it.
+  assert.equal(plan.key, "plan:calc");
+  assert.equal(plan.row.id, "completed");
+  assert.equal(plan.plan.status, "completed");
+  assert.equal(plan.plan.markdown, markdown);
+  assert.equal(plan.superseded, false);
+  // The finished reply, not the plan, ends the conversation's last turn.
+  const last = blocks.at(-1);
+  assert.ok(last?.kind === "prose" && last.turnEnd);
+
+  // An earlier slot keeps its identity while later records arrive.
+  const projection = createTranscriptProjection();
+  const early = projection.project(rows.slice(0, 3), latestWindow(null));
+  const late = projection.project(rows, latestWindow(null));
+  assert.equal(
+    early.find((block) => block.kind === "plan")?.key,
+    late.find((block) => block.kind === "plan")?.key,
+  );
+});
+
+test("a plan record with different text is a real revision in its own place", () => {
+  const first = "# Calculator\n\nAdd add.";
+  const second = "# Calculator\n\nAdd add and subtract.";
+  const blocks = projectTranscript(
+    [
+      planRow("one", "review_pending", first),
+      text("feedback", "Also subtract, please."),
+      planRow("two", "review_pending", second),
+      planRow("two-accepted", "accepted", second),
+    ],
+    latestWindow(null),
+  );
+  const plans = blocks.filter((block) => block.kind === "plan");
+  assert.equal(plans.length, 2);
+  assert.deepEqual(plans.map((block) => block.key), ["plan:calc", "plan:calc:1"]);
+  assert.deepEqual(plans.map((block) => block.superseded), [true, false]);
+  assert.deepEqual(plans.map((block) => block.plan.status), ["review_pending", "accepted"]);
+  // A clipped record that starts the same text is not a revision.
+  const clipped = projectTranscript(
+    [
+      planRow("full", "review_pending", second),
+      { ...planRow("cut", "accepted", second.slice(0, 14)), plan: {
+        ...planRow("cut", "accepted", second.slice(0, 14)).plan!, clipped: true } },
+    ],
+    latestWindow(null),
+  );
+  const only = clipped.filter((block) => block.kind === "plan");
+  assert.equal(only.length, 1);
+  assert.ok(only[0].kind === "plan");
+  assert.equal(only[0].plan.markdown, second, "the complete text is kept over a clipped record");
+  assert.equal(only[0].plan.status, "accepted");
+});

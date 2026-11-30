@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import assert from "node:assert/strict";
 import test from "node:test";
-import { childStatusLabel } from "../src/features/coding/child-types.ts";
 import type {
   ChildAttempt,
   ChildDetail,
@@ -376,7 +375,6 @@ test("continued attempt keeps prior cut and terminal outcome and isolates later 
   );
   const attempts = h.view.getSnapshot().attempts;
   assert.equal(attempts[0].historical, true);
-  assert.match(childStatusLabel(attempts[0], true), /Historical.*not live/);
   assert.equal(attempts[1].historical, false);
   h.setOutcome(null);
   await h.view.open(child(2));

@@ -33,18 +33,6 @@ export const MAX_DIFF_CHARACTERS = 16 * 1024;
 export const MAX_DIFF_LINES = 400;
 export const MAX_DIFF_FILES = 64;
 
-export function reportedCounts(file: FileChangeFile): string {
-  const added =
-    file.additions == null
-      ? "Added count unavailable"
-      : `+${file.additions} added`;
-  const removed =
-    file.deletions == null
-      ? "Removed count unavailable"
-      : `−${file.deletions} removed`;
-  return `${added} · ${removed}`;
-}
-
 /** Headers use only supplied line positions. A missing position stays unknown. */
 function range(
   lines: FileChangeLine[],
@@ -75,36 +63,6 @@ function* reportedHunkLines(file: FileChangeFile): Generator<string> {
         yield "\\ No newline at end of file";
     }
   }
-}
-
-/** Format the reported hunks; do not reconstruct complete contents or run a diff. */
-export function reportedUnifiedDiff(file: FileChangeFile): {
-  text: string;
-  clipped: boolean;
-} {
-  if (file.binary || !file.hunks.length) return { text: "", clipped: false };
-  let text = "";
-  let lineCount = 0;
-  let clipped = false;
-  const append = (value: string) => {
-    const lines = value.split("\n").length;
-    if (
-      lineCount + lines > MAX_DIFF_LINES ||
-      text.length + value.length + 1 > MAX_DIFF_CHARACTERS
-    ) {
-      clipped = true;
-      return false;
-    }
-    text += `${value}\n`;
-    lineCount += lines;
-    return true;
-  };
-  append(`--- ${file.status === "created" ? "/dev/null" : file.path}`);
-  append(`+++ ${file.status === "deleted" ? "/dev/null" : file.path}`);
-  for (const line of reportedHunkLines(file)) {
-    if (!append(line)) break;
-  }
-  return { text, clipped };
 }
 
 /**

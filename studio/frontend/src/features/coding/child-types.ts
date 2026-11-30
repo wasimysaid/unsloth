@@ -74,10 +74,3 @@ export const childDescription = (child: ChildAttempt) =>
   child.presentation?.description ||
   child.profile ||
   "Delegated work";
-export function childStatusLabel(child: ChildAttempt, connected: boolean) {
-  if (child.historical)
-    return `Historical · ${child.status} reported (not live)`;
-  if (!connected && !terminalChild(child))
-    return `Disconnected · last reported ${child.status}; work may still be running`;
-  return `${child.status}${child.completion_pending ? " · completion owed to Mimir" : ""}`;
-}
