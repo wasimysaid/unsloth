@@ -858,6 +858,42 @@ test("initial capture reconstructs only its immutable history cut, without optim
   h.run.detach();
 });
 
+test("a checkpoint never exposes both the live and hydrated saved reply while paging", async () => {
+  const h = harness();
+  await h.start(native("request"));
+  const reply = "target 漢🙂 complete";
+  await h.event({
+    type: "activity",
+    rows: [{ id: "live", kind: "assistant", text: reply }],
+  });
+  const cut = { journal: "root" as const, leaf: "last" };
+  let release!: (page: EntryPage) => void;
+  h.api.readPublicEntry = referenceRead;
+  h.api.readEntries = async (_id, cut, anchor) =>
+    typeof anchor === "object" && "after" in anchor && anchor.after === "target"
+      ? new Promise<EntryPage>((resolve) => {
+          release = resolve;
+        })
+      : { ...referencePage(cut, "target"), newer: true };
+  const snapshots: number[] = [];
+  const unsubscribe = h.run.subscribe(() => {
+    const visible = h.run.getSnapshot().rows;
+    snapshots.push(visible.filter((row) => row.text === reply).length);
+  });
+  const pending = h.event({ type: "checkpoint", cut, live_invocations: [] });
+  await tick();
+  release({ cut, rows: [], first_id: null, last_id: null, older: true, newer: false });
+  await pending;
+  await tick();
+  assert.equal(h.run.getSnapshot().rows[0]?.text, reply);
+  assert.ok(
+    snapshots.every((count) => count <= 1),
+    "duplicate reply in a published frame",
+  );
+  unsubscribe();
+  h.run.detach();
+});
+
 test("checkpoint replaces provisional rows, preserves still-live exact tool invocation, and reset discards old branch", async () => {
   const h = harness();
   await h.start();

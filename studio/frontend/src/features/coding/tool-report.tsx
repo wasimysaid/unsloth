@@ -117,23 +117,32 @@ const statusText: Record<string, string> = {
   interrupted: "Interrupted",
 };
 
-/** Tree connector of one row: the trunk continues past every row but the last. */
+/** The activity column: header chevrons, tool icons and agent icons share one
+ * gutter, so labels and expanded output align with the group's summary text. */
+const gutter = "flex w-5.75 shrink-0 justify-center";
+const textColumn = "pl-7.25";
+
+/** The group's trunk, interrupted by each row's icon. It continues alongside an
+ * expanded row's output and ends at the last row's icon. */
 function Rail({ last }: { last: boolean }) {
   return (
     <>
       <span
         aria-hidden="true"
-        className={`absolute left-2.75 top-0 w-px bg-border ${last ? "h-2" : "bottom-0"}`}
+        className="absolute left-[11px] top-0 h-1 w-px bg-border"
       />
-      <span
-        aria-hidden="true"
-        className="absolute left-2.75 top-2 h-1.75 w-3.75 rounded-bl-[7px] border-b border-l border-border"
-      />
+      {!last && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0 left-[11px] top-6.5 w-px bg-border"
+        />
+      )}
     </>
   );
 }
 
-/** One rail row: icon on the connector, verb and argument on one line. */
+/** One activity row: icon on the trunk, verb and argument on one line, and a
+ * caret right after the text that answers "what exactly was this call?". */
 function RailRow({
   icon: Icon,
   verb,
@@ -165,7 +174,7 @@ function RailRow({
 }) {
   const failed = tone === "failed";
   return (
-    <div className={`relative min-w-0 ${rail ? "pl-12" : "pl-6"}`}>
+    <div className="relative min-w-0">
       {rail && <Rail last={last} />}
       <button
         type="button"
@@ -173,28 +182,27 @@ function RailRow({
         aria-controls={controls}
         data-reading-control={control}
         onClick={onToggle}
-        className={`group/row relative flex h-7.5 w-full min-w-0 items-center gap-2 rounded-md text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${failed ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
+        className={`group/row flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${failed ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
       >
-        <Icon
-          aria-hidden="true"
-          className={`absolute top-1.75 size-4 ${rail ? "-left-5" : "-left-6"}`}
-        />
+        <span className={gutter}>
+          <Icon aria-hidden="true" className="size-3.5" />
+        </span>
         <span
-          className={`relative shrink-0 ${tone === "running" ? "coding-shimmer" : ""}`}
+          className={`shrink-0 ${tone === "running" ? "coding-shimmer" : ""}`}
         >
           {verb}
         </span>
         {subject &&
           (file && looksLikePath(subject) ? (
             <span
-              className="min-w-0 truncate rounded-[5px] coding-wash px-1.5 py-px text-[12px] text-foreground/80"
+              className={`min-w-0 truncate rounded-[5px] coding-wash px-1.5 py-px text-[12px] ${failed ? "" : "text-foreground/80"}`}
               title={subject}
             >
               {basename(subject)}
             </span>
           ) : (
             <span
-              className={`min-w-0 truncate ${failed ? "" : "text-muted-foreground/80 group-hover/row:text-muted-foreground"}`}
+              className={`min-w-0 truncate ${failed ? "" : "text-muted-foreground/80 group-hover/row:text-foreground"}`}
               title={subject}
             >
               {subject}
@@ -203,11 +211,11 @@ function RailRow({
         {trailing}
         <ChevronRight
           aria-hidden="true"
-          className={`ml-auto size-3.5 shrink-0 text-muted-foreground/70 opacity-0 transition-transform group-hover/row:opacity-100 group-focus-visible/row:opacity-100 ${open ? "rotate-90" : ""}`}
+          className={`size-3.5 shrink-0 text-muted-foreground/70 transition-[transform,opacity] group-hover/row:opacity-100 group-focus-visible/row:opacity-100 ${open ? "rotate-90 opacity-100" : "opacity-0"}`}
         />
       </button>
       {open && (
-        <div id={controls} className="min-w-0 pb-2">
+        <div id={controls} className={`min-w-0 pb-2 ${textColumn}`}>
           {children}
         </div>
       )}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { MarkdownPreview } from "@/components/markdown/markdown-preview";
 import {
   Check,
@@ -87,10 +88,7 @@ function CopyText({ text }: { text: string }) {
       aria-label={copied ? "Copied reply" : "Copy reply"}
       className="mt-1 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() =>
-        void navigator.clipboard
-          ?.writeText(text)
-          .then(() => setCopied(true))
-          .catch(() => undefined)
+        void copyToClipboard(text).then(setCopied)
       }
     >
       {copied ? (
@@ -344,7 +342,11 @@ function ActivityBlock({
   const [open, toggle] = useDisclosure(block.key, block.live);
   if (block.agents)
     return (
-      <div className="min-w-0 space-y-1.5 py-0.5" data-reading-key={block.key}>
+      <div
+        className="min-w-0"
+        data-reading-key={block.key}
+        data-testid="coding-agent-group"
+      >
         {block.items.map((item) => (
           <div key={item.key} data-reading-key={item.key}>
             <SubagentRow

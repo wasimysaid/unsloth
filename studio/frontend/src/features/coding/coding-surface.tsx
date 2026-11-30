@@ -462,7 +462,6 @@ export function CodingSurface({
           ? state.native.execution_preparation.configuration
           : null
       }
-      unavailable={state?.native?.selection_unavailable ?? null}
       disabled={
         state?.connection !== "connected" ||
         Boolean(

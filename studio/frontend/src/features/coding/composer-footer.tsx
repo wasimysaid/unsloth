@@ -78,7 +78,7 @@ export function ComposerFooter({
   const leaving = state?.planControl?.kind === "mode";
   const compression = state?.native?.compression;
   return (
-    <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs text-muted-foreground">
+    <div className="mt-2 flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs text-muted-foreground">
       {(picker || cwd) && <WorkspaceBreadcrumb cwd={cwd} picker={picker} />}
       {mode === "plan" && (
         <span
