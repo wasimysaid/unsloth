@@ -257,7 +257,7 @@ Project changes create distinct conversations; reconnect retains native identity
 
 ## Child-attempt inspection (#241)
 
-Agent cards sit in their chronological transcript slot (exact `(handle, attempt)`
+Agent rows sit in their chronological transcript slot (exact `(handle, attempt)`
 identity from a child row or a launch's subagent presentation; live attempts not
 yet named by any row are listed after the transcript) and open a right-hand,
 inspection-only panel showing status, model, the collapsed task brief, the child's
@@ -528,8 +528,17 @@ request, not a request to follow its growth. See #253 below.
 The composer bottom-right trigger (model name, muted effort) opens a compact
 configuration popover: the reasoning slider for the selected model and a model line
 that opens the searchable list in the same popover, with Starred and per-provider
-tabs and an icon-only refresh. A missing selection or failed catalog read shows one
-short line with **Retry** / **Choose another**; there is no catalog-details panel.
+tabs and an icon-only refresh. The composer never shows a model notice: the
+picker row stays one line and nothing reflows or covers the queue and approvals.
+Outcomes of the user's own action are one shared toast each (stable ids, so repeats
+replace rather than stack): a refused selection, a failed load (**Retry** repeats
+that load with its options) and an unload refusal such as one that would interrupt
+a running request (as in Chat, no Retry). A catalog read fails quietly in the
+background and while choices are on hand; only opening a picker with no catalog
+announces it, with **Retry**. Automatic adoption of a resident model and status
+polling are quiet. An unavailable selection is explained by the request status
+(`coding-selection-unavailable`) and disabled Studio connections by the Send gate,
+so the selector does not repeat them. There is no catalog-details panel.
 Selecting a model returns to configuration without dismissal. Shared Studio popover/button/slider
 primitives are presentation only. Keyboard Tab remains ordinary focus navigation;
 Escape returns from search to configuration or dismisses to the trigger.
@@ -613,7 +622,7 @@ and **activity groups**. Consecutive tool and `reasoning` rows of one request fo
 one icon-led tree; reply text, a new request or a semantic answer ends it. Every
 tool invocation stays its own item with its public result, including several calls
 on one delegated attempt (e.g. a launch and a refused message); launches form their
-own card group. Lifecycle records of one attempt are deduplicated. Icons and summary verbs come from native `display_kind` (`shell`, `file_read`,
+own headerless agent group. Lifecycle records of one attempt are deduplicated. Icons and summary verbs come from native `display_kind` (`shell`, `file_read`,
 `file_change`, `file_*_search`, `web`, `status`, `mcp`, …), never tool names; unknown
 kinds are counted as tools. The summary states real counts, distinct reported
 edited paths and failures ("Thought 2 times · Ran 2 commands · 1 failed"); empty
@@ -635,18 +644,30 @@ evicting history never moves a key, disclosure or reading anchor to other conten
 **Native gap:** live text, reasoning and user rows
 (`{kind}:{run}:{turn}:{attempt}:{index}`, `live:{position}`) carry no identity shared
 with their saved rows, so those blocks remount once at the saving checkpoint.
+Studio applies all pages of that checkpoint together, then replaces provisional
+prose. Reply Copy becomes available when the turn has finished and uses Studio's
+shared clipboard support, including on LAN HTTP.
 `run-session.ts` reuses derived row objects by reference so unchanged blocks keep
 identity and memoized components skip work.
 
-Activity groups always have a title row ("Thought 2 times · Ran 1 command · read
-1 file") whose live state shimmers; rows hang off a connector rail with the native
-icon, verb and argument on one line — a shell call's argument is its bounded
-`tool.argument` command, other subjects come from the native title — and expand to
-the full command and its verbatim output, or a colored diff. A delegation launch
-(native `agent` tool) is its own bordered **Agent** card (description, model,
-status, ↗) that opens the inspector; calls about an agent stay ordinary rows with
-their output, and a later lifecycle record of a launched attempt adds no second
-card. Inputs with no public text (delivered agent results) render nothing.
+Activity groups always have a title row, even for one call ("Thought 2 times · Ran
+1 command · read 1 file"); it stays quiet when calls failed (the count and the
+failed rows say so) and shimmers while live. Header chevron, tool icons and agent
+icons share one gutter: each row's icon sits on the group's trunk, which breaks
+around the icon, continues alongside expanded output and ends at the last row's
+icon (no elbow connectors). Verb and argument sit on one line in the summary's text
+column — a shell call's argument is its bounded `tool.argument` command, other
+subjects come from the native title, file paths are a basename chip titled with
+the full path — and the whole row brightens on hover. A caret follows the text
+(shown on hover/focus and while open); the row expands, in the same text column,
+to the full command and its verbatim output, or a colored diff. Failed rows are
+tinted; cancelled/interrupted keep their status word. A delegation launch
+(native `agent` tool) is one quiet **Agent** row on the activity-header column
+(icon, description, faint model, failure status or spinner, ↗) with no border or
+tinted fill; the whole row opens the inspector (`aria-expanded` reflects it) and
+is disabled only when there is no exact identity to inspect. Calls about an agent
+stay ordinary rows with their output, and a later lifecycle record of a launched
+attempt adds no second row. Inputs with no public text (delivered agent results) render nothing.
 Streaming replies use `MarkdownPreview streaming`: the shared incremental parse of
 only the growing tail, repaired unfinished syntax and a short fade for new words.
 A **Working…** line with elapsed time shows while a request runs and nothing

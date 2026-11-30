@@ -20,8 +20,9 @@ const statusLabel: Partial<Record<ChildStatus, string>> = {
   interrupted: "Interrupted",
 };
 
-/** A delegated agent: its own bordered card, never a row in a tool tree. */
-export function SubagentCard({
+/** A delegated agent: one quiet line aligned with activity headers. The whole
+ * line opens the agent's own transcript; there is no inline body to repeat it. */
+function SubagentLine({
   description,
   model,
   status,
@@ -37,7 +38,7 @@ export function SubagentCard({
   open: boolean;
 }) {
   const panels = useContext(CodingPanels);
-  const expanded = panels.subagentsOpen && open;
+  const expanded = Boolean(panels.subagentsOpen && open);
   const running = status === "queued" || status === "running";
   const problem = statusLabel[status];
   const inspectable = Boolean(identity && view);
@@ -60,16 +61,18 @@ export function SubagentCard({
           void view?.open(identity);
         }
       }}
-      className={`group/agent flex h-8.5 w-full min-w-0 items-center gap-2 rounded-[9px] border px-2 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default ${problem ? "border-destructive/20 bg-destructive/[0.04]" : "border-border coding-wash-faint enabled:hover:coding-wash"} ${expanded ? "coding-wash" : ""}`}
+      className={`group/agent flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-md pr-1.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default ${problem ? "text-destructive" : expanded ? "text-foreground" : "text-muted-foreground enabled:hover:text-foreground"} ${expanded ? "coding-wash-faint" : ""}`}
     >
-      <span className="flex size-4.5 shrink-0 items-center justify-center rounded-[5px] coding-wash-strong">
-        <Bot
-          className={`size-3 ${problem ? "text-destructive" : "text-foreground/80"}`}
-          aria-hidden="true"
-        />
+      <span className="flex w-5.75 shrink-0 justify-center">
+        <Bot className="size-3.5" aria-hidden="true" />
       </span>
-      <span className="shrink-0 font-medium text-muted-foreground">Agent</span>
-      <span className="min-w-0 flex-1 truncate text-foreground/85">
+      <span className={`shrink-0 ${running ? "coding-shimmer" : ""}`}>
+        Agent
+      </span>
+      <span
+        className={`min-w-0 flex-1 truncate ${problem ? "" : "text-foreground/80"}`}
+        title={description}
+      >
         {description}
       </span>
       {model && (
@@ -77,9 +80,7 @@ export function SubagentCard({
           {model}
         </span>
       )}
-      {problem && (
-        <span className="shrink-0 text-[11px] text-destructive">{problem}</span>
-      )}
+      {problem && <span className="shrink-0 text-[11px]">{problem}</span>}
       {running && (
         <LoaderCircle
           className="size-3 shrink-0 animate-spin text-muted-foreground"
@@ -87,9 +88,10 @@ export function SubagentCard({
         />
       )}
       {inspectable && (
-        <span className="flex size-4.5 shrink-0 items-center justify-center rounded-[5px] coding-wash text-muted-foreground group-hover/agent:text-foreground">
-          <ArrowUpRight className="size-3" aria-hidden="true" />
-        </span>
+        <ArrowUpRight
+          className={`size-3.5 shrink-0 transition-opacity group-hover/agent:opacity-100 group-focus-visible/agent:opacity-100 ${expanded ? "opacity-100" : "opacity-40"}`}
+          aria-hidden="true"
+        />
       )}
     </button>
   );
@@ -140,7 +142,7 @@ export function SubagentRow({
             ? "interrupted"
             : "completed");
   return (
-    <SubagentCard
+    <SubagentLine
       description={
         child
           ? describe(child)
@@ -180,9 +182,9 @@ export function ChildActivityRows({
   );
   if (!unplaced.length) return null;
   return (
-    <section aria-label="Delegated work" className="space-y-1.5">
+    <section aria-label="Delegated work">
       {unplaced.map((child) => (
-        <SubagentCard
+        <SubagentLine
           key={childKey(child)}
           description={describe(child)}
           model={child.model}

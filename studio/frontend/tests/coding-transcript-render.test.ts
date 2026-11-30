@@ -348,3 +348,119 @@ test("file reports distinguish a reported zero from an unknown count", () => {
   assert.match(render(null, 0), />−0</);
   assert.doesNotMatch(render(null, 0), />\+0</);
 });
+
+test("delegated agents are quiet inspectable rows, not bordered cards", () => {
+  const row = (id: string, status: "running" | "failed"): CodingRow => ({
+    id,
+    kind: "tool",
+    request_id: "request",
+    tool: {
+      invocation_id: id,
+      call_id: `call-${id}`,
+      request_id: "request",
+      name: "agent",
+      title: `Explorer: ${id}`,
+      status: "completed",
+      output: "",
+      clipped: false,
+      quiet: false,
+      row_group: null,
+      display_kind: "agent",
+      subagent: {
+        agent_id: `h-${id}`,
+        attempt: 1,
+        agent: "explorer",
+        description: `Task ${id}`,
+        model: null,
+        status,
+      },
+    },
+  });
+  const blocks = projectTranscript(
+    [row("a", "running"), row("b", "failed")],
+    latestWindow(),
+  );
+  assert.equal(blocks.length, 1);
+  const markup = renderToStaticMarkup(
+    React.createElement(transcript.TranscriptBlocks, {
+      blocks,
+      childView: childView as never,
+    }),
+  );
+  assert.match(markup, /data-testid="coding-agent-group"/);
+  const rows = markup.match(/<button[^>]*data-testid="coding-child-row"[^>]*>/g) ?? [];
+  assert.equal(rows.length, 2);
+  for (const button of rows) {
+    // Inspect affordance and its state survive the lighter treatment.
+    assert.match(button, /aria-expanded="false"/);
+    assert.doesNotMatch(button, / disabled=""/);
+    assert.doesNotMatch(button, /\bborder\b|rounded-\[9px\]|bg-destructive/);
+  }
+  assert.match(markup, /aria-label="Agent Task a · running"/);
+  assert.match(markup, /aria-label="Agent Task b · Failed"/);
+  assert.match(markup, /Failed<\/span>/);
+});
+
+test("an open tool group is one column: icons on the trunk under the chevron, output under the summary", () => {
+  const tool = (id: string, status: string, output: string): CodingRow => ({
+    id,
+    kind: "tool",
+    request_id: "request",
+    tool: {
+      invocation_id: id,
+      call_id: `call-${id}`,
+      request_id: "request",
+      name: "shell",
+      title: "Run command",
+      argument: `echo ${id}`,
+      status,
+      output,
+      clipped: false,
+      quiet: false,
+      row_group: null,
+      display_kind: "shell",
+    },
+  });
+  const blocks = projectTranscript(
+    [tool("one", "completed", "one\n"), tool("two", "failed", "boom\n")],
+    latestWindow(),
+  );
+  assert.equal(blocks.length, 1);
+  // The reader opened the settled group and its last (failed) call.
+  const memory = new Map([
+    [blocks[0].key, true],
+    ["invocation:two", true],
+  ]);
+  const markup = renderToStaticMarkup(
+    React.createElement(
+      toolReport.DisclosureMemory,
+      { value: memory },
+      React.createElement(transcript.TranscriptBlocks, {
+        blocks,
+        childView: null,
+      }),
+    ),
+  );
+  assert.match(markup, /Ran 2 commands · 1 failed/);
+  // Header chevron and row icons share the gutter column.
+  const header = markup.match(/<button[^>]*data-reading-control="activity:[^"]*"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+  assert.match(header, /<span class="flex w-5\.75 shrink-0 justify-center">/);
+  const rows = markup.match(/data-testid="coding-tool-row"[\s\S]*?(?=data-testid="coding-tool-row"|$)/g) ?? [];
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.match(row, /<span class="flex w-5\.75 shrink-0 justify-center"><svg/);
+    assert.doesNotMatch(row, /rounded-bl/, "no elbow connector");
+  }
+  // The trunk continues past the first row and ends at the last row's icon.
+  assert.match(rows[0], /top-6\.5 w-px/);
+  assert.doesNotMatch(rows[1], /top-6\.5 w-px/);
+  // Only the opened call is expanded; its output sits in the text column and is
+  // labelled by the toggle that controls it.
+  assert.match(rows[0], /aria-expanded="false"/);
+  assert.match(rows[1], /aria-expanded="true" aria-controls="([^"]+)"[\s\S]*id="\1" class="min-w-0 pb-2 pl-7\.25"/);
+  assert.match(rows[1], /boom/);
+  assert.doesNotMatch(rows[0], /aria-label="Tool output"/);
+  // The caret follows the text instead of sitting at the far edge.
+  assert.doesNotMatch(markup, /ml-auto size-3\.5/);
+  assert.match(rows[1], /text-destructive/);
+});

@@ -342,7 +342,11 @@ function ActivityBlock({
   const [open, toggle] = useDisclosure(block.key, block.live);
   if (block.agents)
     return (
-      <div className="min-w-0 space-y-1.5 py-0.5" data-reading-key={block.key}>
+      <div
+        className="min-w-0"
+        data-reading-key={block.key}
+        data-testid="coding-agent-group"
+      >
         {block.items.map((item) => (
           <div key={item.key} data-reading-key={item.key}>
             <SubagentRow
