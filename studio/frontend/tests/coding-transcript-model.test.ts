@@ -332,6 +332,19 @@ test("live state: the running tail opens, settled work does not; turn ends only 
     false,
     "a still-running reply is not a finished turn",
   );
+  const checkpointed = projectTranscript(
+    [
+      ...rows,
+      { ...text("saved", "Answer"), request_id: null },
+      { id: "notice", kind: "notice", text: "Still working", request_id: null },
+    ],
+    latestWindow("two"),
+  );
+  assert.deepEqual(
+    checkpointed.filter((block) => block.kind === "prose").map((block) => block.turnEnd),
+    [true, false],
+    "an untagged tail must not reveal Copy during the active turn",
+  );
   const runningTool = projectTranscript(
     [tool("x", { status: "running" })],
     latestWindow(),

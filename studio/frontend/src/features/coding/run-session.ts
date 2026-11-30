@@ -700,18 +700,33 @@ export function createCodingRun(
         latestOlder = page.older;
       } else {
         let after = cut.leaf;
+        const pages: EntryPage[] = [];
+        const lifetime = AbortSignal.any([signal, contentAbort.signal]);
         for (let n = 0; n < 100; n++) {
-          const page = await readPage(root.cut, { after }, signal);
+          const page = await api.readEntries(id, root.cut, { after }, lifetime);
           if (signal.aborted) return;
-          const existing = new Set(saved.map((row) => row.id));
-          saved.push(...page.rows.filter((row) => !existing.has(row.id)));
-          if (!firstEntry) firstEntry = page.first_id;
+          pages.push(page);
           if (!page.newer) break;
           if (!page.last_id || page.last_id === after || n === 99)
             throw new Error(
               "Native checkpoint history exceeded the reconstruction bound. Reconnect for a fresh view.",
             );
           after = page.last_id;
+        }
+        // Install the complete cut and retire its live rows in one turn.
+        // An asynchronous content read must never publish a half-applied cut.
+        const existing = new Set(saved.map((row) => row.id));
+        const callbacks = contentCallbacks(lifetime);
+        const resolved = pages.map((raw) =>
+          resolveEntryPage(api, id, raw, root.cut, lifetime, ...callbacks),
+        );
+        for (const page of resolved) {
+          for (const row of page.rows) {
+            if (existing.has(row.id)) continue;
+            saved.push(row);
+            existing.add(row.id);
+          }
+          firstEntry ??= page.first_id;
         }
       }
     }

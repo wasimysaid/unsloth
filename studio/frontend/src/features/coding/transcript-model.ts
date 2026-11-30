@@ -391,16 +391,28 @@ export function projectTranscript(
     }
   }
   flush();
-  // The last reply text before the next prompt ends a turn (copy affordance).
-  let turnOpen = !tailLive;
-  for (let index = blocks.length - 1; index >= 0; index--) {
-    const block = blocks[index];
-    if (block.kind === "user") turnOpen = true;
-    else if (block.kind === "prose" && turnOpen) {
-      blocks[index] = { ...block, turnEnd: true };
-      turnOpen = false;
+  // Saved prose may have no request ID. Its prompt still identifies the
+  // owning turn even when a notice or content reference follows the reply.
+  const active = latest ? window.activeRequest : null;
+  let promptRequest: string | null = null;
+  let lastProse = -1;
+  const finishTurn = (atTail: boolean) => {
+    const prose = blocks[lastProse];
+    if (prose?.kind !== "prose") return;
+    const owner = prose.row.request_id ?? promptRequest;
+    if (active && (owner === active || (atTail && owner == null))) return;
+    blocks[lastProse] = { ...prose, turnEnd: true };
+  };
+  for (const [index, block] of blocks.entries()) {
+    if (block.kind === "user") {
+      finishTurn(false);
+      promptRequest = block.row.request_id ?? null;
+      lastProse = -1;
+    } else if (block.kind === "prose") {
+      lastProse = index;
     }
   }
+  finishTurn(true);
   // Malformed duplicate identities must not collapse two rows into one key.
   const used = new Map<string, number>();
   return blocks.map((original) => {

@@ -31,6 +31,7 @@ const react = {
 };
 const stubs: Record<string, unknown> = {
   react,
+  "@/lib/copy-to-clipboard": { copyToClipboard: async () => true },
   "react/jsx-runtime": jsxRuntime,
   "lucide-react": lucide,
   "@/components/markdown/markdown-preview": {
