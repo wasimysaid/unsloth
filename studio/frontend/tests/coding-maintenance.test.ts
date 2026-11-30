@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import * as questionFlow from "../src/features/coding/question-flow.ts";
 import { followUpControls } from "./fixtures/coding-follow-up-controls.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -111,6 +112,11 @@ const composer = loadWithStubs<typeof Composer>(
     ...followUpControls,
     "./pending-approval": { PendingApproval: () => null },
     "./plan-decision": { PlanDecisionPrompt: () => null },
+      "./question-card": {
+        QuestionPrompt: () => null, QuestionAnswerInput: () => null,
+        QuestionAnswerButton: () => null, useQuestionWizard: () => null,
+      },
+      "./question-flow": questionFlow,
     "./pending-submission": pendingSubmission,
       "./run-runtime": runRuntime,
     "./run-session": runSession,
@@ -602,7 +608,8 @@ for (const ownerGeneration of [1, 2, 100]) {
       "./transcript-reader": transcriptReader,
       "./history-scroll": historyScroll,
       "./history-edge": historyEdge,
-      "./question-card": { QuestionCard: "question-card" },
+      "./question-card": { QuestionChip: "question-card" },
+      "./question-flow": questionFlow,
       "./plan-card": { PlanCard: "plan-card" },
       "./goal-summary": { GoalSummary: "goal-summary" },
       "./run-runtime": { codingRunAdapter: () => ({}) },

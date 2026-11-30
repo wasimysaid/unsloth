@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import * as questionFlow from "../src/features/coding/question-flow.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type * as Surface from "../src/features/coding/coding-surface.tsx";
@@ -238,7 +239,8 @@ test("main history ignores unrelated run errors and retains paging recovery afte
       "./model-handoff-dialog": { ReplyMenu: () => null },
       "./plan-card": { PlanCard: "plan" },
       "./project-overlap-dialog": { ProjectOverlapDialog: "overlap" },
-      "./question-card": { QuestionCard: "question" },
+      "./question-card": { QuestionChip: "question" },
+      "./question-flow": questionFlow,
       "./recovery-controls": { CodingRecoveryControls: "recovery" },
       "./run-runtime": { codingRunAdapter: () => ({}) },
       "./run-session": { ...runSession, createCodingRun: () => run },

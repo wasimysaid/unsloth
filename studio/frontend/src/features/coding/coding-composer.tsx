@@ -61,6 +61,13 @@ import { TerminalPermissionPill } from "./terminal-permission-pill";
 import { FollowUpMenu, PendingFollowUps } from "./follow-ups";
 import { FOLLOW_UP_DELIVERIES, useFollowUpDelivery } from "./use-follow-up-delivery";
 import { PlanDecisionPrompt } from "./plan-decision";
+import {
+  QuestionAnswerButton,
+  QuestionAnswerInput,
+  QuestionPrompt,
+  useQuestionWizard,
+} from "./question-card";
+import { composerQuestionForm, questionLive } from "./question-flow";
 import { PendingApproval } from "./pending-approval";
 import { pendingImageCount } from "./pending-submission";
 import { runLocalCommand } from "./run-runtime";
@@ -143,6 +150,8 @@ export function CodingComposer({
   autoSend = false,
   onAutoSent,
   footer,
+  questionFocus = false,
+  onQuestionFocusRelease,
 }: {
   conversationId: string | null;
   run: CodingRun | null;
@@ -162,6 +171,10 @@ export function CodingComposer({
   autoSend?: boolean;
   onAutoSent?: () => void;
   footer?: React.ReactNode;
+  /** A newly asked native question may take focus (following latest activity). */
+  questionFocus?: boolean;
+  /** Answer controls holding focus went away; place focus deliberately. */
+  onQuestionFocusRelease?: (questionId: string) => void;
 }) {
   const composer = useComposerRuntime();
   const { pillRowRef, pillCompact } = useComposerPillFit(false);
@@ -542,6 +555,20 @@ export function CodingComposer({
     (model.reading.length
       ? "Wait for attached images to finish reading."
       : null);
+  // The composer asks the open native question in place of other decisions:
+  // choices at the top of the shell, the answer in the input slot and Next /
+  // Submit where Send sits. The ordinary prompt and its draft stay mounted.
+  const question =
+    state && !state.native?.user_request?.approval
+      ? composerQuestionForm(state)
+      : null;
+  const wizard = useQuestionWizard({
+    form: question,
+    run,
+    live: Boolean(state && question && questionLive(state, question)),
+    focus: questionFocus,
+    onReleaseFocus: onQuestionFocusRelease ?? (() => focus()),
+  });
   const recovery = state?.uncertainSubmission ?? state?.rejectedSubmission;
   const rejected = state?.rejectedSubmission;
   return (
@@ -549,7 +576,8 @@ export function CodingComposer({
       className="aui-composer-root relative flex w-full min-w-0 flex-col"
       aria-label="Coding composer"
       onSubmit={(event) => {
-        if (blocked || landing) event.preventDefault();
+        // An open question never submits the prompt form (Enter or a button).
+        if (blocked || landing || wizard) event.preventDefault();
       }}
     >
       {menu && (
@@ -593,11 +621,15 @@ export function CodingComposer({
         ref={dropRef}
         className={`unsloth-composer-surface min-w-0 ${dragging ? "ring-2 ring-primary/60" : ""}`}
         data-testid="coding-composer-surface"
+        data-question-open={wizard ? "" : undefined}
+        onKeyDown={wizard?.onKeyDown}
         {...dragHandlers}
       >
         {state && run && (state.native?.user_request?.approval
           ? <PendingApproval state={state} run={run} />
-          : <PlanDecisionPrompt state={state} run={run} />)}
+          : wizard
+            ? <QuestionPrompt wizard={wizard} />
+            : <PlanDecisionPrompt state={state} run={run} />)}
         {recovery && (
           <div
             className="mx-1 mb-2 space-y-1 rounded-2xl bg-muted/60 p-3 text-xs"
@@ -724,7 +756,12 @@ export function CodingComposer({
           className="unsloth-composer-line"
           data-expanded="true"
         >
-          <div className="coding-prompt-editor" data-decorated={(compositionText === null && model.mentions.length > 0) || undefined}>
+          {wizard && <QuestionAnswerInput wizard={wizard} />}
+          <div
+            className="coding-prompt-editor"
+            // The answer takes the input slot; the prompt and its draft stay mounted.
+            hidden={Boolean(wizard)}
+            data-decorated={(compositionText === null && model.mentions.length > 0) || undefined}>
             {compositionText === null && model.mentions.length > 0 && (
               <div
                 ref={(layer) => {
@@ -930,7 +967,9 @@ export function CodingComposer({
                     />
                   )}
                 </Button>
-                {model.text.trim() && (
+                {wizard ? (
+                  <QuestionAnswerButton wizard={wizard} />
+                ) : model.text.trim() && (
                   <Button
                     type="button"
                     size="icon"
@@ -946,6 +985,8 @@ export function CodingComposer({
                   </Button>
                 )}
               </>
+            ) : wizard ? (
+              <QuestionAnswerButton wizard={wizard} />
             ) : landing ? (
               <Button
                 type="button"

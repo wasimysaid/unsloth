@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import * as questionFlow from "../src/features/coding/question-flow.ts";
 import { followUpControls } from "./fixtures/coding-follow-up-controls.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -286,6 +287,11 @@ function loadComposer(
       ...followUpControls,
       "./pending-approval": { PendingApproval: () => null },
       "./plan-decision": { PlanDecisionPrompt: () => null },
+      "./question-card": {
+        QuestionPrompt: () => null, QuestionAnswerInput: () => null,
+        QuestionAnswerButton: () => null, useQuestionWizard: () => null,
+      },
+      "./question-flow": questionFlow,
       "./pending-submission": pendingSubmission,
       "./run-runtime": runRuntime,
       "./run-session": runSession,

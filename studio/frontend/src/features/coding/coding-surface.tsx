@@ -38,7 +38,8 @@ import { CodingModelSelector } from "./coding-model-selector";
 import { ReplyMenu } from "./model-handoff-dialog";
 import { type CodingConfiguration, studioConnectionBlockedReason } from "./model-selection";
 import { ProjectOverlapDialog } from "./project-overlap-dialog";
-import { QuestionCard } from "./question-card";
+import { QuestionChip } from "./question-card";
+import { questionsNeedingAttention } from "./question-flow";
 import { CodingRecoveryControls } from "./recovery-controls";
 import { codingRunAdapter } from "./run-runtime";
 import {
@@ -500,6 +501,21 @@ export function CodingSurface({
       footer={
         <ComposerFooter cwd={cwd ?? null} picker={landing?.project} state={state} run={run} />
       }
+      questionFocus={
+        (reader.current?.following ?? true) && !state?.viewingEarlier
+      }
+      onQuestionFocusRelease={(questionId) => {
+        if (document.activeElement !== document.body) return;
+        // The accepted answer row may mount a render later; it takes focus then.
+        answerFocus.current = questionId;
+        const answer = viewport.current?.querySelector<HTMLElement>(
+          `[data-native-answer="${CSS.escape(questionId)}"]`,
+        );
+        if (answer?.isConnected) {
+          answer.focus();
+          answerFocus.current = null;
+        }
+      }}
     />
   );
   return (
@@ -611,56 +627,15 @@ export function CodingSurface({
                       {pendingUser && (
                         <PendingUserBlock message={pendingUser} />
                       )}
+                      {/* The composer asks; only a question needing attention elsewhere is noted. */}
                       {run &&
-                        state?.answerForms
-                          .filter(
-                            (form) =>
-                              !form.question.approval &&
-                              !(
-                                state.viewingEarlier &&
-                                form.status === "accepted"
-                              ) &&
-                              !state.rows.some(
-                                (row) =>
-                                  row.answer?.request_id ===
-                                    form.target.request_id &&
-                                  row.answer.user_request_id ===
-                                    form.target.user_request_id,
-                              ),
-                          )
-                          .map((form) => (
-                            <QuestionCard
-                              key={`${form.target.request_id}:${form.target.user_request_id}`}
-                              form={form}
-                              run={run}
-                              live={Boolean(
-                                state.answerTarget &&
-                                  state.answerTarget.subscription ===
-                                    form.target.subscription &&
-                                  state.answerTarget.request_id ===
-                                    form.target.request_id &&
-                                  state.answerTarget.user_request_id ===
-                                    form.target.user_request_id,
-                              )}
-                              focus={
-                                (reader.current?.following ?? true) &&
-                                !state.viewingEarlier
-                              }
-                              onReleaseFocus={(questionId) => {
-                                if (document.activeElement !== document.body)
-                                  return;
-                                answerFocus.current = questionId;
-                                const answer =
-                                  viewport.current?.querySelector<HTMLElement>(
-                                    `[data-native-answer="${CSS.escape(questionId)}"]`,
-                                  );
-                                if (answer?.isConnected) {
-                                  answer.focus();
-                                  answerFocus.current = null;
-                                }
-                              }}
-                            />
-                          ))}
+                        state &&
+                        questionsNeedingAttention(state).map((form) => (
+                          <QuestionChip
+                            key={`${form.target.request_id}:${form.target.user_request_id}`}
+                            form={form}
+                          />
+                        ))}
                       {run && (
                         <ChildActivityRows
                           view={run.childView}
