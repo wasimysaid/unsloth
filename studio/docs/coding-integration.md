@@ -792,7 +792,7 @@ conversation's selected model and per-request settings.
 
 ### Saved Studio connections
 
-A saved OpenAI-compatible Chat Completions connection appears in Coding under
+A saved ChatGPT subscription or OpenAI-compatible Chat Completions connection appears in Coding under
 its Studio display name. The provider ID includes the saved connection ID, so
 two endpoints can offer the same model. Mimir also lists its native providers,
 including Codex subscriptions. Turning off **Enable connections** in the browser
@@ -806,6 +806,13 @@ account, the connection and its permitted models, then reads the current key
 and forwards the Chat Completions stream. Rotating an upstream key takes effect
 on the next request. The browser and Mimir need only the provider and model IDs
 to select the model. Mimir owns the tool loop.
+
+For ChatGPT, the same Settings sign-in serves New Chat and Coding. Coding lists
+the selected models allowed by that account’s subscription. The host uses native
+Responses for these models. Studio authenticates the upstream stream and owns
+token refresh. The plugin receives the model capabilities and its temporary
+Studio credential. Disconnecting in Settings removes the subscription at the next
+catalog sync and refuses new requests immediately.
 
 The local model picker follows Unsloth residency, not the remembered Mimir
 configuration: an unloaded selection shows “Select model” with no selected row,
