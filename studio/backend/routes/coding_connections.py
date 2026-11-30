@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Private Chat Completions transport between a hosted Mimir process and Studio."""
+"""Private provider transports between a hosted Mimir process and Studio."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from auth import storage
-from core.coding_connections import connection_request
+from core.coding_connections import codex_connection_request, connection_request
+from core.inference.openai_codex_auth import CodexAuthError
+from core.inference.openai_codex_client import CodexTransportError
 from utils.account_context import AccountContext, bind_account, reset_account
 
 router = APIRouter(include_in_schema = False)
@@ -51,12 +53,18 @@ class ConnectionResponse(Response):
                     )
                     started = True
                     await response.stream_response(send)
-            except httpx.HTTPError:
+            except (httpx.HTTPError, CodexTransportError, CodexAuthError) as exc:
                 if started:
                     raise
-                await JSONResponse(
-                    {"error": {"message": "Studio could not reach this provider."}}, status_code = 502,
-                )(scope, receive, send)
+                status = exc.status if isinstance(exc, CodexTransportError) else (
+                    401 if isinstance(exc, CodexAuthError) else 502
+                )
+                # Upstream errors can carry request details and credential metadata.
+                message = {
+                    401: "Reconnect the ChatGPT subscription in Studio Settings.",
+                    429: "ChatGPT subscription quota is temporarily unavailable.",
+                }.get(status, f"Provider request failed (HTTP {status}).")
+                await JSONResponse({"error": {"message": message}}, status_code = status)(scope, receive, send)
             finally:
                 tasks.cancel_scope.cancel()
 
@@ -74,6 +82,15 @@ class ConnectionResponse(Response):
 
 @router.post("/{connection_id}/v1/chat/completions")
 async def chat_completions(connection_id: str, request: Request):
+    return await _provider_response(connection_id, request, connection_request)
+
+
+@router.post("/{connection_id}/v1/responses")
+async def responses(connection_id: str, request: Request):
+    return await _provider_response(connection_id, request, codex_connection_request)
+
+
+async def _provider_response(connection_id: str, request: Request, resolve):
     from core.coding_runtime import connection_account_for
 
     scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
@@ -83,12 +100,12 @@ async def chat_completions(connection_id: str, request: Request):
     try:
         payload = await request.json()
     except ValueError:
-        raise HTTPException(400, "Invalid Chat Completions request.") from None
+        raise HTTPException(400, "Invalid provider request.") from None
     if not isinstance(payload, dict) or not isinstance(payload.get("model"), str):
         raise HTTPException(400, "Supply a model for this connection.")
     binding = bind_account(account)
     try:
-        exchange = await connection_request(connection_id, payload)
+        exchange = await resolve(connection_id, payload)
     finally:
         reset_account(binding)
     return ConnectionResponse(exchange, account)

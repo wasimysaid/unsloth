@@ -222,3 +222,79 @@ def test_unconfirmed_coding_drain_preserves_disabled_account_for_retry(accounts,
         assert client.delete(url, headers = headers).status_code == 204
         assert storage.get_user_record("alice") is None
         assert not list(coding_runtime.active_runtimes(app))
+
+
+def test_chatgpt_settings_selection_tracks_plan_and_login_without_sharing_oauth(accounts):
+    from core.inference import openai_codex_auth as auth
+
+    alice, bob = accounts["alice"], accounts["bob"]
+    connection = "subscription"
+    run_as(alice, providers_db.create_provider, connection, "openai_codex", "ChatGPT",
+           auth.OPENAI_CODEX_API_BASE, models = ["hidden-selected", "retired"])
+    selection = {"id": "hidden-selected", "listed": False, "display_name": "Selected",
+                 "context_length": 96000, "vision": True, "reasoning_efforts": ["low", "high"]}
+    bundle = {"account_id": "first", "refresh_token": "refresh-secret", "access_token": "access-secret",
+              "expires_at": 9999999999, "plan_catalog": {"account_id": "first", "models": [
+                  selection, {**selection, "id": "unticked", "listed": True},
+              ]}}
+
+    def snapshot(account):
+        return run_as(account, provider_snapshot, "http://127.0.0.1:8902", "bridge-bearer")
+
+    run_as(alice, auth.save_oauth_bundle, connection, bundle)
+    [provider] = snapshot(alice)
+    assert provider["api_format"] == "responses"
+    assert provider["models"] == [{
+        "id": "hidden-selected", "name": "Selected", "supports_vision": True,
+        "context_length": 96000, "max_output_tokens": None, "reasoning_efforts": ["low", "high"],
+    }]
+    assert "refresh-secret" not in repr(provider) and "access-secret" not in repr(provider)
+    assert snapshot(bob) == [] and snapshot(as_api_caller(alice)) == []
+
+    for invalid in ({"account_id": "second"}, {"reauthorization_required": True}):
+        run_as(alice, auth.save_oauth_bundle, connection, {**bundle, **invalid})
+        assert snapshot(alice) == []
+    run_as(alice, auth.save_oauth_bundle, connection, bundle)
+    run_as(alice, providers_db.update_provider, connection, is_enabled = False)
+    assert snapshot(alice) == []
+    run_as(alice, providers_db.update_provider, connection, is_enabled = True)
+    run_as(alice, auth.delete_oauth_bundle, connection)
+    assert snapshot(alice) == []
+
+
+def test_saved_codex_login_recovers_missing_catalog_and_refuses_unselected_models(accounts, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from fastapi import HTTPException
+
+    from core.coding_connections import codex_connection_request, refresh_codex_catalogs
+    from core.inference import openai_codex_auth as auth, openai_codex_client as codex
+    from utils.account_context import arun_as
+
+    account = accounts["alice"]
+    connection = "first-login"
+    run_as(account, providers_db.create_provider, connection, "openai_codex", "ChatGPT",
+           auth.OPENAI_CODEX_API_BASE, models = ["mine", "not-on-plan"])
+    run_as(account, auth.save_oauth_bundle, connection, {
+        "account_id": "active-account", "access_token": "access", "refresh_token": "refresh",
+        "expires_at": 9999999999,
+    })
+    monkeypatch.setattr(auth, "resolve_access", AsyncMock(return_value = ("access", "active-account")))
+
+    async def catalog(provider, token, account_id, force):
+        assert token == "access" and not force
+        await auth.remember_plan_catalog(provider, account_id, [
+            {"id": "mine", "vision": True}, {"id": "not-selected", "vision": True},
+        ])
+
+    listing = AsyncMock(side_effect = catalog)
+    monkeypatch.setattr(codex, "list_subscription_models", listing)
+    for _ in range(2):
+        asyncio.run(arun_as(account, refresh_codex_catalogs(force = False)))
+    listing.assert_awaited_once()
+    for model in ("not-on-plan", "not-selected"):
+        with pytest.raises(HTTPException) as denied:
+            asyncio.run(arun_as(account, codex_connection_request(connection, {"model": model})))
+        assert denied.value.status_code == 404

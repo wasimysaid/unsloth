@@ -21,7 +21,7 @@ from routes.provider_credentials import provider_config_guard, resolve_provider_
 from storage import providers_db
 
 
-def _connection_models(row: dict | None) -> list[str]:
+def _chat_completion_models(row: dict | None) -> list[str]:
     if not row or not row["is_enabled"]:
         return []
     kind = row["provider_type"]
@@ -47,6 +47,70 @@ def _connection_models(row: dict | None) -> list[str]:
     return provider_default_models(kind, cached_catalog_models())
 
 
+async def refresh_codex_catalogs(*, force: bool) -> None:
+    """A first sign-in needs plan evidence before a saved selection can cross accounts."""
+    from core.inference import openai_codex_auth as auth, openai_codex_client as client
+
+    rows = await asyncio.to_thread(providers_db.list_providers)
+    for row in rows:
+        if (row["provider_type"] != "openai_codex" or not row["is_enabled"]
+                or not row.get("models") or row.get("shared_by_owner")):
+            continue
+        provider_id = row["id"]
+        bundle = await asyncio.to_thread(auth.load_oauth_bundle, provider_id)
+        if not bundle or bundle.get("reauthorization_required"):
+            continue
+        if not force and bundle["account_id"] in (
+            (bundle.get("plan_catalog") or {}).get("account_id"), bundle.get("catalog_account_id"),
+        ):
+            continue
+        try:
+            token, account_id = await auth.resolve_access(provider_id)
+            await client.list_subscription_models(provider_id, token, account_id, force = force)
+        except (auth.CodexAuthError, client.CodexTransportError):
+            # The snapshot still serves other connections and this account's proven selection.
+            continue
+
+
+def _codex_selection(row: dict | None) -> tuple[str | None, list[dict]]:
+    from core.inference import openai_codex_auth as auth
+    from routes.providers import cached_catalog_model_context, cached_catalog_model_inputs
+
+    if (
+        not row or row["provider_type"] != "openai_codex" or not row["is_enabled"]
+        or row.get("shared_by_owner") or row["base_url"] != auth.OPENAI_CODEX_API_BASE
+    ):
+        return None, []
+    bundle = auth.load_oauth_bundle(row["id"])
+    if not bundle or bundle.get("reauthorization_required"):
+        return None, []
+    account_id = bundle["account_id"]
+    plan = bundle.get("plan_catalog")
+    known = None
+    if plan and plan["account_id"] == account_id:
+        known = {entry["id"]: entry for entry in plan["models"]}
+    elif bundle.get("catalog_account_id") != account_id:
+        # A new sign-in can retain the previous subscription's selected slugs.
+        return None, []
+
+    models = []
+    for model in dict.fromkeys(row["models"] or []):
+        if known is not None and model not in known:
+            continue
+        entry = known.get(model, {}) if known is not None else {}
+        vision = entry.get("vision")
+        context = entry.get("context_length")
+        models.append({
+            "id": model, "name": entry.get("display_name") or model,
+            "supports_vision": vision if vision is not None else
+                "image" in (cached_catalog_model_inputs("openai", model) or ()),
+            "context_length": context if context and context > 0 else cached_catalog_model_context("openai", model),
+            "reasoning_efforts": entry.get("reasoning_efforts") or [],
+            "max_output_tokens": None,
+        })
+    return account_id, models
+
+
 def provider_snapshot(origin: str, token: str) -> list[dict]:
     from routes.providers import cached_catalog_model_context
     from utils.account_context import via_api_key_context
@@ -55,23 +119,27 @@ def provider_snapshot(origin: str, token: str) -> list[dict]:
         return []
     providers = []
     for row in providers_db.list_providers():
-        selected = _connection_models(row)
-        if not selected:
-            continue
         kind = row["provider_type"]
-        info = get_connectable_provider_info(kind)
-        output_cap = row.get("max_output_tokens")
-        models = [{
-            "id": model,
-            "name": model,
-            "supports_vision": external_model_accepts_images(kind, info.get("supports_vision", False), model, info),
-            "context_length": cached_catalog_model_context(kind, model),
-            "max_output_tokens": min(output_cap, 2**32 - 1) if output_cap else None,
-        } for model in dict.fromkeys(selected)]
+        if kind == "openai_codex":
+            _, models = _codex_selection(row)
+        else:
+            selected = _chat_completion_models(row)
+            info = get_connectable_provider_info(kind)
+            output_cap = row.get("max_output_tokens")
+            models = [{
+                "id": model,
+                "name": model,
+                "supports_vision": external_model_accepts_images(kind, info.get("supports_vision", False), model, info),
+                "context_length": cached_catalog_model_context(kind, model),
+                "max_output_tokens": min(output_cap, 2**32 - 1) if output_cap else None,
+            } for model in dict.fromkeys(selected)]
+        if not models:
+            continue
         providers.append({
             "id": "studio-connection-" + row["id"], "name": row["display_name"],
             "base_url": f"{origin}/api/coding/connections/{quote(row['id'], safe = '')}/v1",
             "token": token, "models": models,
+            **({"api_format": "responses"} if kind == "openai_codex" else {}),
         })
     return providers
 
@@ -85,7 +153,7 @@ async def connection_request(connection_id: str, payload: dict):
 
     def resolve():
         row = providers_db.get_provider(connection_id)
-        if not row or shared != bool(row.get("shared_by_owner")) or model not in _connection_models(row):
+        if not row or shared != bool(row.get("shared_by_owner")) or model not in _chat_completion_models(row):
             raise HTTPException(404, "This model is no longer available from this connection.")
         account_access.require_connection_model_allowed(row, model)
         api_key = resolve_provider_api_key_or_400(connection_id, None)
@@ -112,3 +180,17 @@ async def connection_request(connection_id: str, payload: dict):
     async with provider_config_guard(connection_id, shared_by_owner = shared):
         client, body = await asyncio.to_thread(resolve)
     return client.open_chat_completions(body)
+
+
+async def codex_connection_request(connection_id: str, payload: dict):
+    from core.inference.openai_codex_client import open_coding_responses
+
+    def authorize():
+        account, models = _codex_selection(providers_db.get_own_provider(connection_id))
+        if not account or not any(model["id"] == payload["model"] for model in models):
+            raise HTTPException(404, "This model is no longer available from this connection.")
+        return account
+
+    async with provider_config_guard(connection_id, shared_by_owner = False):
+        account = await asyncio.to_thread(authorize)
+    return open_coding_responses(connection_id, payload, account_id = account)
