@@ -70,9 +70,9 @@ import {
 } from "./transcript-reader";
 import { CodingUnsentDraft } from "./unsent-draft";
 
-const notice = "rounded-xl border border-border/60 bg-muted/40 px-3 py-2";
+const notice = "text-xs text-muted-foreground";
 const alert =
-  "rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive";
+  "text-xs text-destructive";
 
 function StatusNotices({
   state,
@@ -99,7 +99,7 @@ function StatusNotices({
           </span>
           {!state.reopenRequired && (
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="h-7 rounded-full"
               onClick={() => run?.connect()}
@@ -117,7 +117,7 @@ function StatusNotices({
               The model change wasn't confirmed.
             </span>
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               className="h-7 rounded-full"
               onClick={() => run?.connect()}
@@ -146,7 +146,7 @@ function StatusNotices({
           {preparation.retryable &&
             ["busy", "failed"].includes(preparation.phase) && (
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 className="h-7 rounded-full"
                 disabled={!canAct || Boolean(state.native?.active_request)}
@@ -164,7 +164,7 @@ function StatusNotices({
             {completion.error}
           </p>
         )}
-      {state.error && state.error !== state.planControlError && (
+      {state.error && !state.uncertainSubmission && state.error !== completion?.error && state.error !== state.planControlError && (
         <p role="alert" className={`${alert} break-words`}>
           {state.error}
         </p>
@@ -202,19 +202,17 @@ function StatusNotices({
             : "Stop may not have taken effect. Press Stop again to retry it."}
         </output>
       )}
-      {state.uncertainSubmission && (
+      {state.uncertainSubmission && !state.submitting && state.connection !== "loading" && (
         <div
           data-testid="coding-delivery-recovery"
           data-submission-key={state.uncertainSubmission.key}
           className={`${notice} flex flex-wrap items-center gap-2`}
         >
-          <p className="min-w-0 flex-1">
-            Your last message may not have been delivered.
-          </p>
+          <p role="alert" title={state.error ?? undefined}>Delivery unconfirmed.</p>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-7 rounded-full"
+            className="h-auto px-1 py-0 text-xs"
             data-testid="coding-retry-submission"
             disabled={
               state.connection !== "connected" ||
@@ -652,6 +650,31 @@ export function CodingSurface({
                         hidden={tailStreaming}
                       />
                     )}
+                  {state && (
+                    <div
+                      ref={statusFocus}
+                      role="region"
+                      aria-label="Coding request status"
+                      tabIndex={-1}
+                      className="flex flex-col gap-1 text-xs empty:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      data-testid="coding-event-status"
+                    >
+                      {state.rejectedSubmission && (
+                        <CodingUnsentDraft
+                          input={state.rejectedSubmission}
+                          draft={draft}
+                          canEdit={canEdit}
+                          onRestore={() => run?.clearRejectedSubmission()}
+                        />
+                      )}
+                      <StatusNotices
+                        state={state}
+                        run={run}
+                        canAct={!sendBlocked}
+                      />
+                      {run && <CommandFeedback state={state} run={run} />}
+                    </div>
+                  )}
                   {historyRequest?.direction === "after" && state && (
                     <HistoryEdge
                       direction="after"
@@ -707,28 +730,8 @@ export function CodingSurface({
               aria-label="Prompt and request status"
             >
               <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2">
-                {state && (
-                  <div
-                    ref={statusFocus}
-                    role="region"
-                    aria-label="Coding request status"
-                    tabIndex={-1}
-                    className="flex max-h-[30dvh] flex-col gap-2 overflow-y-auto text-xs empty:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    data-testid="coding-event-status"
-                  >
-                    <StatusNotices
-                      state={state}
-                      run={run}
-                      canAct={!sendBlocked}
-                    />
-                  </div>
-                )}
                 {showGoal && state && run && (
                   <GoalSummary state={state} run={run} />
-                )}
-                {state && run && <CommandFeedback state={state} run={run} />}
-                {state?.unsentDraft && (
-                  <CodingUnsentDraft text={state.unsentDraft} />
                 )}
                 {composer}
                 {state && (

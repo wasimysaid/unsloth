@@ -135,7 +135,7 @@ export function CommandFeedback({
   if (state.uncertainCommand)
     return (
       <div
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/40 px-3 py-2 text-xs"
+        className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
         data-testid="coding-command-uncertainty"
       >
         <span className="min-w-0 flex-1">
@@ -161,7 +161,7 @@ export function CommandFeedback({
   if (!display && !state.commandError) return null;
   return (
     <div
-      className={`relative rounded-xl border px-3 py-2 pr-8 text-xs ${state.commandError ? "border-destructive/30 bg-destructive/5 text-destructive" : "border-border/60 bg-muted/40"}`}
+      className={`relative pr-8 text-xs ${state.commandError ? "text-destructive" : "text-muted-foreground"}`}
       data-testid={state.commandError ? "coding-command-error" : "coding-command-outcome"}
       role={state.commandError ? "alert" : undefined}
     >

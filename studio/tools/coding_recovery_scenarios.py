@@ -202,13 +202,19 @@ def run_recovery_scenarios(page, context, base, provider, first, second_id, repo
     # A failed-before-delivery attempt survives frontend reload. The UI retries
     # with the original durable key, not a new submission.
     captured = []
+    held = []
     def lose_before_delivery(route):
         captured.append(route.request.post_data_json)
-        route.abort("connectionreset")
+        held.append(route)
     page.route(prompt_url, lose_before_delivery, times=1)
     page.get_by_label("Coding prompt", exact=True).fill("RECOVERY_RETRY_AFTER_RELOAD")
-    page.get_by_label("Coding prompt", exact=True).press("Enter")
-    expect(page.get_by_test_id("coding-retry-submission")).to_be_visible(timeout=60000)
+    with page.expect_request(lambda req: req.url == prompt_url):
+        page.get_by_label("Coding prompt", exact=True).press("Enter")
+    transcript = page.get_by_test_id("coding-transcript")
+    expect(transcript.get_by_text("RECOVERY_RETRY_AFTER_RELOAD", exact=True)).to_have_count(1)
+    expect(page.get_by_test_id("coding-retry-submission")).to_have_count(0)
+    held[0].abort("connectionreset")
+    expect(transcript.get_by_test_id("coding-retry-submission")).to_be_visible(timeout=60000)
     assert len(captured) == 1
     provider.assert_no_request()
     page.reload()

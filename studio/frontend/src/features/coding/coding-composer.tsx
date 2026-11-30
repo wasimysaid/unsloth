@@ -23,6 +23,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { toast } from "@/lib/toast";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -69,7 +70,6 @@ import {
 } from "./question-card";
 import { composerQuestionForm, questionLive } from "./question-flow";
 import { PendingApproval } from "./pending-approval";
-import { pendingImageCount } from "./pending-submission";
 import { runLocalCommand } from "./run-runtime";
 import {
   type CodingRun,
@@ -201,7 +201,11 @@ export function CodingComposer({
   const menuOpen = useRef(false);
   const dismissed = useRef<number | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
+  useEffect(() => {
+    if (!model.attachmentErrors.length) return;
+    toast.error(model.attachmentErrors.join("\n"), { id: "coding-attachment-error" });
+    draft.dismissAttachmentErrors();
+  }, [draft, model.attachmentErrors]);
   const [preview, setPreview] = useState<DraftImage | null>(null);
   const connected = state?.connection === "connected";
   const landing = Boolean(onStart);
@@ -407,7 +411,7 @@ export function CodingComposer({
       close();
       commitText(next.text, next.cursor);
     } catch (reason) {
-      setErrors([reason instanceof Error ? reason.message : String(reason)]);
+      toast.error(reason instanceof Error ? reason.message : String(reason));
     }
   };
   const selectCommand = (option: CommandOption) => {
@@ -537,7 +541,6 @@ export function CodingComposer({
   };
   const followUps = useFollowUpDelivery();
   const attach = (selected: File[]) => {
-    setErrors([]);
     void draft.attach(selected);
   };
   // Web drops and the desktop app's native drops land in the same draft.
@@ -569,8 +572,6 @@ export function CodingComposer({
     focus: questionFocus,
     onReleaseFocus: onQuestionFocusRelease ?? (() => focus()),
   });
-  const recovery = state?.uncertainSubmission ?? state?.rejectedSubmission;
-  const rejected = state?.rejectedSubmission;
   return (
     <ComposerPrimitive.Root
       className="aui-composer-root relative flex w-full min-w-0 flex-col"
@@ -630,45 +631,6 @@ export function CodingComposer({
           : wizard
             ? <QuestionPrompt wizard={wizard} />
             : <PlanDecisionPrompt state={state} run={run} />)}
-        {recovery && (
-          <div
-            className="mx-1 mb-2 space-y-1 rounded-2xl bg-muted/60 p-3 text-xs"
-            data-testid="coding-input-recovery"
-          >
-            <p className="font-medium">
-              {state?.uncertainSubmission
-                ? "Delivery unconfirmed"
-                : "Not sent"}
-            </p>
-            <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words">
-              {recovery.text}
-            </p>
-            {(recovery.skill_mentions?.length ||
-              recovery.subagent_mentions?.length ||
-              pendingImageCount(recovery) > 0) && (
-              <p className="text-muted-foreground">
-                {recovery.skill_mentions?.length ?? 0} skills ·{" "}
-                {recovery.subagent_mentions?.length ?? 0} agents ·{" "}
-                {pendingImageCount(recovery)} images
-              </p>
-            )}
-            {rejected && !state?.uncertainSubmission && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!canEdit}
-                onClick={() => {
-                  draft.restore(rejected);
-                  commitText(rejected.text, rejected.text.length);
-                  run?.clearRejectedSubmission();
-                }}
-              >
-                Restore input
-              </Button>
-            )}
-          </div>
-        )}
         {(model.images.length > 0 ||
           model.reading.length > 0) && (
           <div className="mx-1 mb-1 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
@@ -727,29 +689,6 @@ export function CodingComposer({
                 Reading {item.filename}
               </output>
             ))}
-          </div>
-        )}
-        {(errors.length > 0 || model.attachmentErrors.length > 0) && (
-          <div
-            role="alert"
-            className="mx-1 mb-1 flex items-start gap-2 rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            <ul className="min-w-0 flex-1 space-y-0.5 break-words">
-              {[...errors, ...model.attachmentErrors].map((error) => (
-                <li key={error}>{error}</li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              aria-label="Dismiss attachment errors"
-              className="shrink-0 rounded-full p-0.5 hover:bg-destructive/10"
-              onClick={() => {
-                setErrors([]);
-                draft.dismissAttachmentErrors();
-              }}
-            >
-              <X className="size-3" aria-hidden="true" />
-            </button>
           </div>
         )}
         <div

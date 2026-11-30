@@ -96,8 +96,6 @@ export interface CodingRunState {
   acceptedSubmissionKey?: string;
   acceptedSubmission?: { requestId: string; input: PendingSubmission } | null;
   storageError: string | null;
-  unsentDraft: string | null;
-  deliveryRecovered: boolean;
   disconnected: boolean;
   reopenRequired: boolean;
   reconcilingAction: string | null;
@@ -177,8 +175,6 @@ export function createCodingRun(
     completion: null,
     uncertainSubmission: null,
     storageError: null,
-    unsentDraft: null,
-    deliveryRecovered: false,
     disconnected: false,
     reopenRequired: false,
     reconcilingAction: null,
@@ -364,13 +360,12 @@ export function createCodingRun(
     update({ answerTarget: target, answerForms: forms.slice(-8) }, deferred);
     answersAwaitCapture = false;
   };
-  const clearPending = (key: string, recovered: boolean) => {
+  const clearPending = (key: string) => {
     try {
       pendingStore.clear(key);
       if (state.uncertainSubmission?.key === key)
         update({
           uncertainSubmission: null,
-          deliveryRecovered: recovered,
           storageError: null,
         });
     } catch (reason) {
@@ -388,7 +383,7 @@ export function createCodingRun(
         ? { acceptedSubmission: input.delivery ? null : { requestId, input } }
         : {}),
     });
-    clearPending(key, true);
+    clearPending(key);
     settleAcceptedSubmission();
   };
   const settleAcceptedSubmission = () => {
@@ -1126,7 +1121,7 @@ export function createCodingRun(
       options.connectionsEnabled?.() ?? true,
     );
     if (connectionBlocked) {
-      update({ error: connectionBlocked, unsentDraft: input.text, rejectedSubmission: input });
+      update({ error: connectionBlocked, rejectedSubmission: input });
       return false;
     }
     // Image persistence is asynchronous: hold the send gate meanwhile, and
@@ -1165,7 +1160,6 @@ export function createCodingRun(
           : {
               storageError: `Submission storage unavailable. No prompt was sent. ${errorText(reason)}`,
             }),
-        unsentDraft: input.text,
         rejectedSubmission: input,
       });
       return false;
@@ -1177,14 +1171,14 @@ export function createCodingRun(
       state.connection !== "connected"
     ) {
       // Known unsent: a fresh record is withdrawn; a retried uncertain one stays.
-      if (!existing) clearPending(key, false);
+      if (!existing) clearPending(key);
       update({
         submitting: false,
         error:
           "The native view changed while this submission was being saved. Nothing was sent; your input is retained.",
         ...(existing
           ? {}
-          : { unsentDraft: input.text, rejectedSubmission: input }),
+          : { rejectedSubmission: input }),
       });
       return false;
     }
@@ -1194,8 +1188,6 @@ export function createCodingRun(
       uncertainSubmission: { key, ...input },
       rejectedSubmission: null,
       acceptedSubmissionKey: undefined,
-      unsentDraft: null,
-      deliveryRecovered: false,
     });
     try {
       const { text, ...extras } = input;
@@ -1219,7 +1211,7 @@ export function createCodingRun(
           error: `${errorText(reason)} Deliberately reopen before reconciling this same submission identity. This rejection does not resolve an earlier uncertain acceptance; no prompt was replayed.`,
         });
       } else if (reason instanceof CodingOverlapError) {
-        clearPending(key, false);
+        clearPending(key);
         update({
           overlapWarning: { key, ...input, overlap: reason.overlap },
           error: null,
@@ -1229,16 +1221,15 @@ export function createCodingRun(
         "admissionRejected" in reason &&
         reason.admissionRejected === true
       ) {
-        clearPending(key, false);
+        clearPending(key);
         update({
           rejectedSubmission: input,
           error: errorText(reason),
-          unsentDraft: input.text,
         });
         return false;
       } else if (state.uncertainSubmission?.key === key) {
         update({
-          error: `${errorText(reason)} Delivery is unconfirmed; do not send a new copy. Reconnect or retry the same submission identity.`,
+          error: errorText(reason),
         });
       }
       return false;
@@ -1922,7 +1913,7 @@ export function createCodingRun(
       const input = structuredClone({ text, ...extras, ...(delivery ? { delivery } : {}) });
       const key = makeKey();
       const current = incarnation;
-      update({ submitting: true, error: null, unsentDraft: null });
+      update({ submitting: true, error: null, rejectedSubmission: null });
       let overlap: ProjectOverlap;
       try {
         [overlap] = await Promise.all([
@@ -1938,7 +1929,6 @@ export function createCodingRun(
             current === incarnation
               ? `${errorText(reason)} No prompt was sent.`
               : state.error,
-          unsentDraft: input.text,
           rejectedSubmission: input,
         });
         return false;
@@ -1951,7 +1941,6 @@ export function createCodingRun(
       ) {
         update({
           submitting: false,
-          unsentDraft: input.text,
           rejectedSubmission: input,
         });
         return false; // Reconnect/detach invalidated preflight, not permission to send.
@@ -1992,7 +1981,6 @@ export function createCodingRun(
       // Only abandon this known-unadmitted draft; never cancel another request.
       update({
         overlapWarning: null,
-        unsentDraft: input.text,
         rejectedSubmission: input,
         error: null,
       });
@@ -2021,7 +2009,6 @@ export function createCodingRun(
     retainUnsent(input: CodingInput, reason: unknown) {
       update({
         error: `${errorText(reason)} No prompt was sent; your input is retained.`,
-        unsentDraft: input.text,
         rejectedSubmission: structuredClone(input),
       });
     },

@@ -388,9 +388,11 @@ is removed only after confirmed acceptance/native request identity or explicit
 pre-admission rejection; read/write/readback/cleanup failures disable sending.
 If storage fails before HTTP, the eagerly-cleared assistant-ui composer text is
 retained separately as a **known-unsent draft**, not a transcript row or uncertain
-submission. A selectable, read-only `coding-unsent-draft` field lets the user copy it
+submission. A selectable, read-only `coding-unsent-draft` field in the transcript lets the user copy it
 before leaving/reopening. This draft is in-memory only because storage failed;
 nothing is sent or retried automatically.
+
+During a send, the transcript shows the outgoing message while awaiting its native row. Delivery uncertainty appears below it with Retry only after an unconfirmed response.
 
 Reload/reopen restores pending metadata, never automatically replays the prompt,
 and blocks new input. Only after a reconstructed, non-recovering native view may
@@ -442,7 +444,7 @@ retain their original errors.
 
 Stable browser evidence selectors: `coding-disconnect-banner`,
 `coding-delivery-recovery` (with `data-submission-key`), `coding-retry-submission`,
-`coding-submission-recovered`, `coding-submission-storage-error`, `coding-unsent-draft`,
+`coding-delivery-recovery`, `coding-submission-storage-error`, `coding-unsent-draft`,
 `coding-action-reconciliation`, and `coding-opening-reconciliation`.
 
 ## Autonomous goals (#240)
@@ -673,8 +675,8 @@ only the growing tail, repaired unfinished syntax and a short fade for new words
 A **Working…** line with elapsed time shows while a request runs and nothing
 streams at the tail.
 
-Layout: a header with the conversation title; a full-height transcript; a bottom
-dock with only actionable notices, the current plan and goal, command feedback, the
+Layout: a header with the conversation title; a full-height transcript with delivery recovery and command feedback at its tail; a bottom
+dock with question, approval and plan decisions, the current goal, the
 composer (attach, prompt, model chip, Send/Stop) and a footer (folder, Plan mode
 chip, compaction, context ring). The runtime notice appears only when the Mimir
 process needs attention and offers **Restart Mimir**. Stable selectors:
