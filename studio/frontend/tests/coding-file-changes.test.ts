@@ -7,8 +7,6 @@ import {
   MAX_DIFF_CHARACTERS,
   MAX_DIFF_LINES,
   codingRowSize,
-  reportedCounts,
-  reportedUnifiedDiff,
   reportedUnifiedDiffSections,
 } from "../src/features/coding/file-changes.ts";
 import {
@@ -38,14 +36,13 @@ const changed = (overrides: Partial<FileChangeFile> = {}): FileChangeFile => ({
 });
 
 test("unified diff uses supplied paths, hunk positions and chronological lines only", () => {
-  assert.deepEqual(reportedUnifiedDiff(changed()), {
-    text: "--- src/example.ts\n+++ src/example.ts\n@@ -7,2 +7,2 @@\n unchanged\n-before\n+after\n",
-    clipped: false,
-  });
+  assert.deepEqual(reportedUnifiedDiffSections(changed()), [
+    "--- src/example.ts\n+++ src/example.ts\n@@ -7,2 +7,2 @@\n unchanged\n-before\n+after\n",
+  ]);
 });
 test("opposite EOF-newline changes remain distinguishable without inventing truncated EOF facts", () => {
   const newlineChange = (before: string, after: string, truncated = false) =>
-    reportedUnifiedDiff(
+    reportedUnifiedDiffSections(
       changed({
         truncated,
         hunks: [
@@ -57,7 +54,7 @@ test("opposite EOF-newline changes remain distinguishable without inventing trun
           },
         ],
       }),
-    ).text;
+    ).join("");
   const added = newlineChange("value", "value\n");
   const removed = newlineChange("value\n", "value");
   assert.ok(added.includes("-value\n\\ No newline at end of file\n+value\n"));
@@ -66,26 +63,13 @@ test("opposite EOF-newline changes remain distinguishable without inventing trun
   assert.doesNotMatch(newlineChange("clipped", "value\n", true), /No newline/);
 });
 
-test("unavailable counts stay unavailable; a supplied zero is not missing", () => {
-  assert.equal(
-    reportedCounts(changed({ additions: null, deletions: 0 })),
-    "Added count unavailable · −0 removed",
-  );
-  assert.equal(
-    reportedCounts(changed({ additions: 0, deletions: null })),
-    "+0 added · Removed count unavailable",
-  );
-});
 test("binary and metadata-only changes never fabricate textual content", () => {
-  assert.deepEqual(reportedUnifiedDiff(changed({ binary: true })), {
-    text: "",
-    clipped: false,
-  });
+  assert.deepEqual(reportedUnifiedDiffSections(changed({ binary: true })), []);
   assert.deepEqual(
-    reportedUnifiedDiff(
+    reportedUnifiedDiffSections(
       changed({ hunks: [], additions: null, deletions: null }),
     ),
-    { text: "", clipped: false },
+    [],
   );
 });
 test("partial hunks with unavailable positions do not invent complete ranges", () => {
@@ -104,8 +88,8 @@ test("partial hunks with unavailable positions do not invent complete ranges", (
       },
     ],
   });
-  assert.match(reportedUnifiedDiff(file).text, /@@ -\?,\? \+\?,\? @@/);
-  assert.match(reportedUnifiedDiff(file).text, /\+supplied excerpt/);
+  assert.match(reportedUnifiedDiffSections(file).join(""), /@@ -\?,\? \+\?,\? @@/);
+  assert.match(reportedUnifiedDiffSections(file).join(""), /\+supplied excerpt/);
 });
 test("created/deleted empty sides use their reported operation, not workspace data", () => {
   const created = changed({
@@ -117,7 +101,7 @@ test("created/deleted empty sides use their reported operation, not workspace da
     ],
   });
   assert.match(
-    reportedUnifiedDiff(created).text,
+    reportedUnifiedDiffSections(created).join(""),
     /^--- \/dev\/null\n\+\+\+ src\/example.ts\n@@ -0,0 \+1,1 @@/,
   );
   const deleted = changed({
@@ -131,63 +115,9 @@ test("created/deleted empty sides use their reported operation, not workspace da
     ],
   });
   assert.match(
-    reportedUnifiedDiff(deleted).text,
+    reportedUnifiedDiffSections(deleted).join(""),
     /^--- src\/example.ts\n\+\+\+ \/dev\/null\n@@ -1,1 \+0,0 @@/,
   );
-});
-test("large and oversized-line diffs are bounded with an explicit clipping result", () => {
-  const file = changed({
-    hunks: [
-      {
-        lines: Array.from({ length: 5000 }, (_, index) => ({
-          old_line: null,
-          new_line: index + 1,
-          kind: "added" as const,
-          content: `line ${index}`,
-        })),
-      },
-    ],
-  });
-  const result = reportedUnifiedDiff(file);
-  assert.equal(result.clipped, true);
-  assert.ok(result.text.length <= MAX_DIFF_CHARACTERS);
-  assert.ok(result.text.split("\n").length <= MAX_DIFF_LINES + 1);
-  const long = reportedUnifiedDiff(
-    changed({
-      hunks: [
-        {
-          lines: [
-            {
-              old_line: null,
-              new_line: 1,
-              kind: "added",
-              content: "x".repeat(40000),
-            },
-          ],
-        },
-      ],
-    }),
-  );
-  assert.equal(long.clipped, true);
-  assert.ok(long.text.length <= MAX_DIFF_CHARACTERS);
-  const multiline = reportedUnifiedDiff(
-    changed({
-      hunks: [
-        {
-          lines: [
-            {
-              old_line: null,
-              new_line: 1,
-              kind: "added",
-              content: "x\n".repeat(500),
-            },
-          ],
-        },
-      ],
-    }),
-  );
-  assert.equal(multiline.clipped, true);
-  assert.ok(multiline.text.split("\n").length <= MAX_DIFF_LINES + 1);
 });
 function row(id: string, file: FileChangeFile, historical = false): CodingRow {
   return {
@@ -359,22 +289,6 @@ test("diff sections preserve embedded newlines, CRLF, unknown partial ranges and
     file,
     `--- src/example.ts\n+++ src/example.ts\n@@ -?,? +?,? @@\n ${content}@@ -7,1 +9,1 @@\n-old\n\\ No newline at end of file\n+new\r\n`,
   );
-});
-
-test("small and metadata-only section output agrees with the existing formatter", () => {
-  for (const file of [
-    changed(),
-    changed({ status: "created" }),
-    changed({ status: "deleted" }),
-    changed({ binary: true }),
-    changed({ hunks: [] }),
-    changed({ partial: true, truncated: true }),
-  ]) {
-    const expected = reportedUnifiedDiff(file);
-    assert.equal(expected.clipped, false);
-    const sections = sectionOracle(file, expected.text);
-    assert.equal(sections.length, expected.text ? 1 : 0);
-  }
 });
 
 test("section boundaries obey both limits at exact byte and line edges without empty or lost content", () => {

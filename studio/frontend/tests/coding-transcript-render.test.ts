@@ -17,6 +17,8 @@ import {
   latestWindow,
   projectTranscript,
 } from "../src/features/coding/transcript-model.ts";
+import * as fileChanges from "../src/features/coding/file-changes.ts";
+import type * as FileReport from "../src/features/coding/file-change-report.tsx";
 import * as planTypes from "../src/features/coding/plan-types.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
@@ -48,11 +50,16 @@ const stubs: Record<string, unknown> = {
       hasProject: false, filesOpen: false,
     }),
   },
-  "./file-change-report": { FileChangeReport: () => null },
+  "./file-changes": fileChanges,
   "./plan-card": { PlanCard: () => null },
   "./plan-types": planTypes,
   "./reply-prose": replyProse,
 };
+const fileReport = loadWithStubs<typeof FileReport>(
+  new URL("../src/features/coding/file-change-report.tsx", import.meta.url),
+  stubs,
+);
+stubs["./file-change-report"] = fileReport;
 const toolReport = loadWithStubs<typeof ToolReport>(
   new URL("../src/features/coding/tool-report.tsx", import.meta.url),
   stubs,
@@ -324,4 +331,19 @@ test("accepted input uses the user bubble without a loading banner or native ide
   assert.match(markup, /1 image/);
   assert.match(markup, /data-reading-key="pending-user:request"/);
   assert.doesNotMatch(markup, /data-native-entry|Message accepted|loading model/);
+});
+
+test("file reports distinguish a reported zero from an unknown count", () => {
+  const file = {
+    path: "calc.py", status: "updated" as const, binary: false,
+    partial: false, truncated: false, hunks: [],
+  };
+  const render = (additions: number | null, deletions: number | null) =>
+    renderToStaticMarkup(React.createElement(fileReport.FileChangeReport, {
+      profile: { kind: "file_change", truncated: false, files: [{ ...file, additions, deletions }] },
+    }));
+  assert.match(render(0, null), />\+0</);
+  assert.doesNotMatch(render(0, null), />−0</);
+  assert.match(render(null, 0), />−0</);
+  assert.doesNotMatch(render(null, 0), />\+0</);
 });
