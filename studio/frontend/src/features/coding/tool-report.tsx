@@ -51,6 +51,56 @@ export function useDisclosure(key: string, fallback: boolean) {
   return [chosen ?? fallback, toggle] as const;
 }
 
+/** Row arrival (ms of stagger delay), per item key, for one render of a group.
+ * Only a tool call first seen in a live group after the transcript's first
+ * populated frame arrives: rows present at attach, history pages, reopened or
+ * remounted groups and live-to-saved swaps never replay. Thinking rows never
+ * arrive (their live and saved identities differ). Seen keys share the
+ * disclosure memory, so they outlive remounts like disclosure choices do. */
+const ATTACHED = "arrival:attached";
+const seen = (key: string) => `arrival:${key}`;
+const FIRST_ROW_DELAY = 90;
+const ROW_STAGGER = 65;
+export function useArrivals(
+  items: readonly { key: string; tool: boolean }[],
+  live: boolean,
+) {
+  const memory = useContext(Disclosures);
+  const unseen =
+    live && memory?.get(ATTACHED)
+      ? items.filter(({ key }) => !memory.has(seen(key)))
+      : [];
+  // A wholly new group reveals its title first, then its rows.
+  const group = unseen.length > 0 && unseen.length === items.length;
+  const fresh = unseen.filter(({ tool }) => tool);
+  const rows = new Map(
+    fresh.map(({ key }, index) => [
+      key,
+      (group ? FIRST_ROW_DELAY : 0) + index * ROW_STAGGER,
+    ]),
+  );
+  useLayoutEffect(() => {
+    for (const { key } of items) memory?.set(seen(key), true);
+  });
+  return { group, rows };
+}
+
+/** Marks the transcript attached once it has content: what that first
+ * populated frame shows is the baseline, never an arrival. */
+export function useArrivalBaseline(populated: boolean) {
+  const memory = useContext(Disclosures);
+  useLayoutEffect(() => {
+    if (populated) memory?.set(ATTACHED, true);
+  }, [memory, populated]);
+}
+
+/** Latches an arrival for the element's lifetime: re-renders after the key is
+ * marked seen must not cut a running reveal short. */
+export function useLatched<T>(value: T) {
+  const [latched] = useState(value);
+  return latched;
+}
+
 /** Native `ToolDisplayKind` -> icon. Unknown kinds are a generic tool. */
 const kindIcons: Record<string, LucideIcon> = {
   shell: SquareTerminal,
@@ -80,8 +130,8 @@ export function toolLabel(tool: Tool): { verb: string; subject: string } {
   let verb = colon > 0 && colon <= 40 ? title.slice(0, colon) : title;
   let subject = colon > 0 && colon <= 40 ? title.slice(colon + 2) : "";
   if (tool.argument) {
-    if (tool.display_kind === "shell")
-      verb = tool.status === "running" ? "Running" : "Run";
+    // One verb for every status, so completion never shifts the command.
+    if (tool.display_kind === "shell") verb = "Run";
     subject = tool.argument;
   }
   return { verb, subject: oneLine(subject) };
@@ -117,32 +167,62 @@ const statusText: Record<string, string> = {
   interrupted: "Interrupted",
 };
 
-/** The activity column: header chevrons, tool icons and agent icons share one
- * gutter, so labels and expanded output align with the group's summary text. */
-const gutter = "flex w-5.75 shrink-0 justify-center";
-const textColumn = "pl-7.25";
+/** Tree geometry, in px from the row's left edge: the trunk (x 12.5) runs
+ * under the group header's chevron; each row's elbow bends (radius 6) into a
+ * branch ending 4px before its 16px icon (x 32) at the row's midline. The last
+ * row's trunk ends in its elbow; others continue past expanded output. One
+ * SVG per row keeps every stroke crisp at any height. */
+const TRUNK = 12.5;
+const BRANCH_Y = 16.5;
+const BEND = 6;
+const BRANCH_END = 28;
+const elbow = `M${TRUNK} 0V${BRANCH_Y - BEND}Q${TRUNK} ${BRANCH_Y} ${TRUNK + BEND} ${BRANCH_Y}H${BRANCH_END}`;
 
-/** The group's trunk, interrupted by each row's icon. It continues alongside an
- * expanded row's output and ends at the last row's icon. */
-function Rail({ last }: { last: boolean }) {
+function Rail({
+  last,
+  continuation,
+}: {
+  last: boolean;
+  /** Delay when the next row is arriving: this row's trunk grows toward it. */
+  continuation: number | null;
+}) {
   return (
-    <>
-      <span
-        aria-hidden="true"
-        className="absolute left-[11px] top-0 h-1 w-px bg-border"
-      />
-      {!last && (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0 left-[11px] top-6.5 w-px bg-border"
-        />
-      )}
-    </>
+    <svg
+      aria-hidden="true"
+      data-rail={last ? "end" : "trunk"}
+      className="pointer-events-none absolute inset-y-0 left-0 h-full w-7 text-border"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1"
+    >
+      <path data-rail-in="" d={elbow} pathLength={1} />
+      {!last && <Continuation delay={continuation} />}
+    </svg>
   );
 }
 
-/** One activity row: icon on the trunk, verb and argument on one line, and a
- * caret right after the text that answers "what exactly was this call?". */
+function Continuation({ delay }: { delay: number | null }) {
+  const arriving = useLatched(delay);
+  return (
+    <line
+      data-rail-continue=""
+      data-arriving={arriving === null ? undefined : ""}
+      style={
+        arriving === null
+          ? undefined
+          : ({ "--arrive-delay": `${arriving}ms` } as React.CSSProperties)
+      }
+      x1={TRUNK}
+      x2={TRUNK}
+      y1={BRANCH_Y - BEND}
+      y2="100%"
+      pathLength={1}
+    />
+  );
+}
+
+/** One activity row: a branch to its icon, verb and argument on one line, and
+ * a caret right after the text that answers "what exactly was this call?". */
 function RailRow({
   icon: Icon,
   verb,
@@ -156,6 +236,7 @@ function RailRow({
   controls,
   last,
   rail,
+  continuation,
   children,
 }: {
   icon: LucideIcon;
@@ -170,23 +251,26 @@ function RailRow({
   controls: string;
   last: boolean;
   rail: boolean;
+  continuation: number | null;
   children: React.ReactNode;
 }) {
   const failed = tone === "failed";
   return (
-    <div className="relative min-w-0">
-      {rail && <Rail last={last} />}
+    <div className={`relative min-w-0 ${rail ? "pl-14" : "pl-6"}`}>
+      {rail && <Rail last={last} continuation={continuation} />}
       <button
         type="button"
         aria-expanded={open}
         aria-controls={controls}
         data-reading-control={control}
         onClick={onToggle}
-        className={`group/row flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${failed ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
+        data-row-content=""
+        className={`group/row relative flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${failed ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
       >
-        <span className={gutter}>
-          <Icon aria-hidden="true" className="size-3.5" />
-        </span>
+        <Icon
+          aria-hidden="true"
+          className="absolute -left-6 top-2 size-4"
+        />
         <span
           className={`shrink-0 ${tone === "running" ? "coding-shimmer" : ""}`}
         >
@@ -215,7 +299,7 @@ function RailRow({
         />
       </button>
       {open && (
-        <div id={controls} className={`min-w-0 pb-2 ${textColumn}`}>
+        <div id={controls} className="min-w-0 pb-2">
           {children}
         </div>
       )}
@@ -232,6 +316,7 @@ export function ToolReport({
   itemKey,
   last = true,
   rail = true,
+  continuation = null,
 }: {
   row: CodingRow;
   itemKey?: string;
@@ -239,6 +324,8 @@ export function ToolReport({
   last?: boolean;
   /** Inside an activity group's tree. */
   rail?: boolean;
+  /** The next row's arrival delay, when it is arriving. */
+  continuation?: number | null;
 }) {
   const tool = row.tool;
   const key = itemKey ?? `invocation:${tool?.invocation_id ?? row.id}`;
@@ -272,6 +359,7 @@ export function ToolReport({
         controls={detail}
         last={last}
         rail={rail}
+        continuation={continuation}
         trailing={
           <>
             {stats && (
@@ -329,12 +417,14 @@ export function ReasoningReport({
   live,
   last = true,
   rail = true,
+  continuation = null,
 }: {
   row: CodingRow;
   itemKey: string;
   live: boolean;
   last?: boolean;
   rail?: boolean;
+  continuation?: number | null;
 }) {
   const [open, toggle] = useDisclosure(itemKey, live);
   const detail = useId();
@@ -362,6 +452,7 @@ export function ReasoningReport({
         controls={detail}
         last={last}
         rail={rail}
+        continuation={continuation}
       >
         <div
           ref={body}

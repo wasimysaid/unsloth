@@ -28,7 +28,14 @@ import { PlanCard } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
 import { SubagentRow } from "./subagent-card";
-import { ReasoningReport, ToolReport, useDisclosure } from "./tool-report";
+import {
+  ReasoningReport,
+  ToolReport,
+  useArrivalBaseline,
+  useArrivals,
+  useDisclosure,
+  useLatched,
+} from "./tool-report";
 import type {
   ActivityItem,
   PendingUserMessage,
@@ -318,7 +325,15 @@ function SemanticBlock({
   );
 }
 
-function Item({ item, last }: { item: ActivityItem; last: boolean }) {
+function Item({
+  item,
+  last,
+  continuation,
+}: {
+  item: ActivityItem;
+  last: boolean;
+  continuation: number | null;
+}) {
   if (item.kind === "reasoning")
     return (
       <ReasoningReport
@@ -326,9 +341,51 @@ function Item({ item, last }: { item: ActivityItem; last: boolean }) {
         itemKey={item.key}
         live={item.live}
         last={last}
+        continuation={continuation}
       />
     );
-  return <ToolReport row={item.row} itemKey={item.key} last={last} />;
+  return (
+    <ToolReport
+      row={item.row}
+      itemKey={item.key}
+      last={last}
+      continuation={continuation}
+    />
+  );
+}
+
+/** A slot that reveals once when its row arrives: height, then connector,
+ * then content (see `.coding-arrive` in index.css). */
+function Arriving({
+  arrival,
+  predecessor,
+  className = "",
+  children,
+  ...rest
+}: {
+  arrival: number | null;
+  predecessor?: boolean;
+  className?: string;
+  children: React.ReactNode;
+} & React.HTMLAttributes<HTMLDivElement>) {
+  const delay = useLatched(arrival);
+  return (
+    <div
+      {...rest}
+      className={
+        `${className} ${delay === null ? "" : "coding-arrive"}`.trim() ||
+        undefined
+      }
+      data-predecessor={delay !== null && predecessor ? "" : undefined}
+      style={
+        delay === null
+          ? undefined
+          : ({ "--arrive-delay": `${delay}ms` } as React.CSSProperties)
+      }
+    >
+      {children}
+    </div>
+  );
 }
 
 /** Consecutive thinking and tool calls: one titled tree, open while it streams. */
@@ -339,7 +396,28 @@ function ActivityBlock({
   block: Extract<TranscriptBlock, { kind: "activity" }>;
   childView: ChildView | null;
 }) {
-  const [open, toggle] = useDisclosure(block.key, block.live);
+  const groupElement = useRef<HTMLDivElement>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [open, toggle] = useDisclosure(block.key, block.live || revealing);
+  const arrivals = useArrivals(
+    block.items.map((item) => ({ key: item.key, tool: item.kind === "tool" })),
+    block.live && !block.agents,
+  );
+  const lastItemKey = block.items.at(-1)?.key;
+  // A fast tool can finish within the connector's stagger delay. Let its
+  // actual reveal finish before the automatic fold. Explicit folds still win.
+  useLayoutEffect(() => {
+    const reveals = groupElement.current?.getAnimations({ subtree: true }).filter(
+      (animation) => "animationName" in animation && animation.animationName === "coding-rail-draw",
+    ) ?? [];
+    setRevealing(reveals.length > 0);
+    if (!reveals.length) return;
+    let disposed = false;
+    void Promise.allSettled(reveals.map((animation) => animation.finished)).then(() => {
+      if (!disposed) setRevealing(false);
+    });
+    return () => { disposed = true; };
+  }, [lastItemKey]);
   if (block.agents)
     return (
       <div
@@ -363,39 +441,54 @@ function ActivityBlock({
     <div
       className="min-w-0"
       data-reading-key={block.key}
+      ref={groupElement}
       data-testid="coding-activity-group"
       data-live={block.live || undefined}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        data-reading-control={`activity:${block.key}`}
-        onClick={toggle}
-        className="flex h-6.5 min-w-0 max-w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="flex w-5.75 shrink-0 justify-center">
-          <ChevronDown
-            className={`size-3.5 transition-transform duration-150 ${open ? "" : "-rotate-90"}`}
-            aria-hidden="true"
-          />
-        </span>
-        <span
-          className={`min-w-0 truncate ${block.live ? "coding-shimmer" : ""}`}
+      <Arriving arrival={arrivals.group ? 0 : null}>
+        <button
+          type="button"
+          aria-expanded={open}
+          data-reading-control={`activity:${block.key}`}
+          data-row-content=""
+          onClick={toggle}
+          className="flex h-6.5 min-w-0 max-w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {summary.text}
-        </span>
-      </button>
+          {/* Centered on the rows' trunk (12.5px). */}
+          <span className="flex w-6.25 shrink-0 justify-center">
+            <ChevronDown
+              className={`size-3.5 transition-transform duration-150 ${open ? "" : "-rotate-90"}`}
+              aria-hidden="true"
+            />
+          </span>
+          <span
+            className={`min-w-0 truncate ${block.live ? "coding-shimmer" : ""}`}
+          >
+            {summary.text}
+          </span>
+        </button>
+      </Arriving>
       {open && (
-        <div className="min-w-0 pt-0.5">
-          {block.items.map((item, index) => (
-            <div
-              key={item.key}
-              data-reading-key={item.key}
-              className="coding-row-enter"
-            >
-              <Item item={item} last={index === block.items.length - 1} />
-            </div>
-          ))}
+        <div className="min-w-0">
+          {block.items.map((item, index) => {
+            const next = block.items[index + 1];
+            return (
+              <Arriving
+                key={item.key}
+                arrival={arrivals.rows.get(item.key) ?? null}
+                predecessor={index > 0}
+                data-reading-key={item.key}
+              >
+                <Item
+                  item={item}
+                  last={!next}
+                  continuation={
+                    next ? (arrivals.rows.get(next.key) ?? null) : null
+                  }
+                />
+              </Arriving>
+            );
+          })}
         </div>
       )}
     </div>
@@ -492,6 +585,7 @@ export function TranscriptBlocks({
     if ((block.kind === "prose" && block.turnEnd) || block.kind === "plan")
       latestTurn = block.key;
   }
+  useArrivalBaseline(blocks.length > 0);
   const tailPlan = currentPlan && !currentKey ? currentPlan : null;
   const actionsAt = (key: string) =>
     turnActions && key === latestTurn && !tailPlan ? turnActions : undefined;

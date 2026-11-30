@@ -7010,10 +7010,47 @@ html[data-find-bar-open] [data-sonner-toaster][data-y-position="top"] {
 		background-position: 0% 0;
 	}
 }
-.coding-row-enter {
-	animation: coding-row-enter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+/* Activity row arrival (once, keyed in transcript memory; see useArrivals):
+   the slot grows open, the connector draws trunk then elbow, then the icon and
+   text rise in. A row joining a tree first grows the previous row's trunk. */
+.coding-arrive {
+	animation: coding-arrive-grow 360ms cubic-bezier(0.16, 1, 0.3, 1) var(--arrive-delay, 0ms) both;
 }
-@keyframes coding-row-enter {
+@keyframes coding-arrive-grow {
+	from {
+		max-height: 0;
+		overflow: hidden;
+	}
+	99.9% {
+		max-height: 2rem;
+		overflow: hidden;
+	}
+}
+.coding-arrive [data-rail-in] {
+	stroke-dasharray: 1;
+	animation: coding-rail-draw 480ms cubic-bezier(0.22, 1, 0.36, 1) var(--arrive-delay, 0ms) both;
+}
+/* After the previous row's trunk reaches this one. */
+.coding-arrive[data-predecessor] [data-rail-in] {
+	animation-duration: 264ms;
+	animation-delay: calc(var(--arrive-delay, 0ms) + 216ms);
+}
+[data-rail-continue][data-arriving] {
+	stroke-dasharray: 1;
+	animation: coding-rail-draw 216ms cubic-bezier(0.22, 1, 0.36, 1) var(--arrive-delay, 0ms) both;
+}
+@keyframes coding-rail-draw {
+	from {
+		stroke-dashoffset: 1;
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+.coding-arrive [data-row-content] {
+	animation: coding-arrive-content 360ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--arrive-delay, 0ms) + 120ms) both;
+}
+@keyframes coding-arrive-content {
 	from {
 		opacity: 0;
 		transform: translateY(4px);
@@ -7021,12 +7058,22 @@ html[data-find-bar-open] [data-sonner-toaster][data-y-position="top"] {
 }
 @media (prefers-reduced-motion: reduce) {
 	.coding-shimmer,
-	.coding-row-enter {
+	.coding-arrive,
+	.coding-arrive [data-rail-in],
+	.coding-arrive [data-row-content],
+	[data-rail-continue][data-arriving] {
 		animation: none;
 	}
 }
-html.force-reduced-motion :is(.coding-shimmer, .coding-row-enter) {
-	animation: none;
+html.force-reduced-motion
+	:is(
+		.coding-shimmer,
+		.coding-arrive,
+		.coding-arrive [data-rail-in],
+		.coding-arrive [data-row-content],
+		[data-rail-continue][data-arriving]
+	) {
+	animation: none !important;
 }
 
 .chat-wallpaper { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --wallpaper-safe: 0; }
