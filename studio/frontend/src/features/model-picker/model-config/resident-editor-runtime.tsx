@@ -56,6 +56,7 @@ type ResidentEditorRuntime = Pick<
   | "loadedDisableVision"
   | "loadedGpuMemoryMode"
   | "loadedGpuLayers"
+  | "loadedSplitRatio"
   | "loadedNCpuMoe"
   | "specFallbackReason"
   | "mmprojFallbackReason"
@@ -99,6 +100,7 @@ function selectChatEditorRuntime(
     loadedDisableVision: state.loadedDisableVision,
     loadedGpuMemoryMode: state.loadedGpuMemoryMode,
     loadedGpuLayers: state.loadedGpuLayers,
+    loadedSplitRatio: state.loadedSplitRatio,
     loadedNCpuMoe: state.loadedNCpuMoe,
     specFallbackReason: state.specFallbackReason,
     mmprojFallbackReason: state.mmprojFallbackReason,

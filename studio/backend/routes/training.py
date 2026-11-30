@@ -50,6 +50,13 @@ if str(backend_path) not in sys.path:
 
 try:
     from core.training import get_training_backend
+    from core.training.diffusion_caption_files import (
+        caption_sidecar_index,
+        caption_sidecars,
+        canonical_caption_file_name,
+        find_caption_sidecar,
+        metadata_caption_files,
+    )
     from core.training.diffusion_clip_formats import CLIP_EXTS as _CLIP_EXTS
     from core.training.eval_dataset import evaluation_enabled
     from core.training.training import (
@@ -76,6 +83,13 @@ except ImportError:
     if str(parent_backend) not in sys.path:
         sys.path.insert(0, str(parent_backend))
     from core.training import get_training_backend
+    from core.training.diffusion_caption_files import (
+        caption_sidecar_index,
+        caption_sidecars,
+        canonical_caption_file_name,
+        find_caption_sidecar,
+        metadata_caption_files,
+    )
     from core.training.diffusion_clip_formats import CLIP_EXTS as _CLIP_EXTS
     from core.training.eval_dataset import evaluation_enabled
     from core.training.training import (
@@ -121,6 +135,7 @@ from models import (
     TrainingProgress,
 )
 from models.training import (
+    ParallelPlanRequest,
     DiffusionCaptionUpdateRequest,
     DiffusionDatasetExample,
     DiffusionDatasetExamplesResponse,
@@ -1756,6 +1771,52 @@ async def get_drafter_capability(
     return {**answer, "model_name": shown}
 
 
+@router.get("/parallel/capabilities")
+async def get_parallel_capabilities(current_subject: str = Depends(get_current_subject)):
+    from core.training import parallel_plan
+    from utils.hardware import gpu_query
+    with gpu_query.display_reads():
+        return await asyncio.to_thread(parallel_plan.capabilities)
+
+
+@router.post("/parallel/plan")
+async def plan_parallel_training(
+    request: ParallelPlanRequest,
+    current_subject: str = Depends(get_current_subject),
+    via_api_key: bool = Depends(authenticated_via_api_key),
+    hf_token: Optional[str] = Depends(get_hf_token),
+):
+    """A refused mode comes back in `error`, not as a 400, so the Train page can show it inline."""
+    from core.training import parallel_plan
+    from models.inference import resolve_inventory_handle
+    from utils.models.model_config import shared_hub_model_info
+
+    values = request.model_dump()
+    values["drafter"] = (
+        values["drafter"] if request.drafter is not None and request.drafter.enabled else None
+    )
+    name = resolve_inventory_handle((request.model_name or "").strip())
+    if not name:
+        raise HTTPException(status_code = 400, detail = "model_name is required")
+    values["model_name"] = name
+    managed = managed_account()
+    token = hf_token_arg(hf_token, allow_ambient_token = not (via_api_key is True or managed))
+
+    def _plan():
+        sizing = values
+        if managed:
+            # Same rule as the training routes: a managed account reads only Hub ids or its own workspace paths.
+            try:
+                account_path(name, reference = True, shared_cache = True)
+                _authorize_cache_fallback(name)
+            except HTTPException:
+                sizing = {**values, "model_name": None}  # host-only plan, no model facts
+        with shared_hub_model_info():
+            return parallel_plan.plan_for_request(sizing, hf_token = token, inline_error = True)
+
+    return await asyncio.to_thread(_plan)
+
+
 @router.get("/hardware/visible")
 async def get_visible_hardware_utilization(current_subject: str = Depends(get_current_subject)):
     from utils.hardware import get_visible_gpu_utilization, gpu_query
@@ -1851,6 +1912,7 @@ async def token_preview(
             "rows": rows,
             "text": request.text,
             "final_format": request.final_format,
+            "alpaca_serialization": request.alpaca_serialization,
             "dataset_name": request.dataset_name,
             "format_type": request.format_type,
             "custom_format_mapping": request.custom_format_mapping,
@@ -2217,6 +2279,9 @@ async def _admit_training_request(
         "local_datasets": request.local_datasets,
         "local_eval_datasets": request.local_eval_datasets,
         "format_type": request.format_type,
+        # A checkpoint created before native Alpaca used the legacy format even in Auto.
+        "prefer_native_alpaca": resume_run is None
+        or training_run_config(resume_run).get("prefer_native_alpaca", False),
         "subset": request.subset,
         "train_split": request.train_split,
         "dataset_streaming": request.dataset_streaming,
@@ -2349,10 +2414,123 @@ async def _admit_training_request(
                 request.model_name,
             )
 
+    if request.parallel_mode is not None or request.parallel_spec:
+        await _plan_parallel_training(request, training_kwargs, hf_token)
+
     return _AdmittedTrainingRequest(
         training_kwargs = training_kwargs,
         hf_token = hf_token,
         resume_run = resume_run,
+    )
+
+
+def _parallel_plan_input(training_kwargs: dict, request) -> dict:
+    keys = (
+        "model_name",
+        "training_type",
+        "load_in_4bit",
+        "batch_size",
+        "max_seq_length",
+        "lora_r",
+        "target_modules",
+        "gradient_checkpointing",
+        "optim",
+        "gpu_ids",
+        "offload_layers",
+        "packing",
+        "is_dataset_image",
+        "is_dataset_audio",
+        "is_embedding",
+        "is_decision",
+        "batch_members",
+        "drafter",
+    )
+    values = {key: training_kwargs.get(key) for key in keys}
+    values["batch_members"] = _PENDING_BATCH.get() is not None
+    values["parallel_mode"] = request.parallel_mode
+    values["parallel_spec"] = request.parallel_spec
+    return values
+
+
+def _parent_mask_takes_gpu_ids() -> bool:
+    try:
+        from utils.hardware import hardware as hw
+        return bool(hw._get_parent_visible_gpu_spec().get("supports_explicit_gpu_ids", True))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _parent_visible_gpu_order() -> list:
+    try:
+        from utils.hardware import hardware as hw
+        return list(hw.get_parent_visible_gpu_ids())
+    except Exception:
+        return []
+
+
+async def _plan_parallel_training(request, training_kwargs: dict, hf_token) -> None:
+    """Resolve parallel_mode before any VRAM moves: a refused layout is a 400."""
+    from core.training import parallel_plan
+
+    def _plan():
+        # Fresh telemetry, not the capabilities route's cached read.
+        host = parallel_plan.detect_host(max_age_s = 0)
+        plan = parallel_plan.plan_for_request(
+            _parallel_plan_input(training_kwargs, request), hf_token = hf_token, host = host
+        )
+        return plan, len(host.get("gpus") or [])
+
+    try:
+        plan, n_visible = await asyncio.to_thread(_plan)
+    except parallel_plan.ParallelPlanError as exc:
+        raise HTTPException(status_code = 400, detail = exc.payload) from None
+    pin = bool(plan["gpu_ids"])
+    if pin and not _parent_mask_takes_gpu_ids():
+        if len(plan["gpu_ids"]) < n_visible:
+            # A UUID / MIG / tile mask cannot be narrowed by id, so a subset of its GPUs cannot be honored.
+            raise HTTPException(
+                status_code = 400,
+                detail = {
+                    "code": "parallel_gpu_ids",
+                    "mode": plan["mode"],
+                    "message": (
+                        f"{plan['mode']} on GPU(s) {plan['gpu_ids']} needs a subset of the {n_visible} GPUs Studio "
+                        "sees, and this GPU visibility mask (UUID / MIG entries) cannot be narrowed by index."
+                    ),
+                    "alternative": "use every visible GPU, or start Studio with numeric CUDA_VISIBLE_DEVICES",
+                },
+            )
+        pin = False  # every visible GPU, which is what the plan counted
+        if plan["launcher"] == "multi_process":
+            # Rank r runs on the r-th device of the inherited mask: report gpu_ids in that order, or
+            # None when the mask names no telemetry index.
+            order = _parent_visible_gpu_order()
+            plan["gpu_ids"] = order if sorted(order) == sorted(plan["gpu_ids"]) else None
+    training_kwargs["parallel"] = {
+        key: plan[key]
+        for key in (
+            "requested_mode",
+            "mode",
+            "world_size",
+            "gpu_ids",
+            "spec",
+            "launcher",
+            "distributed_backend",
+            "reason",
+            "env",
+        )
+        if key in plan
+    }
+    if pin:
+        # The worker's mask lists these ids in this order, so rank r runs on gpu_ids[r].
+        training_kwargs["gpu_ids"] = list(plan["gpu_ids"])
+    logger.info(
+        "Multi-GPU plan: mode=%s world_size=%s gpu_ids=%s spec=%s (%s)",
+        plan["mode"],
+        plan["world_size"],
+        plan["gpu_ids"],
+        plan["spec"],
+        plan["reason"],
     )
 
 
@@ -2541,6 +2719,9 @@ async def start_training(
                 )
 
                 def _can_keep_resident_models():
+                    if (training_kwargs.get("parallel") or {}).get("launcher") == "multi_process":
+                        # Per-card sizing below assumes one process: free resident models rather than guess.
+                        return False, {"mode": "multi_process", "reason": "multi_process"}
                     members = batch_members or [training_kwargs]
                     return can_keep_chat_during_training(
                         model_name = training_kwargs["model_name"],
@@ -3008,7 +3189,11 @@ def _build_training_status(
         error = error_message,
         warnings = warnings,
         details = details,
+        parallel = getattr(backend, "parallel_plan", None) if exposes_owner_state else None,
         metric_history = metric_history,
+        memory_peaks = (
+            getattr(progress, "memory_peaks", None) if progress and exposes_owner_state else None
+        ),
     )
 
 
@@ -3199,6 +3384,7 @@ async def stream_training_progress(
                 grad_norm = grad_norm,
                 num_tokens = num_tokens,
                 eval_loss = eval_loss,
+                memory_peaks = getattr(progress, "memory_peaks", None) if progress else None,
             )
 
         def format_sse(
@@ -3886,7 +4072,7 @@ async def start_diffusion_training(
     from core.training.diffusion_train_common import training_precision_preflight_error
 
     _precision_reason = training_precision_preflight_error(
-        normalized_cfg.resolved_family, normalized_cfg.base_precision
+        normalized_cfg.resolved_family, normalized_cfg.base_precision, cfg = normalized_cfg
     )
     if _precision_reason:
         raise HTTPException(status_code = 400, detail = _precision_reason)
@@ -4180,21 +4366,22 @@ def _reserved_diffusion_dataset_names() -> frozenset[str]:
 
 
 def _resolve_dataset_caption(
-    folder: Path, image_path: Path, meta_captions: dict[str, str]
+    folder: Path,
+    image_path: Path,
+    meta_captions: dict[str, str],
+    sidecars: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> Optional[str]:
     """An empty sidecar still shadows metadata and yields no caption, so it must not count as captioned."""
     caption: Optional[str] = None
     sidecar_present = False
-    for ext in (".txt", ".caption"):
-        sidecar = image_path.with_suffix(ext)
-        if sidecar.is_file():
-            sidecar_present = True
-            try:
-                caption = sidecar.read_text(encoding = "utf-8").strip()
-            except (OSError, UnicodeError):
-                # Unreadable sidecar is the EMPTY TOMBSTONE, not absent: reading it as absent shows a stale caption.
-                caption = ""
-            break
+    sidecar = find_caption_sidecar(image_path, sidecars)
+    if sidecar is not None:
+        sidecar_present = True
+        try:
+            caption = sidecar.read_text(encoding = "utf-8").strip()
+        except (OSError, UnicodeError):
+            # Unreadable sidecar is the EMPTY TOMBSTONE, not absent: reading it as absent shows a stale caption.
+            caption = ""
     if not sidecar_present:
         try:
             rel = image_path.relative_to(folder).as_posix()
@@ -4240,6 +4427,7 @@ def _import_response(
 def _diffusion_dataset_summary(folder: Path) -> DiffusionDatasetSummary:
     # Captioned only when it resolves to a NON-EMPTY caption (sidecar over metadata), as the trainer.
     meta_captions = _load_metadata_captions(folder)
+    sidecars = caption_sidecar_index(folder)
     images = clips = captions = 0
     for f in drop_appledouble_metadata(list(folder.iterdir())):
         if not f.is_file():
@@ -4251,7 +4439,7 @@ def _diffusion_dataset_summary(folder: Path) -> DiffusionDatasetSummary:
             clips += 1
         else:
             continue
-        if _resolve_dataset_caption(folder, f, meta_captions):
+        if _resolve_dataset_caption(folder, f, meta_captions, sidecars):
             captions += 1
     return DiffusionDatasetSummary(
         name = folder.name,
@@ -4592,7 +4780,9 @@ def _store_diffusion_dataset_upload(
         existing_media_by_stem_cf: Optional[dict] = None
         for f in files:
             # Path.name does not split on a backslash on POSIX, so fold them first.
-            filename = Path((f.filename or "").replace("\\", "/")).name.strip().replace("\x00", "")
+            filename = canonical_caption_file_name(
+                Path((f.filename or "").replace("\\", "/")).name.strip().replace("\x00", "")
+            )
             ext = Path(filename).suffix.lower()
             if not filename or ".." in filename or ext not in allowed:
                 exts = ", ".join(sorted(allowed))
@@ -4858,10 +5048,7 @@ def _load_metadata_captions(folder: Path) -> dict[str, str]:
     import json
 
     out: dict[str, str] = {}
-    for meta_name in ("metadata.jsonl", "captions.jsonl"):
-        meta_path = folder / meta_name
-        if not meta_path.is_file():
-            continue
+    for meta_path in metadata_caption_files(folder):
         # Tolerate a bad upload (invalid UTF-8, or non-object JSON): skip the record so these endpoints do not 500.
         # split("\n"), not splitlines(): JSON keeps U+2028, U+2029 and U+0085 raw inside a string.
         try:
@@ -4920,24 +5107,25 @@ def _dataset_image_size(image_path: Path, info: Optional[os.stat_result]) -> tup
 
 
 def _image_record(
-    folder: Path, image_path: Path, meta_captions: dict[str, str]
+    folder: Path,
+    image_path: Path,
+    meta_captions: dict[str, str],
+    sidecars: Optional[dict[tuple[str, str], list[str]]] = None,
 ) -> DiffusionDatasetImageRecord:
     """A sidecar beats metadata or captions rows: it is the user's explicit edit from the labeling grid."""
     caption: Optional[str] = None
     source = "none"
     sidecar_present = False
-    for ext in (".txt", ".caption"):
-        sidecar = image_path.with_suffix(ext)
-        if sidecar.is_file():
-            sidecar_present = True
-            try:
-                caption = sidecar.read_text(encoding = "utf-8").strip()
-                source = "sidecar"
-            except (OSError, UnicodeError):
-                # UnicodeDecodeError is a ValueError, not OSError; the trainer treats any sidecar as a tombstone.
-                caption = None
-                source = "sidecar"
-            break
+    sidecar = find_caption_sidecar(image_path, sidecars)
+    if sidecar is not None:
+        sidecar_present = True
+        try:
+            caption = sidecar.read_text(encoding = "utf-8").strip()
+            source = "sidecar"
+        except (OSError, UnicodeError):
+            # UnicodeDecodeError is a ValueError, not OSError; the trainer treats any sidecar as a tombstone.
+            caption = None
+            source = "sidecar"
     if caption is None and not sidecar_present:
         # Basename first, then the relative posix path: discover_image_caption_pairs order.
         meta = meta_captions.get(image_path.name)
@@ -4984,10 +5172,11 @@ async def list_diffusion_dataset_images(
 
     def scan() -> DiffusionDatasetImagesResponse:
         meta = _load_metadata_captions(folder)
+        sidecars = caption_sidecar_index(folder)
         records: list[DiffusionDatasetImageRecord] = []
         for p in drop_appledouble_metadata(sorted(folder.iterdir())):
             if p.is_file() and p.suffix.lower() in _DIFFUSION_DATASET_MEDIA_EXTS:
-                records.append(_image_record(folder, p, meta))
+                records.append(_image_record(folder, p, meta, sidecars))
         return DiffusionDatasetImagesResponse(name = folder.name, path = str(folder), images = records)
 
     return await asyncio.to_thread(scan)
@@ -5066,9 +5255,11 @@ async def set_diffusion_dataset_caption(
 
     def write() -> DiffusionDatasetImageRecord:
         sidecar = image_path.with_suffix(".txt")
+        stale = [p for p in caption_sidecars(image_path) if p != sidecar]
         if caption:
             sidecar.write_text(caption, encoding = "utf-8")
-            image_path.with_suffix(".caption").unlink(missing_ok = True)
+            for p in stale:
+                p.unlink(missing_ok = True)
             return _image_record(folder, image_path, _load_metadata_captions(folder))
         # Write an EMPTY sidecar (tombstone): unlinking would resurface the metadata caption.
         meta = _load_metadata_captions(folder)
@@ -5080,7 +5271,8 @@ async def set_diffusion_dataset_caption(
             sidecar.write_text("", encoding = "utf-8")
         else:
             sidecar.unlink(missing_ok = True)
-        image_path.with_suffix(".caption").unlink(missing_ok = True)
+        for p in stale:
+            p.unlink(missing_ok = True)
         return _image_record(folder, image_path, meta)
 
     return await asyncio.to_thread(write)
@@ -5123,8 +5315,8 @@ async def delete_diffusion_dataset_image(
             for p in folder.iterdir()
         )
         if not stem_still_used:
-            for ext in (".txt", ".caption"):
-                image_path.with_suffix(ext).unlink(missing_ok = True)
+            for sidecar in caption_sidecars(image_path):
+                sidecar.unlink(missing_ok = True)
         thumbs_dir = folder / _THUMBS_DIRNAME
         if thumbs_dir.is_dir():
             # Thumbs keyed on full filename; escape it so glob metacharacters cannot match siblings.

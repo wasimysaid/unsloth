@@ -145,6 +145,152 @@ def test_local_dataset_scores_literal_answers_and_formats_fewshot(
     assert task.fewshot_context(second, num_fewshot = 1) == f"First? {display_answer}\n\nSecond?"
 
 
+def test_csv_task_preserves_prompt_and_gold_text(tmp_path):
+    tasks = pytest.importorskip("lm_eval.tasks")
+    data = tmp_path / "codes.csv"
+    data.write_text("item code,label,id\n001,007,1\n010,042,2\n011,NA,3\n", encoding = "utf-8")
+    names, includes = evalmod.resolve_tasks(str(data), "item code", "label", tmp_path / "tasks")
+    task = tasks.TaskManager(include_defaults = False, include_path = includes).load_task_or_group(
+        names
+    )["codes"]
+    first, _, last = task.test_docs()
+    assert task.doc_to_text(first) == "001"
+    assert task.doc_to_target(first) == "007"
+    assert task.process_results(first, ["007"])["exact_match"] == 1.0
+    assert task.process_results(first, ["7"])["exact_match"] == 0.0
+    assert task.doc_to_target(last) == "NA"
+    assert first["id"] == 1
+
+
+def test_csv_missing_values_across_reader_chunks(tmp_path):
+    tasks = pytest.importorskip("lm_eval.tasks")
+    data = tmp_path / "codes.csv"
+    # Datasets reads 10,000 rows at a time. The first chunk establishes an integer id.
+    data.write_text("question,answer,id\n" + "001,NA,1\n" * 10_000 + ",,NA\n", encoding = "utf-8")
+    names, includes = evalmod.resolve_tasks(str(data), "question", "answer", tmp_path / "tasks")
+    task = tasks.TaskManager(include_defaults = False, include_path = includes).load_task_or_group(
+        names
+    )["codes"]
+    docs = task.test_docs()
+    assert len(docs) == 10_001
+    assert docs[0] == {"question": "001", "answer": "NA", "id": 1}
+    assert docs[-1] == {"question": None, "answer": None, "id": None}
+    assert task.process_results(docs[-1], [""])["exact_match"] == 0.0
+
+
+def _score_generation(tmp_path, rows, generation):
+    tasks = pytest.importorskip("lm_eval.tasks")
+    from lm_eval.api.instance import Instance
+
+    data = tmp_path / "qa.jsonl"
+    data.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding = "utf-8")
+    names, includes = evalmod.resolve_tasks(str(data), "question", "answer", tmp_path / "tasks")
+    manager = tasks.TaskManager(include_defaults = False, include_path = includes)
+    task = manager.load_task_or_group(names)["qa"]
+    doc = task.test_docs()[0]
+    for stop in task.config.generation_kwargs["until"]:
+        generation = generation.split(stop)[0]
+    instance = Instance("generate_until", doc, ("", {}), 0)
+    instance.resps = [generation]
+    for ensemble in task._filters:
+        ensemble.apply([instance])
+    return task.process_results(doc, [instance.filtered_resps["strip"]])["exact_match"]
+
+
+@pytest.mark.parametrize(
+    "answer, generation, score",
+    [
+        ("red\nblue", "red\nblue", 1.0),
+        ("red\nblue", " red\nblue\n\nNext question?", 1.0),
+        ("red\nblue", "red", 0.0),
+        ("red\nblue\n", "red\nblue", 1.0),
+        (["blue\nred\n"], "blue\nred", 1.0),
+        ("    return 2", "return 2", 0.0),
+        ("    return 2", "    return 2", 1.0),
+        ("    return 2", "  return 2", 0.0),
+        ("\n    return 2", "\n    return 2", 1.0),
+        ("def f():\n\n    return 1", "def f():\n\n    return 1\n", 1.0),
+        (["red\nblue", "blue\nred"], "blue\nred", 1.0),
+        (["2", "two\nlines"], "2\nBecause 1+1 is 2.", 1.0),
+        (["2", "two\nlines"], "two\nlines", 1.0),
+        (["red", None], "None", 0.0),
+        ([2, 3], "3", 1.0),
+        ([["red", "blue"], ["green", "purple"]], "green", 1.0),
+        ([], "[]", 1.0),
+        ([["red"], [None]], "[None]", 0.0),
+        ([[], [None]], "[[], [None]]", 1.0),
+    ],
+)
+def test_local_dataset_scores_multiline_answers(tmp_path, answer, generation, score):
+    # the dataset loader needs one type per column
+    other = answer if isinstance(answer, list) else "2"
+    rows = [{"question": "Colors?", "answer": answer}, {"question": "1+1?", "answer": other}]
+    assert _score_generation(tmp_path, rows, generation) == score
+
+
+@pytest.mark.parametrize("other", ["4", "red\n\nblue"])
+@pytest.mark.parametrize("generation, score", [("2\nBecause 1+1 is 2.", 1.0), ("\n2", 0.0)])
+def test_single_line_answer_still_ends_at_the_first_newline(tmp_path, other, generation, score):
+    rows = [{"question": "1+1?", "answer": "2\n"}, {"question": "2+2?", "answer": other}]
+    assert _score_generation(tmp_path, rows, generation) == score
+
+
+def test_fewshot_examples_end_on_the_stop_sequence(tmp_path):
+    tasks = pytest.importorskip("lm_eval.tasks")
+    data = tmp_path / "qa.jsonl"
+    rows = [
+        {"question": "First?", "answer": "def f():\n\n    return 1"},
+        {"question": "Second?", "answer": "x"},
+    ]
+    data.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding = "utf-8")
+    names, includes = evalmod.resolve_tasks(str(data), "question", "answer", tmp_path / "tasks")
+    manager = tasks.TaskManager(include_defaults = False, include_path = includes)
+    task = manager.load_task_or_group(names)["qa"]
+    task.set_fewshot_seed(0)
+    context = task.fewshot_context(task.test_docs()[1], num_fewshot = 1)
+    (stop,) = task.config.generation_kwargs["until"]
+    assert context == f"First? def f():\n\n    return 1{stop}Second?"
+
+
+def test_fewshot_examples_show_gold_as_written(tmp_path):
+    tasks = pytest.importorskip("lm_eval.tasks")
+    data = tmp_path / "qa.jsonl"
+    rows = [
+        {"question": "def g():", "answer": "\n    return 2"},
+        {"question": "Next?", "answer": "x"},
+    ]
+    data.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding = "utf-8")
+    names, includes = evalmod.resolve_tasks(str(data), "question", "answer", tmp_path / "tasks")
+    task = tasks.TaskManager(include_defaults = False, include_path = includes).load_task_or_group(
+        names
+    )["qa"]
+    task.set_fewshot_seed(0)
+    assert (
+        task.fewshot_context(task.test_docs()[1], num_fewshot = 1)
+        == "def g(): \n    return 2\n\nNext?"
+    )
+
+
+def test_stop_sequence_reads_long_csv_fields_and_unicode_separators(tmp_path):
+    csv_file = tmp_path / "qa.csv"
+    csv_file.write_text(f'question,answer\n"{"x" * 200_000}","red\nblue"\n', encoding = "utf-8")
+    assert evalmod._stop_sequence(csv_file, "answer") == "\n\n"
+    jsonl = tmp_path / "qa.jsonl"
+    # trailing newlines do not widen the stop
+    rows = [{"question": "a\u2028b", "answer": "x\ny\n\n"}, {"question": "c", "answer": "3"}]
+    jsonl.write_text(
+        "".join(json.dumps(r, ensure_ascii = False) + "\n" for r in rows), encoding = "utf-8"
+    )
+    assert evalmod._stop_sequence(jsonl, "answer") == "\n\n"
+
+
+def test_stop_sequence_names_the_bad_jsonl_line(tmp_path):
+    jsonl = tmp_path / "qa.jsonl"
+    jsonl.write_text('{"question": "a", "answer": "b"}\n{"question": oops}\n', encoding = "utf-8")
+    with pytest.raises(ValueError, match = r"qa\.jsonl' line 2 is not valid JSON"):
+        evalmod._stop_sequence(jsonl, "answer")
+
+
 def test_dataset_task_stays_clear_of_names_requested_alongside(tmp_path):
     (tmp_path / "gsm8k.jsonl").write_text("{}\n")
     (tmp_path / "sub").mkdir()
@@ -195,7 +341,7 @@ def test_dataset_task_avoids_explicit_group_name(tmp_path, dataset_first):
     )
     spec = _read_dataset_task(generated / "suite_2.yaml")
     assert spec["task"] == "suite_2"
-    assert spec["dataset_kwargs"] == {"data_files": str(data.resolve())}
+    assert spec["dataset_kwargs"]["data_files"] == str(data.resolve())
 
 
 @pytest.mark.parametrize("dataset_first", [True, False])
@@ -214,7 +360,7 @@ def test_dataset_tasks_avoid_explicit_yaml_numeric_suffixes(tmp_path, dataset_fi
     for name, path in zip(["qa_3", "qa_4"], data):
         spec = _read_dataset_task(tmp_path / "tmp" / "generated" / f"{name}.yaml")
         assert spec["task"] == name
-        assert spec["dataset_kwargs"] == {"data_files": str(path.resolve())}
+        assert spec["dataset_kwargs"]["data_files"] == str(path.resolve())
 
 
 @pytest.mark.parametrize("duplicate", ["yaml", "same_yaml", "plain_first", "plain_last"])
@@ -404,10 +550,15 @@ def env(monkeypatch):
             self.tokenizer = tokenizer
 
     class _FakeTaskManager:
-        def __init__(self, include_path = None):
+        def __init__(
+            self,
+            include_path = None,
+            include_defaults = True,
+        ):
             calls["task_managers"] += 1
             calls["include_path"] = include_path
-            self.all_tasks = ["gsm8k", "mmlu", "mmlu_a", "mmlu_b"]
+            calls["include_defaults"] = include_defaults
+            self.all_tasks = ["gsm8k", "mmlu", "mmlu_a", "mmlu_b"] if include_defaults else []
             for directory in include_path or []:
                 self.all_tasks += [_indexed_task_name(p) for p in Path(directory).glob("**/*.yaml")]
 
@@ -763,6 +914,42 @@ def test_custom_dataset_builds_one_task_manager(env, tmp_path):
     assert env["task_managers"] == 1 and len(env["include_path"]) == 1
 
 
+@pytest.mark.parametrize(
+    "tasks, expected",
+    [
+        ("qa.jsonl", False),
+        ("qa.jsonl,qa.csv", False),
+        ("gsm8k", True),
+        ("gsm8k,qa.jsonl", True),
+        ("qa.jsonl,custom.yaml", True),
+    ],
+)
+def test_dataset_only_runs_skip_the_builtin_task_index(env, tmp_path, tasks, expected):
+    (tmp_path / "qa.jsonl").write_text('{"question": "q", "answer": "a"}\n')
+    (tmp_path / "qa.csv").write_text("question,answer\nq,a\n")
+    (tmp_path / "custom.yaml").write_text("task: custom\ndataset_path: json\n")
+    tasks = ",".join(t if "." not in t else str(tmp_path / t) for t in tasks.split(","))
+    result = _run("fake/model", "--tasks", tasks, "-o", str(tmp_path / "out"))
+    assert result.exit_code == 0, result.output
+    assert env["include_defaults"] is expected and env["task_managers"] == 1
+
+
+def test_lm_eval_without_include_defaults_keeps_the_full_index(env, tmp_path):
+    class _OldTaskManager:
+        def __init__(self, include_path = None):
+            env["old_include_path"] = include_path
+            self.all_tasks = ["gsm8k"] + [
+                _indexed_task_name(p) for d in include_path for p in Path(d).glob("*.yaml")
+            ]
+
+    sys.modules["lm_eval.tasks"].TaskManager = _OldTaskManager
+    data = tmp_path / "qa.jsonl"
+    data.write_text('{"question": "q", "answer": "a"}\n')
+    result = _run("fake/model", "--tasks", str(data), "-o", str(tmp_path / "out"))
+    assert result.exit_code == 0, result.output
+    assert len(env["old_include_path"]) == 1 and env["tasks"] == ["qa"]
+
+
 def test_glob_expands_and_unknown_task_errors(env, tmp_path):
     assert _run("fake/model", "--tasks", "mmlu_*", "-o", str(tmp_path)).exit_code == 0
     assert env["tasks"] == ["mmlu_a", "mmlu_b"]
@@ -1097,7 +1284,7 @@ def test_vllm_backend_rejects_adapter_rank_above_its_limit(vllm_env, tmp_path, c
     ],
 )
 def test_vllm_backend_rejects_per_module_lora_scale(vllm_env, tmp_path, config, ok):
-    # vLLM applies lora_alpha / r to every module, so rank_pattern / alpha_pattern that change a module's scale score wrong
+    # vLLM before 0.32 applies lora_alpha / r to every module, so rank_pattern / alpha_pattern that change a module's scale score wrong
     result = _run(
         str(_rank_adapter(tmp_path, **config)),
         "--tasks",
@@ -1114,6 +1301,61 @@ def test_vllm_backend_rejects_per_module_lora_scale(vllm_env, tmp_path, config, 
         assert result.exit_code == 2, result.output
         assert "rank_pattern / alpha_pattern" in result.output and "--backend hf" in result.output
         assert "model" not in vllm_env
+
+
+@pytest.mark.parametrize(
+    "vllm_version, ok",
+    [
+        ("0.31.1", False),
+        ("0.32.0rc0", True),
+        ("0.32.0", True),
+        ("0.34.0", True),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_vllm_backend_scores_per_module_lora_scale_on_vllm_that_applies_it(
+    vllm_env, tmp_path, monkeypatch, vllm_version, ok
+):
+    def fake_version(name):
+        if name != "vllm":
+            return "0.4.13"
+        if vllm_version is None:
+            raise evalmod.PackageNotFoundError(name)
+        # dist-info without a Version field: importlib.metadata.version returns None
+        return vllm_version or None
+
+    monkeypatch.setattr(evalmod, "version", fake_version)
+    adapter = _rank_adapter(tmp_path, r = 16, lora_alpha = 32, rank_pattern = {"v_proj": 64})
+    result = _run(str(adapter), "--tasks", "gsm8k", "--backend", "vllm", "-o", str(tmp_path / "o"))
+    if ok:
+        assert result.exit_code == 0, result.output
+        assert vllm_env["model_args"]["lora_local_path"] == str(adapter.resolve())
+        assert vllm_env["model_args"]["max_lora_rank"] == 64
+    else:
+        assert result.exit_code == 2, result.output
+        assert "0.32" in result.output and "model" not in vllm_env
+
+
+@pytest.mark.parametrize("vllm_version, expected", [("0.31.0", None), ("0.32.0", 64)])
+def test_vllm_backend_sizes_max_lora_rank_to_every_rank_pattern_on_vllm_that_validates_it(
+    vllm_env, tmp_path, monkeypatch, vllm_version, expected
+):
+    # gate_proj is not adapted, but vLLM 0.32+ still checks its rank against max_lora_rank
+    monkeypatch.setattr(
+        evalmod, "version", lambda name: vllm_version if name == "vllm" else "0.4.13"
+    )
+    adapter = _rank_adapter(
+        tmp_path,
+        r = 8,
+        lora_alpha = 16,
+        target_modules = ["q_proj", "v_proj"],
+        rank_pattern = {"gate_proj": 64},
+        alpha_pattern = {"gate_proj": 128},
+    )
+    result = _run(str(adapter), "--tasks", "gsm8k", "--backend", "vllm", "-o", str(tmp_path / "o"))
+    assert result.exit_code == 0, result.output
+    assert vllm_env["model_args"].get("max_lora_rank") == expected
 
 
 def _write_lora_header(

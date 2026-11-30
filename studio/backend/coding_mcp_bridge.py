@@ -8,10 +8,10 @@ from pathlib import Path
 
 
 async def serve(server_id, revision):
-    from mcp import types
+    import mcp_types as types
     from mcp.server import Server
     from mcp.server.stdio import stdio_server
-    from mcp.shared.exceptions import McpError
+    from mcp.shared.exceptions import MCPError
 
     from core.coding_capabilities import shared_http_server
     from core.inference import mcp_client
@@ -29,16 +29,13 @@ async def serve(server_id, revision):
         async with mcp_client._client(row["url"], mcp_client.parse_server_headers(row)) as client:
             yield client
 
-    server = Server("studio-" + server_id, lifespan = lifespan)
     visible = set()
 
-    @server.list_tools()
-    async def list_tools():
+    async def list_tools(ctx, _params):
         connection()
-        client = server.request_context.lifespan_context
         try:
-            remote_tools = await client.list_tools()
-        except McpError as exc:
+            remote_tools = await ctx.lifespan_context.list_tools()
+        except MCPError as exc:
             if exc.error.code != types.METHOD_NOT_FOUND:
                 raise
             remote_tools = []
@@ -48,36 +45,37 @@ async def serve(server_id, revision):
         ]
         visible.clear()
         visible.update(tool.name for tool in tools)
-        return tools
+        return types.ListToolsResult(tools = tools)
 
-    @server.call_tool()
-    async def call_tool(name, arguments):
-        connection()
-        if name not in visible:
-            raise ValueError("This tool is unavailable.")
-        client = server.request_context.lifespan_context
+    async def call_tool(ctx, params):
         try:
-            return await client.call_tool_mcp(name, arguments)
+            connection()
+            if params.name not in visible:
+                raise ValueError("This tool is unavailable.")
+            return await ctx.lifespan_context.call_tool_mcp(params.name, params.arguments or {})
         except Exception:
-            raise ValueError("Studio could not call this MCP tool.") from None
+            return types.CallToolResult(
+                is_error = True,
+                content = [types.TextContent(type = "text", text = "Studio could not call this MCP tool.")],
+            )
 
-    @server.list_resources()
-    async def list_resources():
+    async def list_resources(ctx, _params):
         connection()
-        client = server.request_context.lifespan_context
-        records = await mcp_client.list_model_resources(client)
-        return [types.Resource.model_validate(record) for record in records or []]
+        records = await mcp_client.list_model_resources(ctx.lifespan_context)
+        return types.ListResourcesResult(resources = [types.Resource.model_validate(record) for record in records or []])
 
-    async def read_resource(request):
-        # New Chat exposes only listed, model-visible resources and excludes app widgets.
-        if not any(record.uri == request.params.uri for record in await list_resources()):
+    async def read_resource(ctx, params):
+        listed = await list_resources(ctx, None)
+        if not any(record.uri == params.uri for record in listed.resources):
             raise ValueError("This resource is unavailable.")
         connection()
-        result = await server.request_context.lifespan_context.read_resource_mcp(request.params.uri)
-        return types.ServerResult(result)
+        return await ctx.lifespan_context.read_resource_mcp(params.uri)
 
-    server.request_handlers[types.ReadResourceRequest] = read_resource
-
+    server = Server(
+        "studio-" + server_id, lifespan = lifespan,
+        on_list_tools = list_tools, on_call_tool = call_tool,
+        on_list_resources = list_resources, on_read_resource = read_resource,
+    )
     async with stdio_server() as (reader, writer):
         await server.run(reader, writer, server.create_initialization_options())
 

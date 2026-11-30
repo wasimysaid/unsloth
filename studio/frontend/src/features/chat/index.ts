@@ -2,6 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 export { validateChatSearch, type ChatSearch } from "./chat-search";
+export { listMcpServers, type McpServerConfig } from "./api/mcp-servers-api";
 export {
   loadChatPage,
   loadedChatPage,
@@ -115,7 +116,7 @@ export {
   toolOutputKey,
   toolResultText,
   toolThreadScope,
-  useToolOutputFor,
+  useToolOutput,
   useUnresolvedToolPaneScope,
   useToolPaneScope,
 } from "./tool-output-scope";
@@ -688,7 +689,6 @@ export {
   McpServersManager,
   type McpServerDraftTransport,
 } from "./chat-mcp-servers-dialog";
-export type { McpServerConfig } from "./api/mcp-servers-api";
 export { ChatAudioUploadMount } from "./components/chat-audio-upload-mount";
 export { useChatAudioUpload } from "./hooks/use-chat-audio-upload";
 export { currentDictationEntryMode } from "./utils/dictation-entry";

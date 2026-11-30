@@ -336,10 +336,18 @@ def _pattern_value(patterns: dict, module: str, default):
     return default
 
 
+def _vllm_scales_lora_per_module() -> bool:
+    try:
+        installed = tuple(int(n) for n in re.findall(r"\d+", version("vllm") or "")[:2])
+    except PackageNotFoundError:
+        return False
+    return installed >= (0, 32)
+
+
 def _mixed_lora_scale(adapter_dir: str) -> bool:
     """True when rank_pattern / alpha_pattern give a module a scale other than lora_alpha / r.
 
-    vLLM (PEFTHelper) applies that one scale to every module, so such an adapter scores wrong.
+    vLLM before 0.32 applies that one scale to every module, so such an adapter scores wrong.
     Patterns are resolved per module like PEFT does, against the module names stored in the
     adapter weights; without readable weights the pattern keys stand in for module names.
     """
@@ -396,37 +404,100 @@ def _doc_column(key: str) -> str:
     return key
 
 
+def _gold_options(value, top = True):
+    # None alternates drop, an option-less list matches its literal text; rstrip: responses are stripped
+    if isinstance(value, list):
+        options = [o for item in value if item is not None for o in _gold_options(item, False)]
+        return options or ([str(value)] if top else [])
+    return [str(value).rstrip()]
+
+
+# the task's scorer; doc_to_target is a callable because lm-eval parses bracketed template results as lists
+_TASK_MODULE = """
+GOLD_OPTIONS
+
+def doc_to_target(row):
+    value = row[TARGET_KEY]
+    return value if isinstance(value, list) else str(value)
+
+
+def process_results(doc, results):
+    # few-shot examples still show gold as written
+    golds = _gold_options(doc_to_target(doc))
+    response = results[0]
+    # a single-line option ends at the first newline, where a single-line dataset's stop ends it
+    first_line = response.split("\\n")[0]
+    for gold in golds:
+        candidate = (response if "\\n" in gold else first_line).rstrip()
+        if candidate == gold or candidate.lstrip() == gold:
+            return {"exact_match": 1.0}
+    return {"exact_match": 0.0}
+"""
+
+
+def _csv_text(value):
+    import pyarrow as pa
+
+    # a typed scalar survives pandas' NA pass ("NA" stays text) and keeps all-empty columns string
+    return pa.scalar(value or None, type = pa.string())
+
+
+def _stop_sequence(data_file: Path, target_key: str) -> str:
+    # a newline run longer than any answer holds, so multi-line answers are generated whole
+    text = data_file.read_text(encoding = "utf-8-sig")
+    if data_file.suffix.lower() == ".csv":
+        import csv
+        import io
+
+        limit = csv.field_size_limit(2**31 - 1)
+        try:
+            rows = list(csv.DictReader(io.StringIO(text)))
+        finally:
+            csv.field_size_limit(limit)
+    else:
+        try:
+            rows = json.loads(text)
+        except json.JSONDecodeError:
+            rows = []
+            for number, line in enumerate(text.split("\n"), 1):
+                try:
+                    rows += [json.loads(line)] if line.strip() else []
+                except json.JSONDecodeError as e:
+                    raise ValueError(
+                        f"Dataset file '{data_file}' line {number} is not valid JSON: {e.msg}"
+                    ) from None
+    rows = rows if isinstance(rows, list) else [rows]
+    values = [row.get(target_key) for row in rows if isinstance(row, dict)]
+    targets = [option for value in values for option in _gold_options(value)]
+    longest = max((len(run) for t in targets for run in re.findall(r"\n+", t)), default = 0)
+    return "\n" * (longest + 1)
+
+
 def make_dataset_task(
     data_file: Path, input_key: str, target_key: str, out_dir: Path, name: str
 ) -> None:
     """Write an exact-match generate_until task over a .jsonl/.json/.csv file."""
+    import inspect
+
     builder = "json" if data_file.suffix.lower() in {".json", ".jsonl"} else "csv"
+    stop = _stop_sequence(data_file, target_key)
     spec = {
         "task": name,
         "dataset_path": builder,
         "dataset_kwargs": {"data_files": str(data_file.resolve())},
         "test_split": "train",
         "fewshot_split": "train",
+        "fewshot_delimiter": max(stop, "\n\n", key = len),
         "output_type": "generate_until",
         "doc_to_text": _doc_column(input_key),
-        "generation_kwargs": {"until": ["\n"]},
-        # strip so " 2" matches gold "2"; with one capture group re.findall yields the group text
-        "filter_list": [
-            {
-                "name": "strip",
-                "filter": [
-                    {"function": "regex", "regex_pattern": r"^\s*(.*?)\s*$", "group_select": 0},
-                    {"function": "take_first"},
-                ],
-            },
-        ],
+        "generation_kwargs": {"until": [stop]},
+        # process_results strips and compares; the filter keeps its name for the exact_match,strip key
+        "filter_list": [{"name": "strip", "filter": [{"function": "take_first"}]}],
         "metric_list": [{"metric": "exact_match", "aggregation": "mean", "higher_is_better": True}],
     }
     import yaml
 
     out_dir.mkdir(parents = True, exist_ok = True)
-    # lm-eval parses bracketed template results as lists. Use a callable to keep
-    # literal strings, preserve list-valued references and stringify scalars for few-shot prompts.
     with tempfile.NamedTemporaryFile(
         mode = "w",
         prefix = "_target_",
@@ -436,13 +507,31 @@ def make_dataset_task(
         delete = False,
     ) as target:
         target.write(
-            "def doc_to_target(row):\n"
-            f"    value = row[{target_key!r}]\n"
-            "    return value if isinstance(value, list) else str(value)\n"
+            _TASK_MODULE.replace("GOLD_OPTIONS", inspect.getsource(_gold_options)).replace(
+                "TARGET_KEY", repr(target_key)
+            )
         )
+        if builder == "csv":
+            # Datasets fingerprints the converter; a stable import lets repeated runs reuse the cache.
+            target.write("\nfrom unsloth_cli.commands.eval import _csv_text\n")
+    module = Path(target.name).stem
+    dumper = yaml.SafeDumper
+    if builder == "csv":
+        spec["dataset_kwargs"]["converters"] = dict.fromkeys((input_key, target_key), _csv_text)
+
+        class CsvTaskDumper(yaml.SafeDumper):
+            def ignore_aliases(self, data):
+                return True
+
+        CsvTaskDumper.add_representer(
+            type(_csv_text),
+            lambda dumper, fn: dumper.represent_scalar("!function", f"{module}.{fn.__name__}"),
+        )
+        dumper = CsvTaskDumper
     (out_dir / f"{name}.yaml").write_text(
-        yaml.safe_dump(spec, sort_keys = False)
-        + f"doc_to_target: !function {Path(target.name).stem}.doc_to_target\n",
+        yaml.dump(spec, Dumper = dumper, sort_keys = False)
+        + f"doc_to_target: !function {module}.doc_to_target\n"
+        + f"process_results: !function {module}.process_results\n",
         encoding = "utf-8",
     )
 
@@ -624,7 +713,7 @@ def _backend_tokenizer(eval_kwargs: dict):
 
 
 def _thinking_off(model_cls) -> dict:
-    # Qwen3-style templates otherwise open a <think> block, which the dataset task's "\n" stop cuts to "<think>"
+    # Qwen3-style templates otherwise open a <think> block, which the dataset task's newline stop cuts mid-thought
     import inspect
     return (
         {"enable_thinking": False}
@@ -799,7 +888,11 @@ def evaluate(
     try:
         try:
             task_names, include_paths = resolve_tasks(tasks, input_key, target_key, tmp_dir)
-            task_manager = TaskManager(include_path = include_paths or None)
+            tm_kwargs = {}
+            # dataset tasks never use built-ins: skips the ~15k-yaml index, and a same-name built-in winning on lm-eval 0.4.4-0.4.9
+            if all(is_dataset) and "include_defaults" in inspect.signature(TaskManager).parameters:
+                tm_kwargs["include_defaults"] = False
+            task_manager = TaskManager(include_path = include_paths or None, **tm_kwargs)
             task_names = _expand_tasks(task_manager, task_names)
         except (FileNotFoundError, ValueError) as e:
             _fail(str(e))
@@ -865,6 +958,22 @@ def evaluate(
                 model_args["pretrained"] = _vllm_base(effective_base)
                 model_args["lora_local_path"] = _local_adapter(model)
                 rank = _adapter_rank(model_args["lora_local_path"])
+                per_module = _vllm_scales_lora_per_module()
+                if per_module:
+                    # vLLM 0.32+ PEFTHelper.validate_legal checks max_lora_rank against every rank_pattern value
+                    patterns = (
+                        _read_config(Path(model_args["lora_local_path"]) / "adapter_config.json")
+                        or {}
+                    ).get("rank_pattern")
+                    if isinstance(patterns, dict):
+                        rank = max(
+                            [rank]
+                            + [
+                                v
+                                for v in patterns.values()
+                                if isinstance(v, int) and not isinstance(v, bool)
+                            ]
+                        )
                 merge_hint = (
                     "Use --backend unsloth or --backend hf to evaluate it, or merge it with "
                     "`unsloth export <adapter> <output_dir> --format merged-16bit` "
@@ -875,11 +984,11 @@ def evaluate(
                         f"--backend vllm supports LoRA ranks up to {_VLLM_LORA_RANKS[-1]}, "
                         f"but this adapter was trained with rank {rank}. {merge_hint}"
                     )
-                if _mixed_lora_scale(model_args["lora_local_path"]):
+                if not per_module and _mixed_lora_scale(model_args["lora_local_path"]):
                     _fail(
-                        "--backend vllm scales every LoRA module by lora_alpha / r and ignores "
-                        "rank_pattern / alpha_pattern, so this adapter would be scored with the "
-                        f"wrong weights. {merge_hint}"
+                        "--backend vllm before 0.32 scales every LoRA module by lora_alpha / r and "
+                        "ignores rank_pattern / alpha_pattern, so this adapter would be scored with "
+                        f"the wrong weights. Upgrade vLLM to 0.32 or newer. {merge_hint}"
                     )
                 if rank > 16:
                     model_args["max_lora_rank"] = next(r for r in _VLLM_LORA_RANKS if r >= rank)

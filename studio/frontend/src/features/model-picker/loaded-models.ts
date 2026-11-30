@@ -7,11 +7,10 @@ export type LoadedModelSummary = {
   checkpoint?: string;
 };
 
-/** Preserve known quants for secondary slots; status describes the routed slot. */
 export function loadedModelsFromStatus(
   status: Pick<
     InferenceStatusResponse,
-    "serving" | "serving_checkpoints" | "active_model" | "gguf_variant"
+    "serving" | "serving_quants" | "serving_checkpoints" | "active_model" | "gguf_variant"
   >,
   current: readonly LoadedModelSummary[] = [],
 ): LoadedModelSummary[] {
@@ -22,9 +21,8 @@ export function loadedModelsFromStatus(
     const checkpoint = status.serving_checkpoints?.[index] || id;
     const previous = known.get(checkpoint);
     const quant =
-      id === status.active_model
-        ? (status.gguf_variant ?? null)
-        : previous?.quant;
+      status.serving_quants?.[index] ??
+      (id === status.active_model ? (status.gguf_variant ?? null) : previous?.quant);
     return previous &&
       previous.quant === quant &&
       previous.checkpoint === checkpoint

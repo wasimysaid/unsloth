@@ -989,11 +989,18 @@ export const nl = {
   chatMenu: {
     more: "Chatopties",
     copy: "Kopiëren",
-    addScheduledTask: "Geplande taak toevoegen…",
+    addScheduledTask: "Geplande taak toevoegen",
     compact: "Gesprek comprimeren",
     compactEmpty: "Nog niets om te comprimeren",
     compactUnsupported:
       "Comprimeren vereist een GGUF- of MLX-model met toolondersteuning",
+  },
+  chatFiles: {
+    title: "Bestanden in deze chat",
+    code: "Codefragmenten",
+    showInChat: "Tonen in chat",
+    download: "{name} downloaden",
+    saveFailed: "Kan {name} niet opslaan.",
   },
   welcome: {
     goodToSeeYou: "Fijn je te zien",
@@ -1080,6 +1087,7 @@ export const nl = {
     saving: "Opslaan...",
     search: "Zoeken",
     shutdown: "Afsluiten",
+    technicalDetails: "Technische details",
   },
   shell: {
     helpMenu: {
@@ -1870,6 +1878,9 @@ export const nl = {
       memoryAuto: "Automatisch",
       memoryLocked: "Ingesteld door UNSLOTH_STUDIO_SANDBOX_AS_GB",
       memoryInvalid: "Voer een geheel getal in van {min} tot {max}.",
+      fileSizeLabel: "Limiet bestandsgrootte",
+      fileSizeDescription: "Grootste bestand dat één Python- of Terminal-aanroep in de sandbox kan schrijven. Verhoog dit voor builds die grote binaire bestanden schrijven. Geldt vanaf de volgende aanroep. Standaard {defaultSize} MB.",
+      fileSizeLocked: "Ingesteld door UNSLOTH_STUDIO_SANDBOX_FSIZE_MB",
       restored: "Toegang tot {count} mappen verwijderd.",
       hostPrepLabel: "Beheerdersinstallatie",
       prepPrepared: "Gereed",
@@ -1914,6 +1925,7 @@ export const nl = {
       levelHigh: "Hoog",
       levelLow: "Laag",
       levelHighShort: "Voegt OS-isolatie toe aan Python en Terminal",
+      editorMcpWarning: "{name} MCP voert code uit met de rechten van de app, buiten de sandbox van Unsloth, ook als het sandboxniveau Hoog is. De code kan bestanden buiten je project openen.",
       levelLowShort: "Alleen software. Riskante code vraagt eerst",
       levelFullAccessNote:
         "Volledige toegang schakelt de sandbox uit. Deze instelling geldt weer zodra je een ander niveau kiest.",
@@ -2429,7 +2441,7 @@ export const nl = {
         details: {
           ask: "Vraagt vóór elke toolaanroep, inclusief terminal- en Python-code, zoekopdrachten op het web, bestandsbewerkingen en MCP-tools. Tools die door een externe provider worden uitgevoerd, worden niet gepauzeerd.",
           auto: "Voert routinematige toolaanroepen zelf uit en vraagt alleen wanneer een actie riskant lijkt, zoals het lezen van inloggegevens, het verhogen van rechten of het uitvoeren van destructieve opdrachten.",
-          off: "Voert elke toolaanroep uit zonder te vragen. Python- en terminalcode draaien nog steeds in de sandbox, die beperkt welke bestanden ze op je computer kunnen bereiken. Zonder werkende OS-sandbox wordt bij riskante aanroepen eerst om toestemming gevraagd.",
+          off: "Ingeschakelde MCP-tools gebruiken de rechten van de server en kunnen zonder bevestiging worden uitgevoerd. Python en Terminal gebruiken het gekozen sandboxniveau. Riskante aanroepen van deze tools vragen nog steeds om toestemming als OS-isolatie ontbreekt of het sandboxniveau Laag is geselecteerd.",
           full: "Voert elke toolaanroep uit zonder te vragen en schakelt de codesandbox uit, zodat Python- en terminalcode elk bestand kunnen lezen en wijzigen waartoe je account toegang heeft.",
         },
       },
@@ -2628,18 +2640,6 @@ export const nl = {
         deviceGpu: "GPU",
         deviceLocked: "Ingesteld door {name}.",
         deviceSaveError: "Kan het embeddingapparaat niet wijzigen",
-        offlineDocs: {
-          folderLabel: "Offline Unsloth-documentatie",
-          folderDescription: "Sla de volledige Unsloth-documentatie op in een map, zodat je die zonder internet kunt gebruiken.",
-          folderHint: "Unsloth downloadt unsloth.ai/docs/llms-full.txt naar deze map als \"Unsloth Docs LLMs Full Text [Documentation] (date).md\" en vervangt de vorige kopie. Koppel de map aan een kennisbank om de documentatie offline in de chat te doorzoeken. De map blijft bewaard bij updates.",
-          choose: "Kiezen",
-          autoUpdateLabel: "Documentatie bijwerken bij elke release",
-          autoUpdateDescription: "Download een nieuwe kopie de eerste keer dat een nieuwe Unsloth-versie start.",
-          downloadNow: "Nu downloaden",
-          downloading: "Documentatie wordt gedownload…",
-          notDownloaded: "Nog niet gedownload",
-          lastUpdated: "Bijgewerkt op {date} voor {release}",
-        },
       },
       storage: {
         sectionTitle: "Opslag",
@@ -2682,6 +2682,10 @@ export const nl = {
         confirmDescriptionChatOnly:
           "Stopt de server en voert het installatieprogramma opnieuw uit. Dit is een installatie voor Alleen chat, dus het installatieprogramma upgradet deze ook naar de volledige installatie met PyTorch, in totaal enkele gigabytes. Chats en instellingen blijven behouden. Dit kan enkele minuten duren.",
         confirmAction: "Nu herstellen",
+        recommendedTorch:
+          "Reparatie aanbevolen: deze installatie heeft PyTorch {torch}, ouder dan de beheerde {managedTorch} waarop GPU's uit de RTX 50-serie worden ondersteund.",
+        recommendedDriver:
+          "PyTorch {torch} is ouder dan de beheerde {managedTorch} waarop GPU's uit de RTX 50-serie worden ondersteund, maar dit GPU-stuurprogramma ondersteunt CUDA 13 niet. Werk eerst het GPU-stuurprogramma bij en repareer daarna de installatie.",
       },
       resetPreferences: {
         sectionTitle: "Gevarenzone",
@@ -2862,7 +2866,7 @@ export const nl = {
         oldWebkitWarning:
           "WebKitGTK {version} op Wayland: GPU-rendering kan bij het starten crashen op NVIDIA met fractionele schaling (WebKit-bug 280210). Als dat gebeurt, schakelt Unsloth vanzelf terug naar CPU-rendering. Op WebKitGTK 2.50.4 leverde het geen meetbare versnelling op (in beide gevallen 8 fps), dus Aan wordt hier niet aanbevolen.",
         oldDriverWarning:
-          "NVIDIA-stuurprogramma {version} op X11: Unsloth houdt GPU-rendering uit tot het stuurprogramma versie 610 of nieuwer is. Oudere stuurprogramma's lekken per frame een bestandsdescriptor, en het venster stopt binnen enkele minuten met tekenen.",
+          "NVIDIA-stuurprogramma {version} op X11: Unsloth houdt GPU-rendering uit tot het stuurprogramma versie 590 of nieuwer is. Oudere stuurprogramma's lekken per frame een bestandsdescriptor, en het venster stopt binnen enkele minuten met tekenen.",
         fallbackNote:
           "GPU-rendering is bij het starten gecrasht op dit systeem, dus Unsloth gebruikt CPU-rendering.",
         tryAgain: "GPU opnieuw proberen",
@@ -3140,6 +3144,15 @@ export const nl = {
         runningOn: "llama.cpp draait momenteel op {backend}.",
         hint: "Installeert de llama.cpp-build voor deze backend en behoudt die bij updates. Handig als de automatische keuze crasht of je GPU-stuurprogramma die niet ondersteunt. Alleen backends met een build voor deze machine worden getoond; training wordt niet beïnvloed.",
         autoWith: "Automatisch ({backend})",
+        unavailableOption: "{backend} ({reason})",
+        unavailableHint: "{backend}: {hint}",
+        unavailable: {
+          rocmNotInstalled: "ROCm niet geïnstalleerd",
+          rocmNoAccess: "geen toegang tot de GPU",
+          otherRelease: "vereist een llama.cpp-update",
+          checkFailed: "kon niet worden gecontroleerd",
+          noBuild: "geen build voor deze computer",
+        },
         apply: "Toepassen",
         applying: "Installeren...",
         applyHint:
@@ -4157,6 +4170,9 @@ export const nl = {
         backendNone: "niet beschikbaar",
         mediaImages: "Leest tekst en afbeeldingen.",
         mediaText: "Leest alleen tekst.",
+        connectionImages: "Afbeeldingen versturen",
+        connectionImagesDescription:
+          "Stuur afbeeldingen door naar deze verbinding. Alleen als het externe model ze leest: een server die alleen tekst leest, weigert het verzoek.",
         checking: "Controleren…",
         notDownloaded: "Niet gedownload · {size}",
         downloading: "Downloaden…",
@@ -4450,6 +4466,54 @@ export const nl = {
       cachedDatasetGoneDescription:
         "De datasetbestanden staan niet meer op dit apparaat, dus de training downloadt ze opnieuw.",
     },
+    gpus: {
+      title: "GPU's",
+      description: "De GPU's van deze computer en hoe training ze gebruikt",
+      gpuIndex: "GPU {index}",
+      vram: "{gb} GiB",
+      free: "{gb} GiB vrij",
+      pickModel: "Kies een model om te zien hoe training deze GPU's gebruikt.",
+      planning: "Controleren hoe dit model past...",
+      planFailed: "Kan het GPU-plan niet controleren: {message}",
+      perGpu: "(~{gb} GB per GPU)",
+      alternative: "Probeer in plaats daarvan: {alternative}",
+      override: "Modus en GPU's kiezen",
+      overrideHint: "Automatisch kiest de snelste modus die past. Vink een GPU uit om hem vrij te houden voor chat of een andere run.",
+      modeLabel: "Modus",
+      specLabel: "Indeling",
+      unavailable: "Hier niet beschikbaar",
+      runChip: "{mode} · {count} GPU's",
+      rankGpu: "Rank {rank} · GPU {index}",
+      mode: {
+        auto: "Automatisch",
+        single: "Eén GPU",
+        layerSplit: "Verdeling per laag",
+        ddp: "Dataparallel (DDP)",
+        fsdp2: "Gesharde dataparallel (FSDP2)",
+        tp: "Tensorparallel",
+        pp: "Pijplijnparallel",
+        cp: "Contextparallel",
+        ep: "Expertparallel",
+        custom: "Eigen indeling",
+      },
+      summary: {
+        single: "Training op één GPU",
+        layerSplit: "Model wordt laag voor laag over {count} GPU's verdeeld",
+        ddp: "Elke GPU traint een volledige kopie: dataparallel op {count} GPU's",
+        fsdp2: "Gewichten en optimizerstatus geshard over {count} GPU's",
+        tp: "Elke laag wordt over {count} GPU's verdeeld",
+        pp: "Lagen draaien als {count} pijplijnfasen, één per GPU",
+        cp: "Elke reeks wordt over {count} GPU's verdeeld",
+        ep: "MoE-experts worden over {count} GPU's verspreid",
+        custom: "Eigen indeling {spec} op {count} GPU's",
+      },
+      error: {
+        noGpu: "Selecteer minstens één GPU.",
+        singleNeedsOne: "Eén GPU gebruikt precies één GPU. Vink de andere uit.",
+        needsTwo: "Deze modus heeft minstens twee GPU's nodig.",
+        customSpec: "Voer een indeling in, bijvoorbeeld {example}.",
+      },
+    },
     preview: {
       title: "Voorbeeld van run",
       ready: "Gereed",
@@ -4475,8 +4539,10 @@ export const nl = {
       lr: "LR",
       hardware: "Hardware",
       vram: "VRAM",
+      vramTotal: "{size} totaal",
       noGpu: "Geen GPU gedetecteerd",
       hfToken: "HF-token",
+      gpus: "GPU's",
       saved: "Opgeslagen",
       notSet: "Niet ingesteld",
       files: "Bestanden",
@@ -4771,6 +4837,8 @@ export const nl = {
       unsupportedFileType: "Niet-ondersteund bestandstype",
       uploadOneFileType: "Upload één {types}-bestand.",
       datasetUploaded: "Dataset geüpload",
+      importPandasJson: ".json importeren als pandas-kolommen",
+      importSemicolonCsv: "Puntkomma als scheidingsteken gebruiken voor .csv",
       evalDatasetUploaded: "Evaluatiedataset geüpload",
       uploadOneFileAtATime: "Upload één bestand tegelijk",
       uploadSingleFileDescription:
@@ -4846,6 +4914,12 @@ export const nl = {
       epochs: "Epochs",
       useMaxSteps: "Max. stappen gebruiken",
       useEpochs: "Epochs gebruiken",
+      stepGuidancePass: "Ongeveer {steps} stappen is één doorgang over je {rows} rijen bij een effectieve batch van {batch}.",
+      stepGuidanceFloor: "Eén doorgang over je {rows} rijen is maar {passSteps} stappen bij een effectieve batch van {batch}, dus ongeveer {steps} stappen (een paar doorgangen) is een redelijk minimum.",
+      stepGuidanceCap: "Eén doorgang over je {rows} rijen is {passSteps} stappen bij een effectieve batch van {batch}; {steps} stappen trainen op een deel ervan, wat vaak genoeg is voor een eerste run.",
+      stepGuidanceEpoch: "Eén epoch is ongeveer {passSteps} stappen over je {rows} rijen bij een effectieve batch van {batch}.",
+      stepGuidancePacking: "Packing voegt korte rijen samen, dus een doorgang kan minder stappen kosten.",
+      useSuggestedSteps: "{steps} gebruiken",
       maxStepsTooltip: "Het totale aantal optimizerstappen overschrijven.",
       epochsTooltip: "Aantal volledige doorlopen van de dataset.",
       contextLength: "Context",
@@ -5389,6 +5463,7 @@ export const nl = {
     model: {
       label: "Vertaalmodel",
       fast: "Snel",
+      balanced: "Gebalanceerd",
       quality: "Beste kwaliteit",
       chat: "Chatmodel",
       recommended: "Aanbevolen",
@@ -5410,13 +5485,17 @@ export const nl = {
       toneFormal: "Formeel",
       toneCasual: "Informeel",
       auto: "Vertalen tijdens het typen",
-      autoDescription: "Begint zodra het model is geladen. Typen start nooit een download.",
+      autoDescription: "Start automatisch zodra het model is geladen.",
       saveHistory: "Geschiedenis opslaan",
       saveHistoryDescription: "Wordt alleen in deze browser bewaard.",
       showPrompt: "Prompt tonen",
-      showPromptDescription: "Bekijk de exacte instructies die naar het model worden gestuurd.",
+      showPromptDescription: "Bekijk de exacte instructies die naar het model gaan.",
+      keepNames: "Originele namen behouden",
+      keepNamesDescription:
+        "Toon na elke naam de oorspronkelijke spelling, zoals डेविन वे (Devin Way).",
     },
     history: {
+      notSaved: "Niet opgeslagen in de geschiedenis: de opslag van de browser is vol.",
       title: "Geschiedenis",
       search: "Geschiedenis doorzoeken",
       empty: "Je vertalingen verschijnen hier.",
@@ -5518,6 +5597,11 @@ export const nl = {
       notifyNone: "Uit",
       archiveSuccessful: "Geslaagde uitvoeringen archiveren",
       webSearch: "Zoeken op het web",
+      mcpServers: "MCP-tools toestaan voor deze taak",
+      mcpServersHint: "Elke uitvoering kan tools van aangevinkte servers gebruiken zonder goedkeuring.",
+      mcpServersEmpty: "Er zijn geen servers ingeschakeld. Schakel een MCP-server in de chat in om die hier te gebruiken.",
+      mcpServersLoadError: "Kan MCP-servers niet laden.",
+      mcpServerUnavailable: "{name} (niet beschikbaar)",
       project: "Project",
       projectNone: "Geen",
       model: "Model",
@@ -5530,6 +5614,7 @@ export const nl = {
       modelEmpty:
         "Download een model in Modelhub of voeg een verbinding toe om een ander model te kiezen.",
       modelMissing: "{model} (niet op dit apparaat)",
+      modelIncompatible: "{model} (ondersteunt geen tekstuitvoer)",
       allowLoad: "Automatisch wisselen als ik weg ben",
       allowLoadHint:
         "Wanneer deze taak aan de beurt is en je Unsloth 5 minuten niet hebt gebruikt, wordt dit model zonder te vragen geladen, wordt de taak uitgevoerd en wordt daarna teruggeschakeld naar het model dat je had. Als je op dat moment Unsloth gebruikt of aan het trainen bent, wordt de uitvoering overgeslagen en blijft je model ongemoeid. Als dit uit staat, vraagt Unsloth het voordat er wordt geladen.",
@@ -6451,6 +6536,12 @@ export const nl = {
     maximize: "Venster maximaliseren",
     restore: "Venster herstellen",
     close: "Venster sluiten",
+    mediaCodecs: {
+      title: "Gegenereerde video's worden mogelijk niet afgespeeld",
+      // {command}: an apt command line, never translated.
+      description: "Op dit systeem ontbreken de GStreamer-videodecoders. Installeer ze met: {command}",
+      copy: "Opdracht kopiëren",
+    },
   },
   runtimeUpdate: {
     installAudio: "De audioruntime installeren",

@@ -375,13 +375,12 @@ def test_coding_admission_replaces_an_idle_primary_like_chat(admission, monkeypa
         with chat_load_in_flight():
             kwargs["on_reload_confirmed"](cancel = False)
             kwargs["on_reload_confirmed"](cancel = True)
-        name, variant = request.model_path.split(":")
-        primary.model_identifier, primary.hf_variant = name, variant
-        loads.append(request.model_path)
+        primary.model_identifier, primary.hf_variant = request.model_path, request.gguf_variant
+        loads.append((request.model_path, request.gguf_variant))
 
     monkeypatch.setattr(inf, "_run_tracked_load_model_impl", load)
     hold = acquire(requested)
-    assert loads == [requested] and hold.backend is primary
+    assert loads == [tuple(requested.split(":"))] and hold.backend is primary
     assert kw.coding_model_protection_count(primary) == 1
 
 
@@ -467,7 +466,7 @@ def test_queued_coding_admission_checks_resident_after_the_gate_not_at_selection
     loads = []
 
     async def load(request, fastapi_request, subject, **kwargs):
-        loads.append(request.model_path)
+        loads.append((request.model_path, request.gguf_variant))
         primary.model_identifier, primary.hf_variant = "org/A", "Q4_K_M"
 
     monkeypatch.setattr(inf, "_run_tracked_load_model_impl", load)
@@ -484,7 +483,7 @@ def test_queued_coding_admission_checks_resident_after_the_gate_not_at_selection
 
     # The stale resident is not borrowed: the requested model is loaded in its place.
     hold = asyncio.run(drive())
-    assert loads == ["org/A:Q4_K_M"] and hold.identity == kw.coding_model_identity(primary)
+    assert loads == [("org/A", "Q4_K_M")] and hold.identity == kw.coding_model_identity(primary)
 
 
 def test_failed_loader_does_not_publish_a_hold_or_unload_a_partial_resident(admission, monkeypatch):

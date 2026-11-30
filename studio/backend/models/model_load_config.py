@@ -70,6 +70,7 @@ class ModelLoadConfig(BaseModel):
     mlx_int8_prefill: bool = False
     mlx_ane_prefill: bool = False
     mlx_fast_verify: bool = False
+    mlx_preserve_dtype: bool = False
     npu_power_mode: Optional[
         Literal["default", "powersaver", "balanced", "performance", "turbo"]
     ] = None

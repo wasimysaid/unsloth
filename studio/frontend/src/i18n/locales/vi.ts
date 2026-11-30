@@ -980,11 +980,18 @@ export const vi = {
   chatMenu: {
     more: "Tùy chọn cuộc trò chuyện",
     copy: "Sao chép",
-    addScheduledTask: "Thêm tác vụ đã lên lịch…",
+    addScheduledTask: "Thêm tác vụ đã lên lịch",
     compact: "Thu gọn cuộc trò chuyện",
     compactEmpty: "Chưa có gì để thu gọn",
     compactUnsupported:
       "Cần mô hình GGUF hoặc MLX có hỗ trợ công cụ để thu gọn",
+  },
+  chatFiles: {
+    title: "Tệp trong cuộc trò chuyện này",
+    code: "Đoạn mã",
+    showInChat: "Hiển thị trong cuộc trò chuyện",
+    download: "Tải xuống {name}",
+    saveFailed: "Không thể lưu {name}.",
   },
   welcome: {
     goodToSeeYou: "Rất vui được gặp bạn",
@@ -1069,6 +1076,7 @@ export const vi = {
     saving: "Đang lưu...",
     search: "Tìm kiếm",
     shutdown: "Tắt",
+    technicalDetails: "Chi tiết kỹ thuật",
   },
   shell: {
     helpMenu: {
@@ -1855,6 +1863,9 @@ export const vi = {
       memoryAuto: "Tự động",
       memoryLocked: "Được đặt bởi UNSLOTH_STUDIO_SANDBOX_AS_GB",
       memoryInvalid: "Nhập một số nguyên từ {min} đến {max}.",
+      fileSizeLabel: "Giới hạn kích thước tệp",
+      fileSizeDescription: "Tệp lớn nhất mà một lệnh gọi Python hoặc Terminal trong sandbox có thể ghi. Hãy tăng giới hạn này cho các bản build ghi tệp nhị phân lớn. Áp dụng từ lệnh gọi tiếp theo. Mặc định {defaultSize} MB.",
+      fileSizeLocked: "Được đặt bởi UNSLOTH_STUDIO_SANDBOX_FSIZE_MB",
       restored: "Đã gỡ quyền truy cập khỏi {count} thư mục.",
       hostPrepLabel: "Thiết lập của quản trị viên",
       prepPrepared: "Đã xong",
@@ -1898,6 +1909,7 @@ export const vi = {
       levelHigh: "Cao",
       levelLow: "Thấp",
       levelHighShort: "Thêm lớp cô lập hệ điều hành cho Python và Terminal",
+      editorMcpWarning: "{name} MCP chạy mã với quyền của ứng dụng bên ngoài sandbox của Unsloth, ngay cả khi chọn mức sandbox Cao. Mã này có thể truy cập các tệp bên ngoài dự án của bạn.",
       levelLowShort: "Chỉ phần mềm. Mã rủi ro sẽ hỏi trước",
       levelFullAccessNote:
         "Toàn quyền truy cập sẽ tắt sandbox. Cài đặt này sẽ áp dụng lại khi bạn chọn mức khác.",
@@ -2398,7 +2410,7 @@ export const vi = {
         details: {
           ask: "Hỏi trước mỗi lệnh gọi công cụ, bao gồm mã terminal và Python, tìm kiếm web, chỉnh sửa tệp và công cụ MCP. Các công cụ do nhà cung cấp bên ngoài chạy sẽ không bị tạm dừng.",
           auto: "Tự chạy các lệnh gọi công cụ thông thường và chỉ hỏi khi một thao tác có vẻ rủi ro, chẳng hạn đọc thông tin xác thực, nâng quyền hoặc chạy lệnh có tính phá hủy.",
-          off: "Chạy mọi lệnh gọi công cụ mà không hỏi. Mã Python và terminal vẫn chạy trong sandbox, giới hạn những tệp mà chúng có thể truy cập trên máy tính của bạn. Nếu không có sandbox hệ điều hành hoạt động, các lệnh gọi rủi ro sẽ hỏi trước.",
+          off: "Các công cụ MCP đang bật dùng quyền của máy chủ và có thể chạy mà không cần hỏi. Python và Terminal dùng mức sandbox đã chọn. Các lệnh gọi có rủi ro đến hai công cụ này vẫn cần được phê duyệt khi hệ điều hành không có tính năng cô lập hoặc khi chọn mức sandbox Thấp.",
           full: "Chạy mọi lệnh gọi công cụ mà không hỏi và tắt sandbox mã, nên mã Python và terminal có thể đọc và thay đổi bất kỳ tệp nào mà tài khoản của bạn có quyền truy cập.",
         },
       },
@@ -2594,18 +2606,6 @@ export const vi = {
         deviceGpu: "GPU",
         deviceLocked: "Được đặt bởi {name}.",
         deviceSaveError: "Không thể thay đổi thiết bị nhúng",
-        offlineDocs: {
-          folderLabel: "Tài liệu Unsloth ngoại tuyến",
-          folderDescription: "Lưu toàn bộ tài liệu Unsloth vào một thư mục để dùng khi không có internet.",
-          folderHint: "Unsloth tải unsloth.ai/docs/llms-full.txt vào thư mục này với tên \"Unsloth Docs LLMs Full Text [Documentation] (date).md\" và thay thế bản trước. Liên kết thư mục với một cơ sở tri thức để tìm trong tài liệu khi trò chuyện ngoại tuyến. Thư mục được giữ lại qua các bản cập nhật.",
-          choose: "Chọn",
-          autoUpdateLabel: "Cập nhật tài liệu mỗi bản phát hành",
-          autoUpdateDescription: "Tải bản mới lần đầu một phiên bản Unsloth mới khởi động.",
-          downloadNow: "Tải ngay",
-          downloading: "Đang tải tài liệu…",
-          notDownloaded: "Chưa tải",
-          lastUpdated: "Đã cập nhật {date} cho {release}",
-        },
       },
       storage: {
         sectionTitle: "Lưu trữ",
@@ -2648,6 +2648,10 @@ export const vi = {
         confirmDescriptionChatOnly:
           "Dừng máy chủ và chạy lại trình cài đặt. Đây là bản cài đặt Chỉ trò chuyện, nên trình cài đặt cũng sẽ nâng cấp nó lên bản cài đặt đầy đủ với PyTorch, tổng cộng vài gigabyte. Cuộc trò chuyện và cài đặt được giữ nguyên. Quá trình này có thể mất vài phút.",
         confirmAction: "Sửa chữa ngay",
+        recommendedTorch:
+          "Nên sửa chữa: bản cài đặt này có PyTorch {torch}, cũ hơn {managedTorch} được quản lý mà GPU dòng RTX 50 được hỗ trợ.",
+        recommendedDriver:
+          "PyTorch {torch} cũ hơn {managedTorch} được quản lý mà GPU dòng RTX 50 được hỗ trợ, nhưng trình điều khiển GPU này không hỗ trợ CUDA 13. Hãy cập nhật trình điều khiển GPU trước, rồi sửa chữa bản cài đặt.",
       },
       resetPreferences: {
         sectionTitle: "Vùng nguy hiểm",
@@ -2828,7 +2832,7 @@ export const vi = {
         oldWebkitWarning:
           "WebKitGTK {version} trên Wayland: kết xuất bằng GPU có thể gây sập khi khởi chạy trên NVIDIA với tỷ lệ phóng to lẻ (lỗi WebKit 280210). Nếu xảy ra, Unsloth sẽ tự chuyển về kết xuất bằng CPU. Trên WebKitGTK 2.50.4, tùy chọn này không cho thấy tốc độ cải thiện đo được (8 fps ở cả hai chế độ), nên không khuyến nghị chọn Bật ở đây.",
         oldDriverWarning:
-          "Trình điều khiển NVIDIA {version} trên X11: Unsloth giữ tắt kết xuất bằng GPU cho đến khi trình điều khiển là bản 610 trở lên. Các trình điều khiển cũ hơn rò rỉ một bộ mô tả tệp mỗi khung hình và cửa sổ sẽ ngừng vẽ trong vài phút.",
+          "Trình điều khiển NVIDIA {version} trên X11: Unsloth giữ tắt kết xuất bằng GPU cho đến khi trình điều khiển là bản 590 trở lên. Các trình điều khiển cũ hơn rò rỉ một bộ mô tả tệp mỗi khung hình và cửa sổ sẽ ngừng vẽ trong vài phút.",
         fallbackNote:
           "Kết xuất bằng GPU đã gây sập khi khởi chạy trên hệ thống này, nên Unsloth đang dùng kết xuất bằng CPU.",
         tryAgain: "Thử lại GPU",
@@ -3103,6 +3107,15 @@ export const vi = {
         runningOn: "llama.cpp hiện đang chạy trên {backend}.",
         hint: "Cài đặt bản dựng llama.cpp cho backend này và giữ nguyên qua các lần cập nhật. Hữu ích khi lựa chọn tự động bị sập hoặc trình điều khiển GPU của bạn không hỗ trợ. Chỉ liệt kê các backend có bản dựng cho máy này; việc huấn luyện không bị ảnh hưởng.",
         autoWith: "Tự động ({backend})",
+        unavailableOption: "{backend} ({reason})",
+        unavailableHint: "{backend}: {hint}",
+        unavailable: {
+          rocmNotInstalled: "Chưa cài đặt ROCm",
+          rocmNoAccess: "không có quyền truy cập GPU",
+          otherRelease: "cần cập nhật llama.cpp",
+          checkFailed: "không thể kiểm tra",
+          noBuild: "không có bản dựng cho máy này",
+        },
         apply: "Áp dụng",
         applying: "Đang cài đặt...",
         applyHint:
@@ -4112,6 +4125,9 @@ export const vi = {
         backendNone: "không khả dụng",
         mediaImages: "Đọc văn bản và hình ảnh.",
         mediaText: "Chỉ đọc văn bản.",
+        connectionImages: "Gửi hình ảnh",
+        connectionImagesDescription:
+          "Chuyển tiếp hình ảnh tới kết nối này. Chỉ khi mô hình từ xa đọc được: máy chủ chỉ đọc văn bản sẽ từ chối yêu cầu.",
         checking: "Đang kiểm tra…",
         notDownloaded: "Chưa tải xuống · {size}",
         downloading: "Đang tải xuống…",
@@ -4402,6 +4418,54 @@ export const vi = {
       cachedDatasetGoneDescription:
         "Các tệp tập dữ liệu không còn trên thiết bị này, nên quá trình huấn luyện sẽ tải xuống lại.",
     },
+    gpus: {
+      title: "GPU",
+      description: "Các GPU trên máy này và cách quá trình huấn luyện sử dụng chúng",
+      gpuIndex: "GPU {index}",
+      vram: "{gb} GiB",
+      free: "Còn trống {gb} GiB",
+      pickModel: "Chọn một mô hình để xem quá trình huấn luyện sẽ dùng các GPU này như thế nào.",
+      planning: "Đang kiểm tra mô hình này có vừa không...",
+      planFailed: "Không thể kiểm tra kế hoạch GPU: {message}",
+      perGpu: "(~{gb} GB mỗi GPU)",
+      alternative: "Hãy thử: {alternative}",
+      override: "Chọn chế độ và GPU",
+      overrideHint: "Tự động chọn chế độ nhanh nhất còn vừa. Bỏ chọn một GPU để để trống nó cho trò chuyện hoặc lượt chạy khác.",
+      modeLabel: "Chế độ",
+      specLabel: "Bố cục",
+      unavailable: "Không khả dụng ở đây",
+      runChip: "{mode} · {count} GPU",
+      rankGpu: "Rank {rank} · GPU {index}",
+      mode: {
+        auto: "Tự động",
+        single: "Một GPU",
+        layerSplit: "Chia theo lớp",
+        ddp: "Song song dữ liệu (DDP)",
+        fsdp2: "Song song dữ liệu phân mảnh (FSDP2)",
+        tp: "Song song tensor",
+        pp: "Song song pipeline",
+        cp: "Song song ngữ cảnh",
+        ep: "Song song chuyên gia",
+        custom: "Bố cục tùy chỉnh",
+      },
+      summary: {
+        single: "Huấn luyện trên một GPU",
+        layerSplit: "Mô hình được chia theo từng lớp trên {count} GPU",
+        ddp: "Mỗi GPU huấn luyện một bản sao đầy đủ: song song dữ liệu trên {count} GPU",
+        fsdp2: "Trọng số và trạng thái optimizer được phân mảnh trên {count} GPU",
+        tp: "Mỗi lớp được chia trên {count} GPU",
+        pp: "Các lớp chạy thành {count} giai đoạn pipeline, mỗi GPU một giai đoạn",
+        cp: "Mỗi chuỗi được chia trên {count} GPU",
+        ep: "Các chuyên gia MoE được phân bố trên {count} GPU",
+        custom: "Bố cục tùy chỉnh {spec} trên {count} GPU",
+      },
+      error: {
+        noGpu: "Hãy chọn ít nhất một GPU.",
+        singleNeedsOne: "Một GPU chỉ dùng đúng một GPU. Hãy bỏ chọn các GPU khác.",
+        needsTwo: "Chế độ này cần ít nhất hai GPU.",
+        customSpec: "Nhập bố cục, ví dụ {example}.",
+      },
+    },
     preview: {
       title: "Xem trước lượt chạy",
       ready: "Sẵn sàng",
@@ -4427,8 +4491,10 @@ export const vi = {
       lr: "LR",
       hardware: "Phần cứng",
       vram: "VRAM",
+      vramTotal: "Tổng {size}",
       noGpu: "Không phát hiện GPU",
       hfToken: "Token HF",
+      gpus: "GPU",
       saved: "Đã lưu",
       notSet: "Chưa đặt",
       files: "Tệp",
@@ -4719,6 +4785,8 @@ export const vi = {
       unsupportedFileType: "Loại tệp không được hỗ trợ",
       uploadOneFileType: "Tải lên một tệp {types}.",
       datasetUploaded: "Đã tải lên tập dữ liệu",
+      importPandasJson: "Nhập .json dưới dạng cột pandas",
+      importSemicolonCsv: "Dùng dấu chấm phẩy làm dấu phân cách cho .csv",
       evalDatasetUploaded: "Đã tải lên tập dữ liệu đánh giá",
       uploadOneFileAtATime: "Mỗi lần chỉ tải lên một tệp",
       uploadSingleFileDescription:
@@ -4795,6 +4863,12 @@ export const vi = {
       epochs: "Epoch",
       useMaxSteps: "Dùng số bước tối đa",
       useEpochs: "Dùng epoch",
+      stepGuidancePass: "Khoảng {steps} bước là một lượt qua {rows} dòng của bạn với batch hiệu dụng {batch}.",
+      stepGuidanceFloor: "Một lượt qua {rows} dòng của bạn chỉ là {passSteps} bước với batch hiệu dụng {batch}, nên khoảng {steps} bước (vài lượt) là mức tối thiểu hợp lý.",
+      stepGuidanceCap: "Một lượt qua {rows} dòng của bạn là {passSteps} bước với batch hiệu dụng {batch}; {steps} bước huấn luyện trên một phần, thường đủ cho lần chạy đầu.",
+      stepGuidanceEpoch: "Một epoch là khoảng {passSteps} bước qua {rows} dòng của bạn với batch hiệu dụng {batch}.",
+      stepGuidancePacking: "Packing gộp các dòng ngắn, nên một lượt có thể cần ít bước hơn.",
+      useSuggestedSteps: "Dùng {steps}",
       maxStepsTooltip: "Ghi đè tổng số bước của trình tối ưu hóa.",
       epochsTooltip: "Số lần duyệt toàn bộ tập dữ liệu.",
       contextLength: "Ngữ cảnh",
@@ -5337,6 +5411,7 @@ export const vi = {
     model: {
       label: "Mô hình dịch",
       fast: "Nhanh",
+      balanced: "Cân bằng",
       quality: "Chất lượng tốt nhất",
       chat: "Mô hình trò chuyện",
       recommended: "Đề xuất",
@@ -5358,13 +5433,17 @@ export const vi = {
       toneFormal: "Trang trọng",
       toneCasual: "Thân mật",
       auto: "Dịch khi bạn nhập",
-      autoDescription: "Bắt đầu sau khi mô hình được tải. Việc nhập không bao giờ kích hoạt tải xuống.",
+      autoDescription: "Tự động bắt đầu khi mô hình đã được tải.",
       saveHistory: "Lưu lịch sử",
       saveHistoryDescription: "Chỉ lưu trong trình duyệt này.",
       showPrompt: "Hiển thị lời nhắc",
-      showPromptDescription: "Xem chính xác hướng dẫn được gửi đến mô hình.",
+      showPromptDescription: "Xem hướng dẫn chính xác được gửi đến mô hình.",
+      keepNames: "Giữ tên gốc",
+      keepNamesDescription:
+        "Hiển thị cách viết gốc của mỗi tên ngay sau tên đó, ví dụ डेविन वे (Devin Way).",
     },
     history: {
+      notSaved: "Chưa lưu vào Lịch sử: bộ nhớ của trình duyệt đã đầy.",
       title: "Lịch sử",
       search: "Tìm trong lịch sử",
       empty: "Các bản dịch của bạn sẽ xuất hiện ở đây.",
@@ -5463,6 +5542,11 @@ export const vi = {
       notifyNone: "Tắt",
       archiveSuccessful: "Lưu trữ các lượt chạy thành công",
       webSearch: "Tìm kiếm trên web",
+      mcpServers: "Cho phép công cụ MCP cho tác vụ này",
+      mcpServersHint: "Mỗi lần chạy có thể dùng công cụ từ các máy chủ đã chọn mà không cần phê duyệt.",
+      mcpServersEmpty: "Chưa bật máy chủ nào. Hãy bật một máy chủ MCP trong trò chuyện để dùng ở đây.",
+      mcpServersLoadError: "Không thể tải các máy chủ MCP.",
+      mcpServerUnavailable: "{name} (không khả dụng)",
       project: "Dự án",
       projectNone: "Không có",
       model: "Mô hình",
@@ -5475,6 +5559,7 @@ export const vi = {
       modelEmpty:
         "Tải xuống một mô hình trong Trung tâm mô hình hoặc thêm kết nối để chọn mô hình khác.",
       modelMissing: "{model} (không có trên thiết bị này)",
+      modelIncompatible: "{model} (không hỗ trợ đầu ra văn bản)",
       allowLoad: "Tự động chuyển khi tôi không dùng",
       allowLoadHint:
         "Khi đến giờ chạy tác vụ và bạn đã không dùng Unsloth trong 5 phút, Unsloth sẽ nạp mô hình này mà không hỏi, chạy tác vụ, rồi chuyển lại mô hình bạn đang dùng. Nếu lúc đó bạn đang dùng Unsloth hoặc đang huấn luyện, lượt chạy sẽ bị bỏ qua và mô hình của bạn được giữ nguyên. Khi tắt, Unsloth sẽ hỏi trước khi nạp.",
@@ -6394,6 +6479,12 @@ export const vi = {
     maximize: "Phóng to cửa sổ",
     restore: "Khôi phục cửa sổ",
     close: "Đóng cửa sổ",
+    mediaCodecs: {
+      title: "Video đã tạo có thể không phát được",
+      // {command}: an apt command line, never translated.
+      description: "Hệ thống này thiếu bộ giải mã video GStreamer. Hãy cài đặt bằng lệnh: {command}",
+      copy: "Sao chép lệnh",
+    },
   },
   runtimeUpdate: {
     installAudio: "Cài đặt runtime âm thanh",

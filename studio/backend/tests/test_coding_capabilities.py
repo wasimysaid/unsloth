@@ -38,7 +38,7 @@ async def test_saved_http_tool_round_trip_and_revocation(tmp_path, monkeypatch):
     from fastmcp import Client, FastMCP
     from fastmcp.client.transports import StdioTransport
     from fastmcp.server.dependencies import get_http_headers
-    from mcp.shared.exceptions import McpError
+    from mcp.shared.exceptions import MCPError
 
     monkeypatch.setenv("UNSLOTH_STUDIO_HOME", str(tmp_path))
     monkeypatch.setattr(skills, "_owner_home", lambda: tmp_path)
@@ -82,16 +82,16 @@ async def test_saved_http_tool_round_trip_and_revocation(tmp_path, monkeypatch):
                 definition = json.loads(catalog.read_bytes())["mcpServers"]["studio-fixture"]
                 async with Client(StdioTransport(**definition, keep_alive = False)) as client:
                     assert [tool.name for tool in await client.list_tools()] == ["twice"]
-                    assert (await client.call_tool_mcp("app_only", {})).isError
+                    assert (await client.call_tool_mcp("app_only", {})).is_error
                     assert [str(resource.uri) for resource in await client.list_resources()] == ["demo://fixture/readme"]
                     resource = await client.read_resource("demo://fixture/readme")
                     assert resource[0].text == "Shared information"
-                    with pytest.raises(McpError):
+                    with pytest.raises(MCPError):
                         await client.read_resource("ui://fixture/widget")
                     result = await client.call_tool_mcp("twice", {"n": 21})
-                    assert not result.isError and result.content[0].text == "42"
+                    assert not result.is_error and result.content[0].text == "42"
                     mcp_servers_db.update_server("fixture", {"is_enabled": False})
-                    assert (await client.call_tool_mcp("twice", {"n": 21})).isError
+                    assert (await client.call_tool_mcp("twice", {"n": 21})).is_error
         finally:
             server.should_exit = True
             await serving
