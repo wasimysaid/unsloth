@@ -2,6 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import type { ChildIdentity } from "./child-types.ts";
 import type { CodingRunState } from "./run-session.ts";
+import {
+  mergePlanRecord,
+  type NativePlan,
+  samePlanContent,
+} from "./plan-types.ts";
 import type { CodingRow } from "./run-types.ts";
 import { pendingImageCount } from "./pending-submission.ts";
 
@@ -76,7 +81,16 @@ export type TranscriptBlock =
       live: boolean;
     }
   | { kind: "answer"; key: string; row: CodingRow }
-  | { kind: "plan"; key: string; row: CodingRow }
+  | {
+      kind: "plan";
+      key: string;
+      /** The latest lifecycle row of this plan revision. */
+      row: CodingRow;
+      /** One plan revision: the latest lifecycle status over the proposal's text. */
+      plan: NativePlan;
+      /** A later record of the same plan carries different text. */
+      superseded: boolean;
+    }
   | { kind: "notice"; key: string; row: CodingRow }
   | { kind: "content_ref"; key: string; row: CodingRow }
   | { kind: "semantic"; key: string; row: CodingRow }
@@ -222,6 +236,13 @@ function reusable(prior: TranscriptBlock | undefined, next: TranscriptBlock) {
       sameItems(prior.items, next.items)
     );
   if (prior.kind === "activity") return false;
+  if (next.kind === "plan")
+    return (
+      prior.kind === "plan" &&
+      prior.row === next.row &&
+      prior.plan === next.plan &&
+      prior.superseded === next.superseded
+    );
   return (
     prior.row === next.row &&
     (next.kind !== "prose" ||
@@ -251,6 +272,9 @@ export function projectTranscript(
   let group: ActivityItem[] = [];
   let groupRequest: string | null = null;
   let groupAgents = false;
+  // Plan id -> index of its latest revision block; id -> revisions seen.
+  const plans = new Map<string, number>();
+  const revisions = new Map<string, number>();
   const flush = () => {
     if (!group.length) return;
     const items = group;
@@ -310,6 +334,23 @@ export function projectTranscript(
     } else if (row.answer) {
       blocks.push({ kind: "answer", key: readingRowKey(row), row });
     } else if (row.plan) {
+      // Lifecycle records (saved, accepted, implementing, implemented) of one
+      // plan revision update the block at its proposal; they add no rows.
+      const known = plans.get(row.plan.id);
+      const earlier = known === undefined ? undefined : blocks[known];
+      if (earlier?.kind === "plan" && samePlanContent(earlier.plan, row.plan)) {
+        blocks[known as number] = {
+          ...earlier,
+          row,
+          plan: mergePlanRecord(earlier.plan, row.plan),
+        };
+        continue;
+      }
+      // Distinct text is a real revision: it reads where it was proposed.
+      if (earlier?.kind === "plan") {
+        blocks[known as number] = { ...earlier, superseded: true };
+        revisions.set(row.plan.id, (revisions.get(row.plan.id) ?? 0) + 1);
+      }
       // The provider reply and the saved proposal are adjacent records. Keep any
       // lead-in, and let the plan card render the confirmed proposal once.
       const reply = blocks.at(-1);
@@ -321,7 +362,16 @@ export function projectTranscript(
         else if (text.endsWith("\n" + proposal))
           reply.text = text.slice(0, -proposal.length).trimEnd();
       }
-      blocks.push({ kind: "plan", key: readingRowKey(row), row });
+      // A stable slot per plan revision: later lifecycle records never remount it.
+      const revision = revisions.get(row.plan.id) ?? 0;
+      blocks.push({
+        kind: "plan",
+        key: `plan:${row.plan.id}${revision ? `:${revision}` : ""}`,
+        row,
+        plan: row.plan,
+        superseded: false,
+      });
+      plans.set(row.plan.id, blocks.length - 1);
     } else if (row.kind === "user") {
       // Native-only inputs (such as delivered agent results) have no public text.
       if (!row.text?.trim() && !row.image_count && !row.clipped) continue;

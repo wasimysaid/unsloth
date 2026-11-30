@@ -35,19 +35,36 @@ const planLabels: Record<NativePlan["status"], string> = {
 export function PlanCard({
   plan,
   current = false,
+  superseded = false,
+  slot,
   actions,
-}: { plan: NativePlan; current?: boolean; actions?: ReactNode }) {
+}: {
+  plan: NativePlan;
+  /** The transcript slot of this plan revision; lifecycle changes keep it. */
+  slot?: string;
+  current?: boolean;
+  /** A later record of this plan carries different text. */
+  superseded?: boolean;
+  actions?: ReactNode;
+}) {
+  // A finished plan was already read in full when it was proposed: it stays a
+  // one-line record instead of repeating the whole document.
+  const finished = plan.status === "completed" || plan.status === "abandoned";
   // A new plan or revision starts over: its own fold, measurement and copy state.
-  return current ? (
+  const identity = slot ?? `plan:${plan.id}:${plan.revision}`;
+  return current && !finished && !superseded ? (
     <CurrentPlan
-      key={`${plan.id}:${plan.revision}`}
+      key={identity}
+      identity={identity}
       plan={plan}
       actions={actions}
     />
   ) : (
     <HistoricalPlan
-      key={`${plan.id}:${plan.revision}:${plan.status}`}
+      key={identity}
+      identity={identity}
       plan={plan}
+      superseded={superseded}
       actions={actions}
     />
   );
@@ -58,14 +75,12 @@ const fadeMask =
   "linear-gradient(to bottom, #000 calc(100% - 4.5rem), transparent)";
 
 function CurrentPlan({
+  identity,
   plan,
   actions,
-}: { plan: NativePlan; actions?: ReactNode }) {
+}: { identity: string; plan: NativePlan; actions?: ReactNode }) {
   const id = useId();
-  const [expanded, toggle] = useDisclosure(
-    `plan:${plan.id}:${plan.revision}`,
-    false,
-  );
+  const [expanded, toggle] = useDisclosure(identity, false);
   const content = useRef<HTMLDivElement>(null);
   // null: the whole plan fits; otherwise the preview height in pixels.
   const [limit, setLimit] = useState<number | null>(null);
@@ -148,7 +163,7 @@ function CurrentPlan({
               type="button"
               aria-expanded={expanded}
               aria-controls={`${id}-content`}
-              data-reading-control={`plan:${plan.id}`}
+              data-reading-control={identity}
               data-testid="coding-plan-toggle"
               onClick={toggle}
               className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
@@ -169,14 +184,19 @@ function CurrentPlan({
 }
 
 function HistoricalPlan({
+  identity,
   plan,
+  superseded,
   actions,
-}: { plan: NativePlan; actions?: ReactNode }) {
+}: {
+  identity: string;
+  plan: NativePlan;
+  superseded: boolean;
+  actions?: ReactNode;
+}) {
   const id = useId();
-  const [open, toggle] = useDisclosure(
-    `plan:${plan.id}:${plan.revision}:${plan.status}`,
-    false,
-  );
+  // Lifecycle changes keep the record (and whether it is open) in place.
+  const [open, toggle] = useDisclosure(`${identity}:record`, false);
   return (
     <>
       <section
@@ -185,6 +205,7 @@ function HistoricalPlan({
         data-testid="coding-historical-plan"
         data-plan-id={plan.id}
         data-plan-status={plan.status}
+        data-plan-superseded={superseded || undefined}
         data-plan-view={open ? "full" : "collapsed"}
       >
         <div className="flex min-w-0 items-center gap-1 pr-1">
@@ -192,7 +213,7 @@ function HistoricalPlan({
             type="button"
             aria-expanded={open}
             aria-controls={`${id}-content`}
-            data-reading-control={`plan:${plan.id}:${plan.status}`}
+            data-reading-control={`${identity}:record`}
             data-testid="coding-plan-toggle"
             onClick={toggle}
             title={plan.path || undefined}
@@ -209,7 +230,7 @@ function HistoricalPlan({
                 {plan.name}
               </span>
             </span>
-            <PlanStatus plan={plan} id={id} />
+            <PlanStatus plan={plan} id={id} superseded={superseded} />
             <ChevronDown
               aria-hidden="true"
               className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ${open ? "rotate-180" : ""}`}
@@ -232,7 +253,11 @@ function HistoricalPlan({
   );
 }
 
-function PlanStatus({ plan, id }: { plan: NativePlan; id: string }) {
+function PlanStatus({
+  plan,
+  id,
+  superseded = false,
+}: { plan: NativePlan; id: string; superseded?: boolean }) {
   return (
     <>
       <span className="sr-only">, </span>
@@ -241,7 +266,7 @@ function PlanStatus({ plan, id }: { plan: NativePlan; id: string }) {
         className="shrink-0 text-[12px] text-muted-foreground"
         data-testid="coding-plan-status"
       >
-        {planLabels[plan.status]}
+        {superseded ? "Revised" : planLabels[plan.status]}
       </span>
     </>
   );

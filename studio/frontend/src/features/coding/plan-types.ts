@@ -20,6 +20,46 @@ export interface NativePlan {
   action_disabled_reason?: string | null;
 }
 
+const planText = (plan: NativePlan) =>
+  plan.markdown.replaceAll("\r\n", "\n").trim();
+
+/**
+ * Whether two records of one plan carry the same document. Lifecycle records
+ * (saved, accepted, implementing, implemented) repeat the proposal, sometimes
+ * under a new native revision or without its text; only distinct text is a
+ * revision worth showing again. A clipped record matches the text it starts.
+ */
+export function samePlanContent(a: NativePlan, b: NativePlan): boolean {
+  if (a.id !== b.id) return false;
+  const left = planText(a);
+  const right = planText(b);
+  if (!left || !right || left === right) return true;
+  return Boolean(
+    (a.clipped && right.startsWith(left)) ||
+      (b.clipped && left.startsWith(right)),
+  );
+}
+
+/** A lifecycle record over the fullest known text of the same revision. */
+export function mergePlanRecord(
+  earlier: NativePlan,
+  later: NativePlan,
+): NativePlan {
+  const laterText = planText(later);
+  const keepEarlier =
+    !laterText ||
+    (later.clipped && !earlier.clipped && planText(earlier).length > 0);
+  return keepEarlier
+    ? {
+        ...later,
+        name: later.name || earlier.name,
+        path: later.path || earlier.path,
+        markdown: earlier.markdown,
+        clipped: earlier.clipped,
+      }
+    : later;
+}
+
 export function planDisabledExplanation(
   reason: string | null | undefined,
 ): string | null {

@@ -151,7 +151,22 @@ turn's reply actions sit beneath it. The composer asks for a decision with three
 vertically stacked actions. Saving dismisses the question and leaves a collapsed
 control to resume implementation. Earlier plans and saved lifecycle rows are
 inspection-only one-line records (`Plan`, name, lifecycle) that open to the full
-plan, without actionable controls. Clipping is disclosed. Controls explain busy/refused
+plan, without actionable controls. Clipping is disclosed.
+
+One plan identity reads in one place. Mimir records each lifecycle step (saved,
+accepted, implementing, implemented) as another plan entry, often under a new
+native revision; `transcript-model.ts` folds every record of a plan id into the
+block at its proposal (stable key `plan:{id}`), carrying the latest status over
+the fullest known text (a record without text, or a clipped prefix, keeps the
+proposal's). Only distinct text is a real revision: it gets its own block
+(`plan:{id}:{n}`) where it was proposed, and the earlier block reads **Revised**
+(`data-plan-superseded`). The native current plan renders in its latest
+revision's slot, or after the transcript when that slot is outside the bounded
+window or its text differs. A finished plan (Implemented or Abandoned) is
+always the one-line record, even when it is the native current plan: its text
+was read when proposed and opens on request instead of repeating. Historical
+reading windows apply the same folding to the rows they hold; handoff still
+reads the native current plan. Controls explain busy/refused
 states, action failures and reconnect uncertainty in text. After a mode/plan command,
 reconstruct a fresh captured view before permitting another choice (a mode-only
 command settles from ordered state instead, as above). Lost responses

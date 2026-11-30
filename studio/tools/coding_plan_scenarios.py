@@ -164,12 +164,22 @@ def run_plan_scenarios(page, context, base, provider, first, second_id, report,
         assert isinstance(native["revision"], str) and native["revision"]
         evidence["plans"].append({key: native[key] for key in ("id", "name", "path", "status", "revision")})
         # Reading an earlier page intentionally hides the live plan until the user rejoins.
-        current = card.and_(page.locator('[data-plan-id="' + native["id"] + '"][data-plan-status="' + expected_status + '"]'))
+        identity = '[data-plan-id="' + native["id"] + '"]'
+        # A finished plan was read in full when proposed: it stays the one-line
+        # record in its proposal slot instead of rendering the whole plan again.
+        finished = expected_status in ("completed", "abandoned")
+        shown = page.get_by_test_id("coding-historical-plan" if finished else "coding-current-plan")
+        current = shown.and_(page.locator(identity + '[data-plan-status="' + expected_status + '"]'))
         latest = page.get_by_role("button", name="Jump to latest", exact=True)
         expect(current.or_(latest).first).to_be_visible(timeout=60000)
         if latest.is_visible():
             latest.click()
         expect(current).to_be_visible(timeout=60000)
+        if finished:
+            expect(card.and_(page.locator(identity))).to_have_count(0)
+            expect(current).to_have_attribute("data-plan-view", "collapsed")
+        # Every lifecycle record of one plan revision updates a single slot.
+        expect(transcript.locator('section' + identity)).to_have_count(1)
         return native
 
     def fold_toggle():
@@ -554,10 +564,14 @@ def run_plan_scenarios(page, context, base, provider, first, second_id, report,
     reopen()
     final_plan = plan_capture("PLAN_LOST_ACK_239", "completed")
     assert final_plan["id"] == lost_plan["id"]
-    expand()
-    expect(card).to_contain_text("PLAN_LOST_ACK_239")
-    expect(card).to_have_attribute("data-plan-status", "completed")
-    expect(card.get_by_test_id("coding-plan-status")).to_have_text("Implemented")
+    # The implemented current plan is a quiet record; its text opens on request.
+    final_record = page.get_by_test_id("coding-historical-plan").and_(page.locator('[data-plan-id="' + lost_plan["id"] + '"]'))
+    expect(final_record.get_by_test_id("coding-plan-status")).to_have_text("Implemented")
+    expect(final_record.get_by_test_id("coding-plan-content")).to_have_count(0)
+    final_record.get_by_test_id("coding-plan-toggle").press("Enter")
+    expect(final_record.get_by_test_id("coding-plan-content")).to_contain_text("PLAN_LOST_ACK_239")
+    final_record.get_by_test_id("coding-plan-toggle").press("Enter")
+    expect(final_record.get_by_test_id("coding-plan-content")).to_have_count(0)
     for name in ACTION_LABELS.values():
         expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
     for old_plan, marker, lifecycle, lifecycle_label in ((original_plan, "PLAN_KEEP_239", "completed", "Implemented"),
@@ -595,6 +609,6 @@ def run_plan_scenarios(page, context, base, provider, first, second_id, report,
         toggle.press("Enter")
         expect(history.get_by_test_id("coding-plan-content")).to_contain_text(marker)
     snapshot(page, "plan-historical-content-reopened")
-    scenario("A2-historical-plan-lifecycle", "After reload/reopen and newer plan implementation, historical one-line records preserved original native plan identities, names and completed/saved-stopped lifecycles, opened and closed by keyboard to their full content with focus retained, and exposed only disclosure and Copy, never plan actions")
+    scenario("A2-historical-plan-lifecycle", "After reload/reopen and newer plan implementation, one slot per plan identity at its proposal; historical one-line records (including the implemented current plan) preserved original native plan identities, names and completed/saved-stopped lifecycles, opened and closed by keyboard to their full content with focus retained, and exposed only disclosure and Copy, never plan actions")
     provider.assert_no_request()
     evidence["status"] = "passed"

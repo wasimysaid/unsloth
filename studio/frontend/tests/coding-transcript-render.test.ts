@@ -17,6 +17,7 @@ import {
   latestWindow,
   projectTranscript,
 } from "../src/features/coding/transcript-model.ts";
+import * as planTypes from "../src/features/coding/plan-types.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 // Real React, rendered on the server: actual markup, not a stub tree.
@@ -49,6 +50,7 @@ const stubs: Record<string, unknown> = {
   },
   "./file-change-report": { FileChangeReport: () => null },
   "./plan-card": { PlanCard: () => null },
+  "./plan-types": planTypes,
   "./reply-prose": replyProse,
 };
 const toolReport = loadWithStubs<typeof ToolReport>(

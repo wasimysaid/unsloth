@@ -15,7 +15,7 @@ import { restoreAnswerFocus } from "./answer-focus";
 import { boundedContentKeyDown } from "./bounded-content";
 import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
-import type { NativePlan } from "./plan-types";
+import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
@@ -377,11 +377,16 @@ const BlockView = memo(function BlockView({
         </div>
       );
     case "plan":
-      return block.row.plan ? (
+      return (
         <div className="min-w-0" data-reading-key={block.key}>
-          <PlanCard plan={block.row.plan} actions={actions} />
+          <PlanCard
+            plan={block.plan}
+            slot={block.key}
+            superseded={block.superseded}
+            actions={actions}
+          />
         </div>
-      ) : null;
+      );
     case "content_ref":
       return (
         <div data-reading-key={block.key}>
@@ -422,11 +427,16 @@ export function TranscriptBlocks({
   /** Actions under the latest finished reply or plan only. */
   turnActions?: React.ReactNode;
 }) {
+  // The native current plan reads in its proposal's slot. Its latest revision
+  // block is that slot unless the native text differs (a revision not yet saved).
   let currentKey: string | undefined;
   let latestTurn: string | undefined;
   for (const block of blocks) {
-    if (block.kind === "plan" && currentPlan && block.row.plan?.id === currentPlan.id)
-      currentKey = block.key;
+    if (block.kind === "plan" && currentPlan && block.plan.id === currentPlan.id)
+      currentKey =
+        !block.superseded && samePlanContent(block.plan, currentPlan)
+          ? block.key
+          : undefined;
     if ((block.kind === "prose" && block.turnEnd) || block.kind === "plan")
       latestTurn = block.key;
   }
@@ -437,7 +447,12 @@ export function TranscriptBlocks({
     <>
       {blocks.map((block) => currentPlan && block.key === currentKey ? (
         <div key={block.key} className="min-w-0" data-reading-key={block.key}>
-          <PlanCard plan={currentPlan} current actions={actionsAt(block.key)} />
+          <PlanCard
+            plan={currentPlan}
+            slot={block.key}
+            current
+            actions={actionsAt(block.key)}
+          />
         </div>
       ) : (
         <BlockView

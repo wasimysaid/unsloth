@@ -44,6 +44,7 @@ const plan: NativePlan = {
 const render = (props: {
   plan: NativePlan;
   current?: boolean;
+  superseded?: boolean;
   actions?: React.ReactNode;
 }) =>
   renderToStaticMarkup(React.createElement(card.PlanCard, props));
@@ -124,4 +125,27 @@ test("the preview is bounded by the viewport and only folds meaningful overflow"
   const limit = preview.planPreviewLimit(844);
   assert.equal(preview.planOverflows(limit + preview.planPreviewSlack, limit), false);
   assert.equal(preview.planOverflows(limit + preview.planPreviewSlack + 1, limit), true);
+});
+
+test("a finished current plan is a one-line record, not the whole document again", () => {
+  disclosure.open = false;
+  for (const status of ["completed", "abandoned"] as const) {
+    const markup = render({ plan: { ...plan, status }, current: true });
+    assert.match(markup, /data-testid="coding-historical-plan"/);
+    assert.doesNotMatch(markup, /data-testid="coding-current-plan"/);
+    assert.doesNotMatch(markup, /data-markdown/);
+  }
+  // An implementing plan is still the current document.
+  assert.match(
+    render({ plan: { ...plan, status: "implementing" }, current: true }),
+    /data-testid="coding-current-plan"/,
+  );
+});
+
+test("a superseded revision reads as revised and never as the current plan", () => {
+  disclosure.open = false;
+  const markup = render({ plan, current: true, superseded: true });
+  assert.match(markup, /data-testid="coding-historical-plan"/);
+  assert.match(markup, /data-plan-superseded="true"/);
+  assert.match(markup, /data-testid="coding-plan-status">Revised</);
 });
