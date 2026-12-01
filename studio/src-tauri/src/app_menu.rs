@@ -65,12 +65,13 @@ const GO_ROWS: &[Row] = &[
 #[cfg(target_os = "macos")]
 const SETTINGS_ROWS: &[Row] = &[
     Row::Action("settings-general", "General", ""),
-    Row::Action("settings-profile", "Profile", ""),
+    Row::Action("settings-profile", "Account", ""),
     Row::Action("settings-appearance", "Appearance", ""),
     Row::Action("settings-resources", "System", ""),
     Row::Action("settings-chat", "Chat", ""),
     Row::Action("settings-coding-skills", "Coding Agent skills", ""),
     Row::Action("settings-coding-mcp", "Coding Agent MCP servers", ""),
+    Row::Action("settings-personalization", "Personalization", ""),
     Row::Action("settings-sandbox", "Sandbox", ""),
     Row::Action("settings-api-keys", "API", ""),
     Row::Action("settings-remote-lan", "Remote & LAN", ""),

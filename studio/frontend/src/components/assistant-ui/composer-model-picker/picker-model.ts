@@ -3,6 +3,12 @@
 
 // No path aliases here, so node:test can import it directly.
 
+import {
+  compactHaystackHasTerms,
+  compactSearchHaystack,
+  compactSearchTerms,
+} from "../../../lib/search-match.ts";
+
 export const FAVORITES_TAB = "favorites";
 export const RECOMMENDED_TAB = "recommended";
 export const DEVICE_TAB = "device";
@@ -278,6 +284,17 @@ export function findChosenRow<T extends PickerRow>(
   );
 }
 
+const rowHaystacks = new WeakMap<PickerRow, string>();
+
+function rowHaystack(row: PickerRow): string {
+  let haystack = rowHaystacks.get(row);
+  if (haystack === undefined) {
+    haystack = compactSearchHaystack(row.label, row.id, row.providerName, row.searchText);
+    rowHaystacks.set(row, haystack);
+  }
+  return haystack;
+}
+
 export function filterRows<T extends PickerRow>(
   rows: readonly T[],
   tab: string,
@@ -286,7 +303,7 @@ export function filterRows<T extends PickerRow>(
   /** Rows a Hub search already matched (it expands maker aliases), kept without a text match. */
   matched?: (row: T) => boolean,
 ): T[] {
-  const q = norm(query);
+  const terms = compactSearchTerms(query);
   const seen = new Set<string>();
   return rows.filter((row) => {
     if (tab === FAVORITES_TAB) {
@@ -298,12 +315,9 @@ export function filterRows<T extends PickerRow>(
       return false;
     }
     return (
-      !q ||
+      terms.length === 0 ||
       matched?.(row) === true ||
-      norm(row.label).includes(q) ||
-      norm(row.id).includes(q) ||
-      norm(row.providerName).includes(q) ||
-      norm(row.searchText).includes(q)
+      compactHaystackHasTerms(rowHaystack(row), terms)
     );
   });
 }
