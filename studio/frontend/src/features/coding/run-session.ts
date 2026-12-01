@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import { createRequestId } from "../../lib/request-id.ts";
 import { createTerminalPermissions, isTerminalPermissionCommand, type TerminalPermissions } from "./terminal-permissions.ts";
 import type { PermissionMode } from "../chat/stores/chat-runtime-store";
 import type { ChildAttempt, ChildIdentity } from "./child-types.ts";
@@ -136,7 +137,7 @@ const errorText = (reason: unknown) =>
 export function createCodingRun(
   id: string,
   api: RunApi,
-  makeKey: () => string = () => crypto.randomUUID(),
+  makeKey: () => string = createRequestId,
   options: {
     storage?: () => SubmissionStorage;
     imageStorage?: () => PendingImageStore;

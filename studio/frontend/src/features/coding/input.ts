@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import { createRequestId } from "../../lib/request-id.ts";
+
 /** Browser feedback bounds. Studio and the plugin validate independently. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -390,7 +392,7 @@ export function createInputDraft() {
       const entries = plan.accepted.map((file) => ({
         file,
         reading: {
-          id: crypto.randomUUID(),
+          id: createRequestId(),
           filename: file.name,
           bytes: file.size,
         },
@@ -488,7 +490,7 @@ export function createInputDraft() {
         ].sort((a, b) => a.start - b.start),
         images: (input.images ?? []).map((image, index) => ({
           ...image,
-          id: crypto.randomUUID(),
+          id: createRequestId(),
           filename: `Restored image ${index + 1}`,
           bytes: Math.floor((image.data.length * 3) / 4),
         })),
@@ -622,7 +624,7 @@ export async function readCodingImage(
       `${file.name}: image dimensions must be at most 4096 × 4096.`,
     );
   return {
-    id: crypto.randomUUID(),
+    id: createRequestId(),
     filename: file.name,
     mime_type: file.type,
     data,
