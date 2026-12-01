@@ -93,6 +93,19 @@ test("quoted file completion spans spaces and consumes an existing closing quote
   assert.equal(mentionQuery(line, line.indexOf(" next")), null);
 });
 
+test("selecting a file from inside an unfinished quoted mention consumes its suffix", () => {
+  const draft = createInputDraft();
+  const text = 'read @"src/my file.ts\nthen summarize';
+  draft.syncText(text);
+  const range = mentionQuery(text, text.indexOf("my file"));
+  assert.ok(range);
+  const result = draft.selectMention(
+    { kind: "file", file: { path: "src/my file.ts", kind: "file" } },
+    range.start, range.end,
+  );
+  assert.equal(result.text, 'read @"src/my file.ts" \nthen summarize');
+});
+
 test("the menu groups native Skills then Subagents; Plan disables ineligible subagents honestly", () => {
   const build = mentionGroups(catalog, "", "build");
   assert.deepEqual(

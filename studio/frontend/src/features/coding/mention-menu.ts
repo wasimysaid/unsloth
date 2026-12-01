@@ -18,10 +18,10 @@ export function mentionQuery(
   const quoted = /(?:^|[\s([{>])(@"[^"\r\n]*)$/.exec(before);
   if (quoted) {
     const suffix = text.slice(cursor);
-    const closing = /^[^"\r\n]*"/.exec(suffix);
+    const rest = /^[^"\r\n]*"?/.exec(suffix)?.[0] ?? "";
     return {
       start: cursor - quoted[1].length,
-      end: cursor + (closing?.[0].length ?? 0),
+      end: cursor + rest.length,
       query: quoted[1].slice(1),
     };
   }
