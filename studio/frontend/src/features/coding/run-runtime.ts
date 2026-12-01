@@ -6,7 +6,7 @@ import type {
   ThreadMessageLike,
 } from "@assistant-ui/react";
 import { LOCAL_COMMANDS, parseCodingCommand } from "./command-types.ts";
-import type { CodingInputDraft } from "./input.ts";
+import type { CodingInputDraft, FollowUpDelivery } from "./input.ts";
 import {
   type CodingRun,
   type CodingRunState,
@@ -19,22 +19,30 @@ import {
   transcriptWindow,
 } from "./transcript-model.ts";
 
-/** Browser-side commands apply only when the native registry lacks them. */
-export async function runLocalCommand(run: CodingRun, text: string) {
+/** Consume only the submitted draft before yielding. Slash commands leave
+ * images attached for the next prompt, including when sent from the busy toolbar. */
+export async function submitCodingDraft(
+  run: CodingRun, text: string, draft?: CodingInputDraft, delivery?: FollowUpDelivery,
+) {
   const command = parseCodingCommand(text);
-  if (
-    !command ||
-    !LOCAL_COMMANDS.some((local) => local.name === command.name) ||
-    run
-      .getSnapshot()
-      .commands?.some(
-        (native) =>
-          native.name === command.name || native.aliases.includes(command.name),
+  const extras = command ? undefined : draft?.input(text);
+  if (command) draft?.syncText("");
+  else draft?.clear();
+  try {
+    if (
+      command &&
+      LOCAL_COMMANDS.some((local) => local.name === command.name) &&
+      !run.getSnapshot().commands?.some(
+        (native) => native.name === command.name || native.aliases.includes(command.name),
       )
-  )
-    return false;
-  await run.setMode("build");
-  return true;
+    ) {
+      await run.setMode("build");
+    } else {
+      await run.send(text, extras, delivery);
+    }
+  } catch (reason) {
+    run.retainUnsent({ text, ...extras }, reason);
+  }
 }
 
 const blockText = (block: TranscriptBlock) =>
@@ -85,24 +93,7 @@ export function codingRunAdapter(
         .filter((part) => part.type === "text")
         .map((part) => part.text)
         .join("\n");
-      const command = parseCodingCommand(text);
-      if (command && (await runLocalCommand(run, text))) {
-        draft?.syncText("");
-        return;
-      }
-      const extras = draft?.input(text);
-      // This message owns these associations from now on; its outcome must
-      // never clear a newer draft. Every refusal keeps them in run state.
-      // A slash command takes no rich input, so its images stay attached.
-      if (command) draft?.syncText("");
-      else draft?.clear();
-      try {
-        await run.send(text, extras);
-      } catch (reason) {
-        // The composer gates Send on `codingSendBlockedReason`; a state change
-        // racing that gate must not lose text the runtime already cleared.
-        run.retainUnsent({ text, ...extras }, reason);
-      }
+      await submitCodingDraft(run, text, draft);
     },
     onCancel: async () => {
       await run?.stop();

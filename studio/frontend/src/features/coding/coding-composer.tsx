@@ -70,7 +70,7 @@ import {
 } from "./question-card";
 import { composerQuestionForm, questionLive } from "./question-flow";
 import { PendingApproval } from "./pending-approval";
-import { runLocalCommand } from "./run-runtime";
+import { submitCodingDraft } from "./run-runtime";
 import {
   type CodingRun,
   type CodingRunState,
@@ -515,29 +515,11 @@ export function CodingComposer({
         openAt(query);
     }
   };
-  // The shipped composer will not send while a request runs, but a command can:
-  // native admission decides whether it runs now (an idle-only one is refused).
-  const commandWhileBusy = () => {
-    const text = input.current?.value ?? composer.getState().text;
-    if (!run || !busy || !parseCodingCommand(text)) return false;
-    commitText("", 0);
-    draft.syncText("");
-    void runLocalCommand(run, text)
-      .then((local) => (local ? undefined : run.send(text)))
-      .catch((reason: unknown) => run.retainUnsent({ text }, reason));
-    return true;
-  };
-  // assistant-ui refuses to send while a request runs, so a follow-up takes
-  // the same draft-to-run path as the adapter's onNew, with its delivery.
   const followUp = (delivery: FollowUpDelivery) => {
     const text = input.current?.value ?? composer.getState().text;
     if (!run || !text.trim() || blocked) return;
-    const extras = draft.input(text);
-    draft.clear();
+    void submitCodingDraft(run, text, draft, delivery);
     commitText("", 0);
-    void run
-      .send(text, extras, delivery)
-      .catch((reason: unknown) => run.retainUnsent({ text, ...extras }, reason));
   };
   const followUps = useFollowUpDelivery();
   const attach = (selected: File[]) => {
@@ -826,7 +808,6 @@ export function CodingComposer({
                 }
                 if (event.key === "Enter" && !event.shiftKey) {
                   if (blocked) event.preventDefault();
-                  else if (commandWhileBusy()) event.preventDefault();
                   else if (busy) {
                     event.preventDefault();
                     followUp(
