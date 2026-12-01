@@ -15,7 +15,17 @@ export function mentionQuery(
   cursor: number,
 ): { start: number; end: number; query: string } | null {
   const before = text.slice(0, cursor);
-  const match = /(?:^|[\s([{>])(@[^\s@]*)$/.exec(before);
+  const quoted = /(?:^|[\s([{>])(@"[^"\r\n]*)$/.exec(before);
+  if (quoted) {
+    const suffix = text.slice(cursor);
+    const closing = /^[^"\r\n]*"/.exec(suffix);
+    return {
+      start: cursor - quoted[1].length,
+      end: cursor + (closing?.[0].length ?? 0),
+      query: quoted[1].slice(1),
+    };
+  }
+  const match = /(?:^|[\s([{>])(@(?!")[^\s@]*)$/.exec(before);
   if (!match) return null;
   const start = cursor - match[1].length;
   const rest = /^[^\s]*/.exec(text.slice(cursor))?.[0] ?? "";

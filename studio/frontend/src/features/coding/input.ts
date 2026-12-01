@@ -355,27 +355,6 @@ export function createInputDraft() {
       });
       return { text, cursor: start + token.length + 1 };
     },
-    /** Remove one selected identity together with its exact token text. */
-    removeMention(mention: DraftMention) {
-      const index = state.mentions.indexOf(mention);
-      if (index < 0) return null;
-      const spaced = state.text[mention.end] === " " ? 1 : 0;
-      const end = mention.end + spaced;
-      const text = `${state.text.slice(0, mention.start)}${state.text.slice(end)}`;
-      const delta = end - mention.start;
-      publish({
-        ...state,
-        text,
-        mentions: state.mentions.flatMap((item, at) =>
-          at === index
-            ? []
-            : item.start >= end
-              ? [{ ...item, start: item.start - delta, end: item.end - delta }]
-              : [item],
-        ),
-      });
-      return { text, cursor: mention.start };
-    },
     addImages(images: DraftImage[]) {
       publish({
         ...state,

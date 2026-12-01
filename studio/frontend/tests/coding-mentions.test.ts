@@ -81,6 +81,18 @@ test("@ opens only at a token start, including after brackets, never inside word
   });
 });
 
+test("quoted file completion spans spaces and consumes an existing closing quote", () => {
+  const prefix = 'read @"src/my file';
+  assert.deepEqual(mentionQuery(prefix, prefix.length), {
+    start: 5, end: prefix.length, query: '"src/my file',
+  });
+  const line = prefix + '.ts" next';
+  assert.deepEqual(mentionQuery(line, prefix.length), {
+    start: 5, end: line.indexOf(" next"), query: '"src/my file',
+  });
+  assert.equal(mentionQuery(line, line.indexOf(" next")), null);
+});
+
 test("the menu groups native Skills then Subagents; Plan disables ineligible subagents honestly", () => {
   const build = mentionGroups(catalog, "", "build");
   assert.deepEqual(
@@ -295,27 +307,6 @@ test("undo and other unknown edits keep unique mentions, drop repeated ones, nev
   // A repeated token with an unknown edit is dropped rather than guessed.
   draft.syncText(`${text}@explorer `);
   assert.deepEqual(draft.input(`${text}@explorer `), {});
-});
-
-test("removing a mention chip removes exactly its identity and token text", () => {
-  const draft = createInputDraft();
-  const first = draft.selectMention({ kind: "skill", skill: lint }, 0, 0);
-  draft.selectMention(
-    { kind: "subagent", subagent: explorer },
-    first.text.length,
-    first.text.length,
-  );
-  const [skillMention] = draft.getSnapshot().mentions;
-  const removed = draft.removeMention(skillMention);
-  assert.deepEqual(removed, { text: "@explorer ", cursor: 0 });
-  assert.deepEqual(draft.input("@explorer ").subagent_mentions, [
-    { name: "explorer", start: 0, end: 9 },
-  ]);
-  assert.equal(
-    draft.removeMention(skillMention),
-    null,
-    "stale chip is a no-op",
-  );
 });
 
 test(`at most ${MAX_MENTIONS} selected mentions are admitted`, () => {
