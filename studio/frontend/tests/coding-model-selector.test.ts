@@ -797,3 +797,22 @@ test("adoption can return to a previous resident after repeated explicit selecti
   }
   cleanup();
 });
+
+test("ejecting a sibling GGUF copy preserves its quant-qualified target", async () => {
+  const targets: (string | undefined)[] = [];
+  const view = mount(0, {
+    models: downloadedModels.map((model) => ({ ...model, group: "org/repo" })),
+    loadedModels: ["Q4", "Q8"].map((quant) => ({
+      id: "repo", checkpoint: `org/repo:${quant}`, quant,
+    })),
+    residency: { state: "loaded" },
+    preload: () => {},
+    unload: async (target?: string) => { targets.push(target); },
+  });
+  const props = localProps(async () => {});
+  view.render(props); view.start(); await tick();
+  const source = view.render(props).source;
+  source.eject("org/repo:Q8");
+  source.eject();
+  assert.deepEqual(targets, ["org/repo:Q8", undefined]);
+});
