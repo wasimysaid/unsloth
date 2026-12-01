@@ -1031,12 +1031,15 @@ export function createCodingRun(
     abort = controller;
     position = null;
     subscription = null;
+    commandDiscovery = null;
     update({
       connection: "loading",
       answerTarget: null,
       error: state.reconcilingAction ? state.error : null,
       loadingEarlier: false,
       reconcilingGoal: state.reconcilingGoal ?? state.goalChanging,
+      commands: null,
+      commandsClipped: false,
       discoveringCommands: false,
       reconcilingCommand: false,
     });
@@ -1292,18 +1295,18 @@ export function createCodingRun(
     !state.uncertainSubmission &&
     !state.planControl &&
     !state.commandBusy;
-  async function discoverCommands() {
-    if (
-      !api.commands ||
-      state.discoveringCommands ||
-      state.connection !== "connected"
-    )
-      return;
-    const current = incarnation;
+  let commandDiscovery: Promise<boolean> | null = null;
+  function discoverCommands() {
+    if (!api.commands || state.connection !== "connected") return Promise.resolve(false);
+    if (commandDiscovery) return commandDiscovery;
+    commandDiscovery = readCommands(api.commands, incarnation);
+    return commandDiscovery;
+  }
+  async function readCommands(read: NonNullable<RunApi["commands"]>, current: number) {
     update({ discoveringCommands: true, commandError: null });
     try {
-      const result = await api.commands(id);
-      if (current !== incarnation) return;
+      const result = await read(id);
+      if (current !== incarnation) return false;
       if (result.conversation_id !== id || !Array.isArray(result.commands))
         throw new Error(
           "Native command catalog identity could not be confirmed.",
@@ -1312,10 +1315,15 @@ export function createCodingRun(
         commands: result.commands,
         commandsClipped: Boolean(result.clipped),
       });
+      return true;
     } catch (reason) {
       if (current === incarnation) update({ commandError: errorText(reason) });
+      return false;
     } finally {
-      if (current === incarnation) update({ discoveringCommands: false });
+      if (current === incarnation) {
+        commandDiscovery = null;
+        update({ discoveringCommands: false });
+      }
     }
   }
   function verifyCommandOutcome(result: CommandOutcome, operation: string) {

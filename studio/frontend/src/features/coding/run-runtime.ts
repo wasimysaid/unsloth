@@ -29,17 +29,19 @@ export async function submitCodingDraft(
   if (command) draft?.syncText("");
   else draft?.clear();
   try {
-    if (
-      command &&
-      LOCAL_COMMANDS.some((local) => local.name === command.name) &&
-      !run.getSnapshot().commands?.some(
+    if (command && LOCAL_COMMANDS.some((local) => local.name === command.name)) {
+      if (!run.getSnapshot().commands && !(await run.discoverCommands())) {
+        throw new Error("Could not confirm the available commands.");
+      }
+      const { commands, commandsClipped } = run.getSnapshot();
+      if (commands && !commandsClipped && !commands.some(
         (native) => native.name === command.name || native.aliases.includes(command.name),
-      )
-    ) {
-      await run.setMode("build");
-    } else {
-      await run.send(text, extras, delivery);
+      )) {
+        await run.setMode("build");
+        return;
+      }
     }
+    await run.send(text, extras, delivery);
   } catch (reason) {
     run.retainUnsent({ text, ...extras }, reason);
   }

@@ -720,6 +720,7 @@ test("pending questions and overlap drafts cannot be bypassed by plan decisions"
 
 test("/build leaves plan mode through the native mode API when the registry has no build command", async () => {
   const h = harness();
+  h.api.commands = async (id) => ({ conversation_id: id, commands: [] });
   await h.start();
   const adapter = codingRunAdapter(h.run.getSnapshot(), h.run);
   await adapter.onNew?.({

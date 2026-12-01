@@ -356,6 +356,30 @@ test("cold Enter preserves /plan while native command discovery is pending", asy
   }
 });
 
+test("a submitted /build waits for in-flight discovery and honors a native alias", async () => {
+  const h = harness();
+  try {
+    await h.start();
+    const catalog = await h.api.commands!("session");
+    catalog.commands[0].aliases.push("build");
+    let release!: () => void;
+    let reads = 0;
+    h.api.commands = async () => {
+      reads++;
+      await new Promise<void>((resolve) => { release = resolve; });
+      return catalog;
+    };
+    const discovery = h.run.discoverCommands();
+    const send = runRuntime.submitCodingDraft(h.run, "/build");
+    release();
+    await Promise.all([discovery, send]);
+    assert.equal(reads, 1);
+    assert.deepEqual(h.invocations, [{ name: "build", tail: "" }]);
+  } finally {
+    h.run.detach();
+  }
+});
+
 test("Enter dispatches a fully typed native alias without canonicalizing it", async () => {
   const h = harness();
   await h.start();

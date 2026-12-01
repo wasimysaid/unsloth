@@ -572,7 +572,7 @@ test("a slow mode command preserves a new draft and its attached image", async (
   const h = await harness();
   try {
     let finish!: () => void;
-    const run = { ...h.run, setMode: () => new Promise<void>((resolve) => { finish = resolve; }) };
+    const run = { ...h.run, getSnapshot: () => ({ ...h.run.getSnapshot(), commands: [] }), setMode: () => new Promise<void>((resolve) => { finish = resolve; }) };
     const draft = createInputDraft();
     draft.syncText("/build");
     draft.addImages([image("next-prompt")]);
