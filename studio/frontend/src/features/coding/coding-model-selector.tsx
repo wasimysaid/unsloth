@@ -568,7 +568,7 @@ export function CodingModelSelector({
         ["Context window", selected.model.context_window?.toLocaleString() ?? "Not reported"],
         ["Max output tokens", selected.model.max_output_tokens?.toLocaleString() ?? "Not reported"],
       ]} />
-      {connection && (
+      {connection && !connection.sharedByOwner && (
         <Button size="sm" variant="outline" onClick={() => useSettingsDialogStore.getState().openConnectionSettings(connection.id)}>
           Manage connection
         </Button>

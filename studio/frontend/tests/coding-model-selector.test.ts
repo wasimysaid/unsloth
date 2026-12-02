@@ -113,7 +113,7 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
         return { loadedModels: [], unloading: false, unloadAll: async () => {}, ...local, refresh: local.refresh ?? (async () => local.models) };
       } },
       "@/features/chat": { ...downloadStaging,
-        useExternalProvidersStore: Object.assign((select: (s: { connectionsEnabled: boolean; providers: { id: string }[] }) => unknown) => select({ connectionsEnabled: enabled, providers: [{id: "saved"}] }), {
+        useExternalProvidersStore: Object.assign((select: (s: { connectionsEnabled: boolean; providers: { id: string; sharedByOwner?: boolean }[] }) => unknown) => select({ connectionsEnabled: enabled, providers: [{id: "saved"}, {id: "shared", sharedByOwner: true}] }), {
           getState: () => ({ connectionsEnabled: enabled }),
           subscribe(callback: (state: { providers: unknown[] }, previous: { providers: unknown[] }) => void) {
             connectionsChanged = () => callback({ providers: [] }, { providers: [] });
@@ -161,7 +161,7 @@ test("Run settings shows the selected provider's limits and manages only Studio 
   const view = mount();
   view.enableSettingsHosts();
   const props = {
-    readCatalog: async () => ["native", "studio-connection-saved"].map((id) => ({
+    readCatalog: async () => ["native", "studio-connection-saved", "studio-connection-shared"].map((id) => ({
       id, name: "Same provider label", models: [{ id: "model", api_model: "model", name: "Same model label",
         reasoning: "unsupported" as const, default_reasoning: null, context_window: id === "native" ? 1024 : 32768,
         max_output_tokens: id === "native" ? null : 2048 }],
@@ -184,6 +184,8 @@ test("Run settings shows the selected provider's limits and manages only Studio 
   assert.deepEqual(Array.from(facts.props.facts as string[][], (pair) => Array.from(pair)), [["Context window", (32768).toLocaleString()], ["Max output tokens", (2048).toLocaleString()]]);
   (manage.props.onClick as () => void)();
   assert.equal(view.managedConnection(), "saved");
+  const [, sharedFacts, sharedManage] = details("studio-connection-shared");
+  assert.ok(sharedFacts && !sharedManage);
   const [, nativeFacts, nativeManage] = details("native");
   assert.ok(nativeFacts && !nativeManage);
   assert.equal((nativeFacts.props.facts as string[][])[1][1], "Not reported");
