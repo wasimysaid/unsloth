@@ -42,6 +42,25 @@ function client(
   return { api, requests };
 }
 
+test("summary defaults read back the saved route, never load a model, and clear with null", async () => {
+  const target = { provider: "remote", model: "model/id", thinking_effort: "low" };
+  let saved: Coding.SummaryTarget = null;
+  const c = client((path, init) => {
+    assert.equal(path, "/api/coding/summary-model");
+    if (init?.method === "PUT") {
+      saved = JSON.parse(String(init.body)).target;
+      return Response.json({ target: "not the persisted value" });
+    }
+    return Response.json({ target: saved });
+  });
+  assert.equal(await c.api.readSummaryTarget(), null);
+  assert.deepEqual(await c.api.saveSummaryTarget(target), target);
+  assert.equal(await c.api.saveSummaryTarget(null), null);
+  assert.deepEqual(c.requests.map(({ init }) => init?.method ?? "GET"), ["GET", "PUT", "GET", "PUT", "GET"]);
+  const malformed = client(() => Response.json({}));
+  await assert.rejects(malformed.api.readSummaryTarget(), /Invalid summary model/);
+});
+
 test("public entry uses one request with exact cut, generation and abort signal without replay", async () => {
   const cut = { journal: { child: "agent" }, leaf: "end" };
   const response = [

@@ -164,6 +164,35 @@ export async function readCodingCatalog(
   return await response.json();
 }
 
+export type SummaryTarget = { provider: string; model: string; thinking_effort?: string } | null;
+
+export async function readSummaryTarget(signal?: AbortSignal): Promise<SummaryTarget> {
+  const response = await codingRequest("/summary-model", { signal, cache: "no-store" });
+  const data: unknown = await response.json();
+  if (data && typeof data === "object" && "target" in data) {
+    const target = data.target;
+    if (target === null) return null;
+    if (target && typeof target === "object" &&
+      "provider" in target && typeof target.provider === "string" && target.provider &&
+      "model" in target && typeof target.model === "string" && target.model) {
+      const effort = "thinking_effort" in target ? target.thinking_effort : null;
+      if (effort == null || typeof effort === "string") {
+        return { provider: target.provider, model: target.model, ...(effort && { thinking_effort: effort }) };
+      }
+    }
+  }
+  throw new Error("Invalid summary model response.");
+}
+
+export async function saveSummaryTarget(target: SummaryTarget): Promise<SummaryTarget> {
+  await codingRequest("/summary-model", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target }),
+  });
+  return readSummaryTarget();
+}
+
 export const codingModelApi: CodingModelApi = {
   async catalog(id, signal) {
     const response = await codingRequest(

@@ -1564,6 +1564,16 @@ export const nl = {
       about: "Over",
     },
     codingAgent: {
+      models: {
+        title: "Standaardmodellen",
+        description: "Geldt voor nieuwe gesprekken in Coding.",
+        section: "Gesprekssamenvattingen",
+        summary: "Model voor samenvattingen",
+        cloud: "Als je een cloudmodel kiest, ontvangt de aanbieder de gespreksgeschiedenis om samenvattingen te maken.",
+        inherit: "Hetzelfde als het Coding-model",
+        effort: "Redeneerinspanning",
+        unconfirmed: "Het opgeslagen model voor samenvattingen kon niet worden bevestigd.",
+      },
       reachLine: "{available} van {total} bereiken nieuwe Coding-gesprekken",
       skills: {
         title: "Agent-skills",

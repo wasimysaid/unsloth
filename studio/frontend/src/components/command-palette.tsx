@@ -168,6 +168,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTab, TranslationKey> = {
   "api-keys": "settings.tabs.apiKeys",
   "remote-lan": "settings.tabs.remoteLan",
   agents: "settings.tabs.agents",
+  "coding-models": "settings.codingAgent.models.title",
   "coding-skills": "settings.tabs.codingSkills",
   "coding-mcp": "settings.tabs.codingMcp",
   "keyboard-shortcuts": "settings.tabs.keyboardShortcuts",

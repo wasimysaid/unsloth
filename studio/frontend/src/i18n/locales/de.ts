@@ -1424,6 +1424,16 @@ export const de = {
       keyboardShortcuts: "Kürzel",
     },
     codingAgent: {
+      models: {
+        title: "Modellvorgaben",
+        description: "Gilt für neue Coding-Unterhaltungen.",
+        section: "Gesprächszusammenfassungen",
+        summary: "Modell für Zusammenfassungen",
+        cloud: "Wenn du ein Cloud-Modell auswählst, erhält dessen Anbieter den Gesprächsverlauf, um Zusammenfassungen zu erstellen.",
+        inherit: "Wie das Coding-Modell",
+        effort: "Denkaufwand",
+        unconfirmed: "Das gespeicherte Modell für Zusammenfassungen konnte nicht bestätigt werden.",
+      },
       reachLine: "{available} von {total} erreichen neue Coding-Unterhaltungen",
       skills: {
         title: "Agent-Fähigkeiten",

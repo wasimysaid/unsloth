@@ -1417,6 +1417,16 @@ export const zhCN = {
       keyboardShortcuts: "快捷键",
     },
     codingAgent: {
+      models: {
+        title: "默认模型",
+        description: "适用于新的 Coding 对话。",
+        section: "对话摘要",
+        summary: "摘要模型",
+        cloud: "如果选择云端模型，其提供商将收到对话历史记录以生成摘要。",
+        inherit: "与 Coding 模型相同",
+        effort: "推理强度",
+        unconfirmed: "无法确认已保存的摘要模型。",
+      },
       reachLine: "{available} / {total} 会应用到新的 Coding 对话",
       skills: {
         title: "智能体技能",

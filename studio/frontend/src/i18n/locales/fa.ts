@@ -1540,6 +1540,16 @@ export const fa = {
       about: "درباره",
     },
     codingAgent: {
+      models: {
+        title: "مدل‌های پیش‌فرض",
+        description: "برای گفتگوهای جدید Coding اعمال می‌شود.",
+        section: "خلاصهٔ گفتگوها",
+        summary: "مدل خلاصه‌سازی",
+        cloud: "اگر مدل ابری انتخاب کنید، ارائه‌دهندهٔ آن برای تولید خلاصه، تاریخچهٔ گفتگو را دریافت می‌کند.",
+        inherit: "همان مدل Coding",
+        effort: "میزان استدلال",
+        unconfirmed: "تأیید مدل خلاصه‌سازی ذخیره‌شده ممکن نشد.",
+      },
       reachLine: "{available} از {total} به گفتگوهای جدید Coding می‌رسند",
       skills: {
         title: "مهارت‌های عامل",

@@ -1557,6 +1557,16 @@ export const es419 = {
       about: "Acerca de",
     },
     codingAgent: {
+      models: {
+        title: "Modelos predeterminados",
+        description: "Se aplica a las nuevas conversaciones de Coding.",
+        section: "Resúmenes de conversaciones",
+        summary: "Modelo de resumen",
+        cloud: "Si eliges un modelo en la nube, su proveedor recibe el historial de la conversación para generar resúmenes.",
+        inherit: "Igual que el modelo de Coding",
+        effort: "Esfuerzo de razonamiento",
+        unconfirmed: "No se pudo confirmar el modelo de resumen guardado.",
+      },
       reachLine: "{available} de {total} llegan a las nuevas conversaciones de Coding",
       skills: {
         title: "Skills del agente",

@@ -1423,6 +1423,16 @@ export const hi = {
       keyboardShortcuts: "शॉर्टकट",
     },
     codingAgent: {
+      models: {
+        title: "डिफ़ॉल्ट मॉडल",
+        description: "Coding की नई बातचीत पर लागू होता है।",
+        section: "बातचीत के सारांश",
+        summary: "सारांश मॉडल",
+        cloud: "अगर आप क्लाउड मॉडल चुनते हैं, तो उसके प्रदाता को सारांश बनाने के लिए बातचीत का इतिहास मिलता है।",
+        inherit: "Coding मॉडल के समान",
+        effort: "तर्क का स्तर",
+        unconfirmed: "सहेजे गए सारांश मॉडल की पुष्टि नहीं हो सकी।",
+      },
       reachLine: "{total} में से {available} नई Coding बातचीत तक पहुँचते हैं",
       skills: {
         title: "एजेंट कौशल",

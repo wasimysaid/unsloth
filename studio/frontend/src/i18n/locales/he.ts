@@ -1468,6 +1468,16 @@ export const he = {
       about: "אודות",
     },
     codingAgent: {
+      models: {
+        title: "מודלים כברירת מחדל",
+        description: "חל על שיחות חדשות ב־Coding.",
+        section: "סיכומי שיחות",
+        summary: "מודל לסיכום",
+        cloud: "בבחירת מודל ענן, ספק המודל מקבל את היסטוריית השיחה כדי להפיק סיכומים.",
+        inherit: "כמו המודל של Coding",
+        effort: "רמת ההסקה",
+        unconfirmed: "לא ניתן לאמת את מודל הסיכום שנשמר.",
+      },
       reachLine: "{available} מתוך {total} מגיעות לשיחות Coding חדשות",
       skills: {
         title: "מיומנויות סוכן",

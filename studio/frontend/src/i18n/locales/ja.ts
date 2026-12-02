@@ -1421,6 +1421,16 @@ export const ja = {
       keyboardShortcuts: "ショートカット",
     },
     codingAgent: {
+      models: {
+        title: "モデルの既定値",
+        description: "Coding の新しい会話に適用されます。",
+        section: "会話の要約",
+        summary: "要約モデル",
+        cloud: "クラウドモデルを選ぶと、要約を生成するために会話履歴がそのプロバイダーに送信されます。",
+        inherit: "Coding モデルと同じ",
+        effort: "推論の強度",
+        unconfirmed: "保存された要約モデルを確認できませんでした。",
+      },
       reachLine: "{available} / {total} が新しい Coding の会話に反映されます",
       skills: {
         title: "エージェントスキル",

@@ -1424,6 +1424,16 @@ export const fr = {
       keyboardShortcuts: "Raccourcis",
     },
     codingAgent: {
+      models: {
+        title: "Modèles par défaut",
+        description: "S’applique aux nouvelles conversations de Coding.",
+        section: "Résumés de conversation",
+        summary: "Modèle de résumé",
+        cloud: "Si vous choisissez un modèle cloud, son fournisseur reçoit l’historique de la conversation pour en produire un résumé.",
+        inherit: "Identique au modèle de Coding",
+        effort: "Effort de raisonnement",
+        unconfirmed: "Impossible de confirmer le modèle de résumé enregistré.",
+      },
       reachLine: "{available} sur {total} atteignent les nouvelles conversations Coding",
       skills: {
         title: "Compétences de l'agent",

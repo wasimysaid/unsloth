@@ -1549,6 +1549,16 @@ export const vi = {
       about: "Giới thiệu",
     },
     codingAgent: {
+      models: {
+        title: "Mô hình mặc định",
+        description: "Áp dụng cho các cuộc trò chuyện mới trong Coding.",
+        section: "Tóm tắt cuộc trò chuyện",
+        summary: "Mô hình tóm tắt",
+        cloud: "Nếu bạn chọn mô hình đám mây, nhà cung cấp sẽ nhận lịch sử trò chuyện để tạo bản tóm tắt.",
+        inherit: "Giống mô hình Coding",
+        effort: "Mức suy luận",
+        unconfirmed: "Không thể xác nhận mô hình tóm tắt đã lưu.",
+      },
       reachLine: "{available} trên {total} áp dụng cho cuộc trò chuyện Coding mới",
       skills: {
         title: "Kỹ năng của tác tử",

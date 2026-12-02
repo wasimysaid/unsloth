@@ -1485,6 +1485,16 @@ export const th = {
       about: "เกี่ยวกับ",
     },
     codingAgent: {
+      models: {
+        title: "โมเดลเริ่มต้น",
+        description: "ใช้กับการสนทนาใหม่ใน Coding",
+        section: "สรุปการสนทนา",
+        summary: "โมเดลสรุปความ",
+        cloud: "หากเลือกโมเดลบนคลาวด์ ผู้ให้บริการจะได้รับประวัติการสนทนาเพื่อนำไปสร้างสรุป",
+        inherit: "เหมือนกับโมเดลใน Coding",
+        effort: "ระดับการใช้เหตุผล",
+        unconfirmed: "ยืนยันโมเดลสรุปความที่บันทึกไว้ไม่ได้",
+      },
       reachLine: "{available} จาก {total} ใช้ได้ในการสนทนา Coding ใหม่",
       skills: {
         title: "สกิลของเอเจนต์",

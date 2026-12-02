@@ -1559,6 +1559,16 @@ export const pl = {
       about: "Informacje",
     },
     codingAgent: {
+      models: {
+        title: "Modele domyślne",
+        description: "Dotyczy nowych rozmów w Coding.",
+        section: "Podsumowania rozmów",
+        summary: "Model do podsumowań",
+        cloud: "Jeśli wybierzesz model w chmurze, jego dostawca otrzyma historię rozmowy w celu tworzenia podsumowań.",
+        inherit: "Taki sam jak model w Coding",
+        effort: "Poziom rozumowania",
+        unconfirmed: "Nie udało się potwierdzić zapisanego modelu do podsumowań.",
+      },
       reachLine: "{available} z {total} trafiają do nowych rozmów w Coding",
       skills: {
         title: "Umiejętności agenta",
