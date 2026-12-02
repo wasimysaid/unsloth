@@ -643,12 +643,7 @@ class CodingRuntime:
             snapshot = await asyncio.to_thread(provider_snapshot, self._connection_origin, self._connection_token)
             if any("api_format" in provider for provider in snapshot):
                 if self._connection_formats is None:
-                    try:
-                        formats = await self._request("connection_formats", {}, expected_generation = generation)
-                    except CodingRuntimeError as exc:
-                        if exc.code != "invalid":
-                            raise
-                        formats = ["chat_completions"]
+                    formats = await self._request("connection_formats", {}, expected_generation = generation)
                     if not isinstance(formats, list) or not all(isinstance(fmt, str) for fmt in formats):
                         raise CodingRuntimeError("protocol", "Coding returned invalid connection formats.")
                     self._connection_formats = formats

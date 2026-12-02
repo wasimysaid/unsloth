@@ -56,8 +56,8 @@ async def test_unconfirmed_sync_is_retried_even_if_connection_was_removed(accoun
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("legacy", [True, False])
-async def test_subscription_registration_respects_installed_plugin_format_support(accounts, monkeypatch, legacy):
+@pytest.mark.parametrize("supports_responses", [True, False])
+async def test_subscription_registration_respects_installed_plugin_format_support(accounts, monkeypatch, supports_responses):
     account = replace(accounts["alice"], credential_gen = "first")
     runtime = run_as(account, runtime_for, FastAPI())
     rows = [{"id": "ordinary"}, {"id": "subscription", "api_format": "responses"}]
@@ -65,11 +65,9 @@ async def test_subscription_registration_respects_installed_plugin_format_suppor
 
     async def handle(method, params, **_kwargs):
         if method == "connection_formats":
-            if legacy:
-                raise CodingRuntimeError("invalid", "Invalid command.")
-            return ["chat_completions", "responses"]
+            return ["chat_completions", "responses"] if supports_responses else ["chat_completions"]
         assert method == "sync_providers"
-        assert params["providers"] == (rows[:1] if legacy else rows)
+        assert params["providers"] == (rows if supports_responses else rows[:1])
 
     runtime._request = AsyncMock(side_effect = handle)
     await arun_as(account, runtime._sync_connections(0))

@@ -114,3 +114,15 @@ test("resident adoption uses the exact checkpoint and quant, including loose fil
   assert.equal(findResidentLocalChoice(models, [{ id: "org/repo" }]), undefined);
   assert.equal(findResidentLocalChoice(models, []), undefined);
 });
+
+test("resident adoption distinguishes named copies of the same GGUF repository", () => {
+  const q4 = { id: "local-q4", group: "org/model", quant: "Q4_K_M" };
+  const q8 = { id: "local-q8", group: "org/model", quant: "Q8_0" };
+  const residents = [
+    { id: "model", checkpoint: "org/model:Q8_0", quant: "Q8_0" },
+    { id: "model", checkpoint: "org/model:Q4_K_M", quant: "q4_k_m" },
+  ];
+  assert.equal(findResidentLocalChoice([q4, q8], residents), q8);
+  assert.equal(findResidentLocalChoice([q4], residents), q4);
+  assert.equal(findResidentLocalChoice([q4], [{ id: "org/model" }]), undefined);
+});

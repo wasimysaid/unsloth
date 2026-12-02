@@ -568,6 +568,26 @@ test("leaving a draft while an image is still read keeps no object URL alive and
   }
 });
 
+test("a slow mode command preserves a new draft and its attached image", async () => {
+  const h = await harness();
+  try {
+    let finish!: () => void;
+    const run = { ...h.run, getSnapshot: () => ({ ...h.run.getSnapshot(), commands: [] }), setMode: () => new Promise<void>((resolve) => { finish = resolve; }) };
+    const draft = createInputDraft();
+    draft.syncText("/build");
+    draft.addImages([image("next-prompt")]);
+    const pending = runRuntime.submitCodingDraft(run, "/build", draft, "queue");
+    assert.equal(draft.getSnapshot().text, "");
+    draft.syncText("next prompt");
+    finish();
+    await pending;
+    assert.equal(draft.getSnapshot().text, "next prompt");
+    assert.deepEqual(draft.getSnapshot().images.map((entry) => entry.id), ["next-prompt"]);
+  } finally {
+    h.run.detach();
+  }
+});
+
 test("a send consumes its rich input at once; rejection keeps that exact input restorable", async () => {
   const h = await harness({ images: memoryImageStorage() });
   h.api.submit = async () => {

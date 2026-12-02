@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import {
+  ggufVariantsMatch,
+  modelIdsMatch,
+  withoutNamedQuant,
+} from "../hub/lib/model-identity.ts";
+
 /** Native catalog data only. Labels and API names are never selection identities. */
 export interface CodingModelChoice {
   id: string;
@@ -100,9 +106,10 @@ export function findResidentLocalChoice<T extends { id: string; group: string; q
   residents: readonly { id: string; checkpoint?: string; quant?: string | null }[],
 ): T | undefined {
   for (const resident of residents) {
+    const checkpoint = withoutNamedQuant(resident.checkpoint ?? resident.id, resident.quant);
     const choice = inventory.find((model) =>
-      model.group === (resident.checkpoint ?? resident.id) &&
-      model.quant === (resident.quant ?? null));
+      modelIdsMatch(model.group, checkpoint) && ggufVariantsMatch(model.quant, resident.quant),
+    );
     if (choice) return choice;
   }
   return undefined;

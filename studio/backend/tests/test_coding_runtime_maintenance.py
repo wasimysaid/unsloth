@@ -140,7 +140,7 @@ def test_latest_repair_refuses_a_protected_kept_worker_before_staging(monkeypatc
     monkeypatch.setattr(transformers, "_latest_pin_data", lambda: {"version": "5.99.0", "packages": ["transformers==5.99.0"]})
     monkeypatch.setattr(transformers, "_venv_dir_health", lambda *args: (False, True))
     monkeypatch.setattr(transformers, "_request_latest_repair", lambda: None)
-    monkeypatch.setattr(transformers, "_env_offline", lambda: False)
+    monkeypatch.setattr(transformers, "hf_env_offline", lambda: False)
     monkeypatch.setattr(transformers, "try_begin_sidecar_swap", lambda **kwargs: True)
     ended = []
     monkeypatch.setattr(transformers, "end_sidecar_swap", lambda: ended.append(True))

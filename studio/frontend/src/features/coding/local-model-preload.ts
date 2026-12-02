@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createRequestId } from "../../lib/request-id.ts";
 import type { ModelSelectorChangeMeta } from "@/features/model-picker";
 import { loadedConfigSignature } from "../model-picker/model-config/config-signature.ts";
 
@@ -30,7 +31,7 @@ export function createModelPreloader(
     while (pending !== null && !closed) {
       const next = {
         ...pending,
-        requestId: crypto.randomUUID(),
+        requestId: createRequestId(),
         dismissed: false,
       };
       pending = null;
