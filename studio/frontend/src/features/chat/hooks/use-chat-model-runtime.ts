@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-import { loadedModelsFromStatus } from "@/features/model-picker";
+import { loadedModelsFromStatus } from "@/features/model-picker/loaded-models";
 import { modelErrorToast } from "@/lib/model-error-toast";
 import {
   CACHE_MISS_DOWNLOAD_DESCRIPTION,
