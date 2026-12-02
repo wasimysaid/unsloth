@@ -106,6 +106,7 @@ def _codex_selection(row: dict | None) -> tuple[str | None, list[dict]]:
                 "image" in (cached_catalog_model_inputs("openai", model) or ()),
             "context_length": context if context and context > 0 else cached_catalog_model_context("openai", model),
             "reasoning_efforts": entry.get("reasoning_efforts") or [],
+            "supports_tools": True,
             "max_output_tokens": None,
         })
     return account_id, models
@@ -130,6 +131,7 @@ def _chat_model(row: dict, info: dict, model: str) -> dict:
     return {
         "id": model, "name": model,
         "supports_vision": vision,
+        **({"supports_tools": True} if info.get("supports_tool_calling") and entry.get("tool_call") is True else {}),
         "context_length": (row.get("context_windows") or {}).get(model) or entry.get("context"),
         "max_output_tokens": min(output, 2**32 - 1) if output else None,
     }

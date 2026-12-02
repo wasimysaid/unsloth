@@ -108,6 +108,8 @@ MODELS_DEV_PROVIDER_MAP = {
 
 def _trim_models_dev_model(model: dict[str, Any]) -> dict[str, Any]:
     entry: dict[str, Any] = {}
+    if model.get("tool_call") is True:
+        entry["tool_call"] = True
     if model.get("reasoning") is True:
         entry["reasoning"] = True
     options = model.get("reasoning_options")
