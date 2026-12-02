@@ -12,6 +12,8 @@ export interface CodingModelChoice {
   id: string;
   name: string;
   api_model: string;
+  context_window?: number | null;
+  max_output_tokens?: number | null;
   default_reasoning: string | null;
   preserve_thinking?: boolean | null;
   reasoning: "unsupported" | { levels: string[] };
