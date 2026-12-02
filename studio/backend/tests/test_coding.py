@@ -36,6 +36,8 @@ def coding_app(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,path,body", [
+    ("GET", "/summary-model", None),
+    ("PUT", "/summary-model", {"target": None}),
     ("GET", "/projects/browse", None),
     ("GET", "/catalog?cwd=/", None),
     ("GET", "/catalog", None),
