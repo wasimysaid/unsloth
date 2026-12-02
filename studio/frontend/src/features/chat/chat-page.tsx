@@ -3318,15 +3318,14 @@ export function ChatPage({
   const activeExternalProviderType =
     activeExternalProvider?.providerType ?? null;
   const autoCompactEnabled = useChatRuntimeStore((s) => s.autoCompactEnabled);
-  // A cloud model's window comes from the catalogue; the meter marks where the chat compacts.
+  // A connection can declare the window of a model the catalogue does not know.
   const cloudContextWindow = useMemo(() => {
     const selection = parseExternalModelId(inferenceCheckpoint);
-    if (!selection || !activeExternalProviderType) return null;
-    return (
-      resolveModelCatalogEntry(activeExternalProviderType, selection.modelId)
-        ?.contextLength ?? null
-    );
-  }, [activeExternalProviderType, inferenceCheckpoint]);
+    if (!selection || !activeExternalProvider) return null;
+    const declared = activeExternalProvider.contextWindows?.[selection.modelId];
+    if (typeof declared === "number" && Number.isSafeInteger(declared) && declared > 0) return declared;
+    return resolveModelCatalogEntry(activeExternalProvider.providerType, selection.modelId)?.contextLength ?? null;
+  }, [activeExternalProvider, inferenceCheckpoint]);
   const cloudCompactAt =
     isExternalModel && autoCompactEnabled && activeExternalProviderType !== "openai_codex"
       ? cloudCompactionTrigger({

@@ -130,6 +130,9 @@ def _trim_models_dev_model(model: dict[str, Any]) -> dict[str, Any]:
     context = limit.get("context") if isinstance(limit, dict) else None
     if isinstance(context, int) and not isinstance(context, bool) and context > 0:
         entry["context"] = context
+    output = limit.get("output") if isinstance(limit, dict) else None
+    if type(output) is int and output > 0:
+        entry["output_tokens"] = output
     # The model list folds away anything released over a year ago.
     released = model.get("release_date")
     if isinstance(released, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", released):
