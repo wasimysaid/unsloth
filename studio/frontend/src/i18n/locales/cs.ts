@@ -1553,7 +1553,12 @@ export const cs = {
     },
     codingAgent: {
       models: {
-        title: "Výchozí modely",
+        title: "Výchozí nastavení konverzací",
+        general: "Chování konverzace",
+        startingMode: "Počáteční režim",
+        build: "Realizace",
+        plan: "Plánování",
+        followUpScope: "Platí i pro nový chat. Zpráva může počkat na konec tahu nebo přesměrovat agenta v dalším kroku.",
         description: "Platí pro nové konverzace v Coding.",
         section: "Souhrny konverzací",
         summary: "Model pro souhrny",

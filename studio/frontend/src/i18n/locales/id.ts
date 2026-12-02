@@ -1548,7 +1548,12 @@ export const id = {
     },
     codingAgent: {
       models: {
-        title: "Model bawaan",
+        title: "Setelan bawaan percakapan",
+        general: "Perilaku percakapan",
+        startingMode: "Mode awal",
+        build: "Kerjakan",
+        plan: "Rencanakan",
+        followUpScope: "Berlaku juga untuk chat baru. Antrekan pesan hingga giliran selesai atau arahkan agen pada langkah berikutnya.",
         description: "Berlaku untuk percakapan baru di Coding.",
         section: "Ringkasan percakapan",
         summary: "Model ringkasan",

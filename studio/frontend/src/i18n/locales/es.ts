@@ -1424,7 +1424,12 @@ export const es = {
     },
     codingAgent: {
       models: {
-        title: "Modelos predeterminados",
+        title: "Valores predeterminados de conversación",
+        general: "Comportamiento de la conversación",
+        startingMode: "Modo inicial",
+        build: "Implementar",
+        plan: "Planificar",
+        followUpScope: "Se comparte con Nuevo chat. Pon el mensaje en cola hasta que termine el turno o redirige al agente en su siguiente paso.",
         description: "Se aplica a las nuevas conversaciones de Coding.",
         section: "Resúmenes de conversaciones",
         summary: "Modelo de resumen",

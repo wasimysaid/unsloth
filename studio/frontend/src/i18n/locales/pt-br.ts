@@ -1423,7 +1423,12 @@ export const ptBR = {
     },
     codingAgent: {
       models: {
-        title: "Modelos padrão",
+        title: "Padrões de conversa",
+        general: "Comportamento da conversa",
+        startingMode: "Modo inicial",
+        build: "Implementar",
+        plan: "Planejar",
+        followUpScope: "Também se aplica ao novo chat. Coloque a mensagem na fila até o fim do turno ou redirecione o agente na próxima etapa.",
         description: "Aplica-se às novas conversas no Coding.",
         section: "Resumos de conversas",
         summary: "Modelo de resumo",

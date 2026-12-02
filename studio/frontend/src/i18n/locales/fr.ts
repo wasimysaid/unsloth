@@ -1425,7 +1425,12 @@ export const fr = {
     },
     codingAgent: {
       models: {
-        title: "Modèles par défaut",
+        title: "Paramètres de conversation par défaut",
+        general: "Comportement des conversations",
+        startingMode: "Mode initial",
+        build: "Réalisation",
+        plan: "Planification",
+        followUpScope: "Réglage partagé avec Nouveau chat. Mettez le message en attente ou réorientez l’agent à sa prochaine étape.",
         description: "S’applique aux nouvelles conversations de Coding.",
         section: "Résumés de conversation",
         summary: "Modèle de résumé",

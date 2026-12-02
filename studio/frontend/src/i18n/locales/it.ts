@@ -1294,7 +1294,12 @@ export const it = {
     },
     codingAgent: {
       models: {
-        title: "Modelli predefiniti",
+        title: "Impostazioni predefinite delle conversazioni",
+        general: "Comportamento della conversazione",
+        startingMode: "Modalità iniziale",
+        build: "Implementa",
+        plan: "Pianifica",
+        followUpScope: "Vale anche per le nuove chat. Accoda il messaggio fino alla fine del turno o reindirizza l’agente al prossimo passaggio.",
         description: "Si applica alle nuove conversazioni in Coding.",
         section: "Riepiloghi delle conversazioni",
         summary: "Modello per i riepiloghi",

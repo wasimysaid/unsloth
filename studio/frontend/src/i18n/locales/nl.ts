@@ -1565,7 +1565,12 @@ export const nl = {
     },
     codingAgent: {
       models: {
-        title: "Standaardmodellen",
+        title: "Gespreksvoorkeuren",
+        general: "Gespreksgedrag",
+        startingMode: "Startmodus",
+        build: "Bouwen",
+        plan: "Plannen",
+        followUpScope: "Geldt ook voor nieuwe chats. Laat het bericht wachten tot de beurt voorbij is of stuur de agent bij tijdens de volgende stap.",
         description: "Geldt voor nieuwe gesprekken in Coding.",
         section: "Gesprekssamenvattingen",
         summary: "Model voor samenvattingen",

@@ -1418,7 +1418,12 @@ export const zhCN = {
     },
     codingAgent: {
       models: {
-        title: "默认模型",
+        title: "会话默认设置",
+        general: "会话行为",
+        startingMode: "起始模式",
+        build: "执行",
+        plan: "规划",
+        followUpScope: "与新聊天共用。排队会等到当前轮次结束；引导会在下一步调整智能体的方向。",
         description: "适用于新的 Coding 对话。",
         section: "对话摘要",
         summary: "摘要模型",

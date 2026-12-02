@@ -1430,7 +1430,12 @@ export const en = {
     },
     codingAgent: {
       models: {
-        title: "Model defaults",
+        title: "Conversation defaults",
+        general: "Conversation behavior",
+        startingMode: "Starting mode",
+        build: "Build",
+        plan: "Plan",
+        followUpScope: "Shared with New Chat. Queue waits for the current turn to finish; Steer redirects the agent at its next step.",
         description: "Applies to new Coding conversations.",
         section: "Conversation summaries",
         summary: "Summary model",

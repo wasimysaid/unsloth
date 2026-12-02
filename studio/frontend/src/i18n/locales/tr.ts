@@ -1546,7 +1546,12 @@ export const tr = {
     },
     codingAgent: {
       models: {
-        title: "Varsayılan modeller",
+        title: "Varsayılan konuşma ayarları",
+        general: "Konuşma davranışı",
+        startingMode: "Başlangıç modu",
+        build: "Uygula",
+        plan: "Planla",
+        followUpScope: "Yeni sohbet ile ortaktır. İletiyi turun sonuna kadar kuyruğa alın veya sonraki adımda aracıyı yönlendirin.",
         description: "Yeni Coding konuşmaları için geçerlidir.",
         section: "Konuşma özetleri",
         summary: "Özetleme modeli",

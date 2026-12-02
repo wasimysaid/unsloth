@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useExternalProvidersStore } from "@/features/chat";
+import { useChatPreferencesStore, useExternalProvidersStore } from "@/features/chat";
 import {
   exactTargetName,
   findCodingModel,
@@ -26,12 +26,15 @@ import { useT } from "@/i18n";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsPageHeader } from "../coding-agent/coding-reach-view";
+import { FollowUpSettingsRow } from "../components/composer-settings";
 import { SettingsRow } from "../components/settings-row";
 import { SettingsSection } from "../components/settings-section";
 import { settingsLeaveGuardRef } from "../settings-leave-guard";
 
 export function CodingModelsTab() {
   const t = useT();
+  const startingMode = useChatPreferencesStore((s) => s.codingStartingMode);
+  const setStartingMode = useChatPreferencesStore((s) => s.setCodingStartingMode);
   const [attempt, retry] = useState(0);
   return (
     <div className="settings-page">
@@ -39,6 +42,20 @@ export function CodingModelsTab() {
         title={t("settings.codingAgent.models.title")}
         description={t("settings.codingAgent.models.description")}
       />
+      <SettingsSection title={t("settings.codingAgent.models.general")}>
+        <SettingsRow label={t("settings.codingAgent.models.startingMode")}>
+          <Select value={startingMode} onValueChange={(value) => {
+            if (value === "build" || value === "plan") setStartingMode(value);
+          }}>
+            <SelectTrigger size="sm" aria-label={t("settings.codingAgent.models.startingMode")}><SelectValue /></SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value="build">{t("settings.codingAgent.models.build")}</SelectItem>
+              <SelectItem value="plan">{t("settings.codingAgent.models.plan")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <FollowUpSettingsRow description={t("settings.codingAgent.models.followUpScope")} />
+      </SettingsSection>
       <SettingsSection title={t("settings.codingAgent.models.section")}>
         <SummaryModelRow key={attempt} retry={() => retry(attempt + 1)} />
       </SettingsSection>

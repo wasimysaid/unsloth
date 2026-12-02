@@ -1420,7 +1420,12 @@ export const ko = {
     },
     codingAgent: {
       models: {
-        title: "모델 기본값",
+        title: "대화 기본값",
+        general: "대화 동작",
+        startingMode: "시작 모드",
+        build: "구현",
+        plan: "계획",
+        followUpScope: "새 채팅과 공유하는 설정입니다. 대기열에 넣으면 현재 응답이 끝날 때까지 기다리고, 방향을 바꾸면 다음 단계에서 에이전트에게 전달됩니다.",
         description: "새 Coding 대화에 적용됩니다.",
         section: "대화 요약",
         summary: "요약 모델",

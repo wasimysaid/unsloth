@@ -26,7 +26,11 @@ import {
   normaliseGenerationStatsUpdates,
 } from "../lib/live-generation-stats.ts";
 
+import type { CodingMode } from "../../coding/plan-types";
+
 export interface ChatPreferencesState {
+  codingStartingMode: CodingMode;
+  setCodingStartingMode: (mode: CodingMode) => void;
   shareComposerDraft: boolean;
   setShareComposerDraft: (value: boolean) => void;
   plainTextComposer: boolean;
@@ -100,6 +104,8 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
   persist(
     (set) => ({
       ...normalizeComposerPreferences(null),
+      codingStartingMode: "build",
+      setCodingStartingMode: (codingStartingMode) => set({ codingStartingMode }),
       shareComposerDraft: false,
       setShareComposerDraft: (shareComposerDraft) => set({ shareComposerDraft }),
       setPlainTextComposer: (plainTextComposer) => set({ plainTextComposer }),
@@ -176,6 +182,7 @@ export const useChatPreferencesStore = create<ChatPreferencesState>()(
         return {
           ...current,
           ...normalizeComposerPreferences(saved),
+          codingStartingMode: saved?.codingStartingMode === "plan" ? "plan" : "build",
           shareComposerDraft: saved?.shareComposerDraft === true,
           confirmDeleteChats: saved?.confirmDeleteChats ?? true,
           alwaysDeleteChatFiles: saved?.alwaysDeleteChatFiles ?? false,

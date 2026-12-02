@@ -1560,7 +1560,12 @@ export const pl = {
     },
     codingAgent: {
       models: {
-        title: "Modele domyślne",
+        title: "Domyślne ustawienia rozmów",
+        general: "Zachowanie rozmowy",
+        startingMode: "Tryb początkowy",
+        build: "Realizacja",
+        plan: "Planowanie",
+        followUpScope: "Wspólne z nowym czatem. Wiadomość może czekać do końca tury lub zmienić kierunek pracy agenta w następnym kroku.",
         description: "Dotyczy nowych rozmów w Coding.",
         section: "Podsumowania rozmów",
         summary: "Model do podsumowań",

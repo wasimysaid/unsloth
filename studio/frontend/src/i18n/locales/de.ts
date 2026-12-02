@@ -1425,7 +1425,12 @@ export const de = {
     },
     codingAgent: {
       models: {
-        title: "Modellvorgaben",
+        title: "Gesprächsvorgaben",
+        general: "Gesprächsverhalten",
+        startingMode: "Startmodus",
+        build: "Umsetzen",
+        plan: "Planen",
+        followUpScope: "Gilt auch für neue Chats. Nachrichten können bis zum Ende der Antwort warten oder den Agenten beim nächsten Schritt umlenken.",
         description: "Gilt für neue Coding-Unterhaltungen.",
         section: "Gesprächszusammenfassungen",
         summary: "Modell für Zusammenfassungen",

@@ -1422,7 +1422,12 @@ export const ja = {
     },
     codingAgent: {
       models: {
-        title: "モデルの既定値",
+        title: "会話のデフォルト",
+        general: "会話の動作",
+        startingMode: "開始モード",
+        build: "実装",
+        plan: "計画",
+        followUpScope: "新しいチャットと共通の設定です。キューに入れると現在の応答が終わるまで待ち、方向を変えると次のステップでエージェントに指示が届きます。",
         description: "Coding の新しい会話に適用されます。",
         section: "会話の要約",
         summary: "要約モデル",

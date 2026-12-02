@@ -1481,7 +1481,12 @@ export const zhTW = {
     },
     codingAgent: {
       models: {
-        title: "預設模型",
+        title: "對話預設值",
+        general: "對話行為",
+        startingMode: "起始模式",
+        build: "執行",
+        plan: "規劃",
+        followUpScope: "與新聊天共用。排入佇列會等到這一輪結束；引導會在下一步調整代理的方向。",
         description: "套用至新的 Coding 對話。",
         section: "對話摘要",
         summary: "摘要模型",

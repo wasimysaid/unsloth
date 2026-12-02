@@ -1550,7 +1550,12 @@ export const vi = {
     },
     codingAgent: {
       models: {
-        title: "Mô hình mặc định",
+        title: "Mặc định cho cuộc trò chuyện",
+        general: "Cách xử lý hội thoại",
+        startingMode: "Chế độ ban đầu",
+        build: "Thực hiện",
+        plan: "Lập kế hoạch",
+        followUpScope: "Dùng chung với cuộc trò chuyện mới. Xếp tin nhắn vào hàng đợi đến hết lượt hoặc chuyển hướng tác nhân ở bước tiếp theo.",
         description: "Áp dụng cho các cuộc trò chuyện mới trong Coding.",
         section: "Tóm tắt cuộc trò chuyện",
         summary: "Mô hình tóm tắt",

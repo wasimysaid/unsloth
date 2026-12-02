@@ -1495,7 +1495,12 @@ export const sv = {
     },
     codingAgent: {
       models: {
-        title: "Standardmodeller",
+        title: "Standardval för samtal",
+        general: "Samtalsbeteende",
+        startingMode: "Startläge",
+        build: "Bygg",
+        plan: "Planera",
+        followUpScope: "Gäller även nya chattar. Låt meddelandet vänta tills svaret är klart eller styr om agenten vid nästa steg.",
         description: "Gäller nya konversationer i Coding.",
         section: "Konversationssammanfattningar",
         summary: "Modell för sammanfattningar",

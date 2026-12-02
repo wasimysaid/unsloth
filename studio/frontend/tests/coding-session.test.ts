@@ -40,6 +40,24 @@ function nativeApi(overrides: Partial<CodingApi> = {}): CodingApi {
   };
 }
 
+test("starting mode applies at creation, not when reopening a conversation", async () => {
+  const created: Parameters<CodingApi["createConversation"]>[1][] = [];
+  let mode: "build" | "plan" = "plan";
+  const session = createCodingSession(nativeApi({
+    async createConversation(cwd, configuration) {
+      created.push(configuration);
+      return { cwd, id: `c${created.length}` };
+    },
+  }), { memory: null, startingMode: () => mode });
+  await session.startConversation();
+  mode = "build";
+  await session.openConversation("c1");
+  session.startNew();
+  session.selectModel({ provider: "local", model: "selected" });
+  await session.startConversation();
+  assert.deepEqual(created, [{ mode: "plan" }, { provider: "local", model: "selected", mode: "build" }]);
+});
+
 test("every confirmed folder creates a distinct native conversation; only native cwd is displayed", async () => {
   const calls: (string | null)[] = [];
   const records: CodingConversation[] = [];

@@ -1469,7 +1469,12 @@ export const he = {
     },
     codingAgent: {
       models: {
-        title: "מודלים כברירת מחדל",
+        title: "ברירות מחדל לשיחות",
+        general: "אופן ניהול השיחה",
+        startingMode: "מצב התחלתי",
+        build: "ביצוע",
+        plan: "תכנון",
+        followUpScope: "הגדרה משותפת עם צ׳אט חדש. אפשר להמתין בתור עד סוף התור הנוכחי או לכוון את הסוכן מחדש בצעד הבא.",
         description: "חל על שיחות חדשות ב־Coding.",
         section: "סיכומי שיחות",
         summary: "מודל לסיכום",
