@@ -4649,6 +4649,12 @@ function ModelConfigEditor({
                 )
               }
             />
+            {!resolvedIsDiffusion && activeLoadedContext != null && loadedConfig != null &&
+              (config.customContextLength ?? null) !== (loadedConfig.customContextLength ?? null) && (
+                <p className="text-ui-11 text-muted-foreground">
+                  {activeLoadedContext.toLocaleString()} tokens loaded. Reload to apply {contextIsAuto ? "Auto" : contextValue.toLocaleString()}.
+                </p>
+              )}
 
             <AdvancedSettingsToggle
               checked={showAdvanced}
