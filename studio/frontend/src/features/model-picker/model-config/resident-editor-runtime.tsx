@@ -9,6 +9,7 @@ import {
   normalizeSpeculativeType,
   type InferenceStatusResponse,
 } from "@/features/chat";
+import { loadedContextFields } from "./per-model-config";
 import { selectResidentEstimateSettings } from "./resident-memory-request";
 
 export interface ResidentEditorSnapshot {
@@ -45,6 +46,9 @@ type ResidentEditorRuntime = Pick<
   | "loadedPlacement"
   | "activePresetSource"
   | "loadedKvCacheDtype"
+  | "loadedParallelSlots"
+  | "loadedEffectiveNBatch"
+  | "loadedEffectiveNUbatch"
   | "loadedNParallel"
   | "loadedNBatch"
   | "loadedNUbatch"
@@ -89,6 +93,9 @@ function selectChatEditorRuntime(
     loadedPlacement: state.loadedPlacement,
     activePresetSource: state.activePresetSource,
     loadedKvCacheDtype: state.loadedKvCacheDtype,
+    loadedParallelSlots: state.loadedParallelSlots,
+    loadedEffectiveNBatch: state.loadedEffectiveNBatch,
+    loadedEffectiveNUbatch: state.loadedEffectiveNUbatch,
     loadedNParallel: state.loadedNParallel,
     loadedNBatch: state.loadedNBatch,
     loadedNUbatch: state.loadedNUbatch,
@@ -113,6 +120,7 @@ export function residentEditorRuntime({
 }: ResidentEditorSnapshot): ResidentEditorRuntime {
   const source: Partial<InferenceStatusResponse> = status ?? {};
   return {
+    ...loadedContextFields(source),
     ...loadedGpuMemoryFields(source),
     ...mlxRuntimeStateFrom(source),
     modelLoading: loading,

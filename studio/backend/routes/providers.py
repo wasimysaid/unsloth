@@ -54,6 +54,7 @@ from core.inference.external_provider import (
 from core.inference import openai_codex_auth, openai_codex_client
 from routes import github_copilot_auth
 from core.inference.provider_model_capabilities import (
+    catalog_lookup_ids,
     MODEL_CAPABILITY_PROVIDERS,
     MODELS_DEV_URL,
     models_dev_chat_models,
@@ -200,6 +201,11 @@ def _request_extra_headers(payload, via_api_key: bool) -> dict[str, str]:
     return normalize_provider_extra_headers(row.get("extra_headers"))
 
 
+def _typed_model_ids(typed: list[str], models: list[str]) -> list[str]:
+    enabled = {model.strip() for model in models}
+    return [model for model in typed if model.strip() in enabled]
+
+
 def _provider_response(row: dict, *, hide_headers: bool = False) -> ProviderResponse:
     if row["provider_type"] == "github_copilot":
         auth_status = github_copilot_auth.auth_status(row["id"])
@@ -230,6 +236,7 @@ def _provider_response(row: dict, *, hide_headers: bool = False) -> ProviderResp
         auth_status = auth_status,
         models = row.get("models") or [],
         available_models = row.get("available_models") or [],
+        manual_models = row.get("manual_models") or [],
         max_output_tokens = row.get("max_output_tokens"),
         context_windows = row.get("context_windows") or {},
         auto_compact_tokens = row.get("auto_compact_tokens"),
@@ -487,6 +494,7 @@ async def create_provider_config(
             base_url = base_url,
             models = payload.models,
             available_models = payload.available_models,
+            manual_models = _typed_model_ids(payload.manual_models, payload.models),
             max_output_tokens = payload.max_output_tokens,
             context_windows = payload.context_windows,
             api_type = payload.api_type,
@@ -597,6 +605,7 @@ async def update_provider_config(
         "models",
         "available_models",
         "context_windows",
+        "manual_models",
         "max_output_tokens",
         "auto_compact_tokens",
         "auto_compact_percent",
@@ -626,6 +635,15 @@ async def update_provider_config(
         if not replacement_api_key:
             raise HTTPException(status_code = 400, detail = "API key cannot be empty")
 
+    manual_models = None
+    if payload.manual_models is not None or payload.models is not None:
+        manual_models = _typed_model_ids(
+            payload.manual_models
+            if payload.manual_models is not None
+            else existing.get("manual_models") or [],
+            payload.models if payload.models is not None else existing.get("models") or [],
+        )
+
     metadata_updates: dict = {}
     if metadata_requested:
         metadata_updates = dict(
@@ -635,6 +653,7 @@ async def update_provider_config(
             is_enabled = payload.is_enabled,
             models = payload.models,
             available_models = payload.available_models,
+            manual_models = manual_models,
             api_type = payload.api_type,
             shared = payload.shared,
         )
@@ -676,6 +695,7 @@ async def update_provider_config(
         is_enabled = bool(existing["is_enabled"]),
         models = existing.get("models") or [],
         available_models = existing.get("available_models") or [],
+        manual_models = existing.get("manual_models") or [],
         max_output_tokens = existing.get("max_output_tokens"),
         context_windows = existing.get("context_windows") or {},
         auto_compact_tokens = existing.get("auto_compact_tokens"),
@@ -1404,8 +1424,16 @@ def cached_catalog_model_context(namespace: str, model: str) -> int | None:
 
 
 def cached_catalog_model_inputs(namespace: str, model: str) -> list[str] | None:
-    inputs = cached_catalog_model_entry(namespace, model).get("input")
-    return inputs if isinstance(inputs, list) else None
+    global _model_catalog_cache
+    if _model_catalog_cache is None:
+        _model_catalog_cache = _read_model_catalog_file()
+    bucket = ((_model_catalog_cache or {}).get("providers") or {}).get(namespace) or {}
+    for candidate in catalog_lookup_ids(namespace, model):
+        entry = bucket.get(candidate)
+        inputs = entry.get("input") if isinstance(entry, dict) else None
+        if isinstance(inputs, list):
+            return inputs
+    return None
 
 
 async def _fetch_models_dev_catalog() -> dict:

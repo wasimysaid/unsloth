@@ -106,6 +106,10 @@ test("a chat load refused inside a padded body is recognised by its wording", as
         originalFetch(`http://127.0.0.1:${port}${path}`, init),
     },
     "@/lib/inference-response": inferenceResponse,
+    "./padded-response": await import(
+      "../src/lib/padded-response.ts"
+    ),
+    "../utils/chat-edited-sampling-keys": { copyChatEditedSamplingKeys: () => {} },
     "@/lib/format-fastapi-error": await import(
       "../src/lib/format-fastapi-error.ts"
     ),

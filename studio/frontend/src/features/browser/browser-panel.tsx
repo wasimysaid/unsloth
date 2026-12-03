@@ -425,12 +425,8 @@ function TabStrip({
   activeTabId,
   active,
   floatable,
-}: {
-  tabs: BrowserTab[];
-  activeTabId: string | null;
-  active: boolean;
-  floatable: boolean;
-}) {
+  allowFullView,
+}: { tabs: BrowserTab[]; activeTabId: string | null; active: boolean; floatable: boolean; allowFullView: boolean }) {
   const t = useT();
   const tabTitle = useTabTitle();
   const fullView = useBrowserStore((state) => state.fullView);
@@ -445,7 +441,7 @@ function TabStrip({
       const state = useBrowserStore.getState();
       state.setFullView(!state.fullView);
     },
-    { enabled: active },
+    { enabled: active && allowFullView },
   );
   return (
     <PanelTabStrip
@@ -516,6 +512,7 @@ function TabStrip({
             />
           </IconButton>
           <PanelWindowControls
+            allowFullView={allowFullView}
             fullView={fullView}
             fullViewLabel={t(
               fullView ? "browser.fullView.exit" : "browser.fullView.enter",
@@ -1246,7 +1243,7 @@ const FLOATING_GLYPH = "size-3.5";
 function FloatingBar({ tab, active }: { tab: BrowserTab | undefined; active: boolean }) {
   const t = useT();
   const tabTitle = useTabTitle();
-  const chatOnRight = useBrowserStore((state) => state.chatSide === "right");
+  const chatOnRight = useBrowserPrefsStore((state) => state.chatSide === "right");
   const fullViewShortcut = useShortcutLabel("toggleBrowserFullView");
   const { setFloating, setFullView, closePanel } = useBrowserStore.getState();
   useShortcut(
@@ -2216,7 +2213,8 @@ export const BrowserPanel = memo(function BrowserPanel({
   active = true,
   floating = false,
   floatable = false,
-}: { active?: boolean; floating?: boolean; floatable?: boolean }) {
+  allowFullView = true,
+}: { active?: boolean; floating?: boolean; floatable?: boolean; allowFullView?: boolean }) {
   const t = useT();
   const tabs = useBrowserStore(useShallow(chatTabs));
   const activeTabId = useBrowserStore((state) => state.activeTabId);
@@ -2325,7 +2323,7 @@ export const BrowserPanel = memo(function BrowserPanel({
       {floating ? (
         <FloatingBar tab={activeTab} active={active} />
       ) : (
-        <TabStrip tabs={tabs} activeTabId={activeTabId} active={active} floatable={floatable} />
+        <TabStrip tabs={tabs} activeTabId={activeTabId} active={active} floatable={floatable} allowFullView={allowFullView} />
       )}
       {/* Not on the section: before Safari 18.5 container-type makes a stacking context, sinking the strip under the macOS drag strip. */}
       <div className={cn(

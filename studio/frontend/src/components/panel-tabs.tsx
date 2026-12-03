@@ -365,6 +365,7 @@ export function PanelTabStrip({
 }
 
 export function PanelWindowControls({
+  allowFullView = true,
   fullView,
   fullViewLabel,
   fullViewShortcut,
@@ -372,6 +373,7 @@ export function PanelWindowControls({
   closeLabel,
   onClose,
 }: {
+  allowFullView?: boolean;
   fullView: boolean;
   fullViewLabel: string;
   fullViewShortcut?: string | null;
@@ -386,7 +388,7 @@ export function PanelWindowControls({
         data-slot="browser-tab-divider"
         className="mx-1 h-4 w-px shrink-0 bg-border"
       />
-      <PanelIconButton
+      {allowFullView && <PanelIconButton
         label={fullViewLabel}
         shortcut={fullViewShortcut}
         onClick={onToggleFullView}
@@ -397,7 +399,7 @@ export function PanelWindowControls({
           strokeWidth={1.75}
           className="size-[calc(var(--icon-size)*1.2)]"
         />
-      </PanelIconButton>
+      </PanelIconButton>}
       <PanelIconButton
         label={closeLabel}
         onClick={onClose}

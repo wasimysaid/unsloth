@@ -36,13 +36,14 @@ function baseModelLabel(source: LocalModelInfo["source"]): string {
 export function chatLocalModelOptions(
   rows: readonly (Pick<LocalModelInfo,
     "id" | "source" | "task" | "path" | "display_name" | "updated_at" | "audio_type"
-  > & { model_format?: string | null })[],
+  > & { model_format?: string | null; partial?: LocalModelInfo["partial"] })[],
 ): LoraModelOption[] {
   const options: LoraModelOption[] = [];
   const seen = new Set<string>();
   for (const model of rows) {
     // Image and video checkpoints belong to Images / Video.
     if (
+      model.partial ||
       !CHAT_LOCAL_SOURCES.has(model.source) ||
       seen.has(model.id) ||
       isDiffusionTask(model.task)

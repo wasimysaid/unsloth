@@ -65,6 +65,8 @@ function harness(response: ReturnType<typeof jsonResponse>, epoch = { value: 0 }
       "./generation-length.ts": {},
       "./gguf-variants-request": {},
       "@/lib/inference-response": inferenceResponse,
+      "./padded-response": { assertCompletedPaddedBody: () => {} },
+      "../utils/chat-edited-sampling-keys": { copyChatEditedSamplingKeys: () => {} },
       "@/features/hf-auth": { prepareHfTokenForUse: async () => undefined },
       "@/features/settings/low-disk-check": { checkDiskSpace: () => Promise.resolve() },
       "@/features/igpu-carveout": {
