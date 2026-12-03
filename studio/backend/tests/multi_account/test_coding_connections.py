@@ -50,6 +50,25 @@ def test_snapshot_uses_saved_connection_visibility_and_hides_credentials(account
     assert snapshot(as_api_caller(alice)) == []
 
 
+def test_coding_reports_catalog_limits_only_for_the_matching_endpoint(accounts, monkeypatch):
+    from core.inference.providers import get_provider_info
+    from routes import providers
+
+    catalog = {"context": 65536, "input_tokens": 64000, "output_tokens": 4096,
+               "input": ["text", "image"], "reasoning": True, "efforts": ["high"], "tool_call": True}
+    monkeypatch.setattr(providers, "_model_catalog_cache", {"providers": {"openrouter": {"model": catalog}}})
+    account = accounts["alice"]
+    for name, url, cap in [("hosted", get_provider_info("openrouter")["base_url"], 8192),
+                            ("proxy", "https://elsewhere.example/v1", 2048)]:
+        run_as(account, providers_db.create_provider, name, "openrouter", name, url,
+               models = ["model"], max_output_tokens = cap)
+    models = {row["name"]: row["models"][0] for row in run_as(account, provider_snapshot, "http://127.0.0.1:8902", "token")}
+    assert models["hosted"] == {"id": "model", "name": "model", "context_length": 65536,
+                                "max_output_tokens": 4096, "supports_vision": True, "supports_tools": True}
+    assert models["proxy"] == {"id": "model", "name": "model", "context_length": None,
+                               "max_output_tokens": 2048, "supports_vision": False}
+
+
 def test_proxy_streams_with_current_saved_credential_and_rechecks_access(accounts, monkeypatch):
     owner, alice = (_login(accounts[name]) for name in ("unsloth", "alice"))
     _create(owner, "private")
@@ -246,7 +265,7 @@ def test_chatgpt_settings_selection_tracks_plan_and_login_without_sharing_oauth(
     assert provider["api_format"] == "responses"
     assert provider["models"] == [{
         "id": "hidden-selected", "name": "Selected", "supports_vision": True,
-        "context_length": 96000, "max_output_tokens": None, "reasoning_efforts": ["low", "high"],
+        "context_length": 96000, "max_output_tokens": None, "reasoning_efforts": ["low", "high"], "supports_tools": True,
     }]
     assert "refresh-secret" not in repr(provider) and "access-secret" not in repr(provider)
     assert snapshot(bob) == [] and snapshot(as_api_caller(alice)) == []

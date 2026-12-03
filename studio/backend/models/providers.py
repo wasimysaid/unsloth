@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
@@ -235,8 +235,17 @@ class ExtraHeadersMixin(BaseModel):
         return normalize_provider_extra_headers(value)
 
 
+ContextWindows = Annotated[
+    dict[Annotated[str, Field(min_length = 1, max_length = 512)],
+         Annotated[int, Field(strict = True, gt = 0, le = MAX_JSON_SAFE_INTEGER)]],
+    Field(max_length = 500),
+]
+
+
 class ProviderCreate(ExtraHeadersMixin, AutoCompactPercentMixin):
     """Request to create a saved provider configuration."""
+
+    context_windows: ContextWindows = Field(default_factory = dict)
 
     api_type: ProviderApiType = "chat_completions"
     reasoning_config: Optional[ProviderReasoningConfig] = None
@@ -295,6 +304,8 @@ class ProviderCreate(ExtraHeadersMixin, AutoCompactPercentMixin):
 
 class ProviderUpdate(ExtraHeadersMixin, AutoCompactPercentMixin):
     """Request to update a saved provider configuration."""
+
+    context_windows: ContextWindows | None = None
 
     api_type: Optional[ProviderApiType] = None
     reasoning_config: Optional[ProviderReasoningConfig] = None
@@ -361,6 +372,8 @@ class ProviderCredentialMigration(BaseModel):
 
 class ProviderResponse(BaseModel):
     """A saved provider configuration (returned by list/get endpoints)."""
+
+    context_windows: ContextWindows = Field(default_factory = dict)
 
     api_type: ProviderApiType = "chat_completions"
     reasoning_config: Optional[ProviderReasoningConfig] = None

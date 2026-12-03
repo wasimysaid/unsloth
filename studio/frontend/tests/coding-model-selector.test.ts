@@ -41,6 +41,8 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
   }
   let inventoryChanged: (() => void) | undefined;
   let enabled = true;
+  let settingsHosts = false;
+  let managedConnection: string | undefined;
   let connectionsChanged: (() => void) | undefined;
   let download!: Parameters<typeof import("../src/features/model-picker/use-load-after-download.ts").useLoadAfterDownload>;
   const toasts: { message: string; id: string; retry?: { label: string; onClick: () => void } }[] = [];
@@ -60,7 +62,9 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
           };
         },
       },
-      "react-dom": { createPortal: () => null },
+      "react-dom": { createPortal: (element: StubElement) => element },
+      "@/features/model-picker/components/model-info": { ModelFacts: "facts" },
+      "@/features/settings/stores/settings-dialog-store": { useSettingsDialogStore: { getState: () => ({ openConnectionSettings: (id: string) => { managedConnection = id; } }) } },
       "@/features/model-picker": { SidebarModelConfig: "sidebar-config", RunSettingsBody: "settings-body", ModelInfo: "model-info", hubRepoIdFor: () => null, RunSettingsPanel: "settings-panel", RunSettingsToggle: "settings-toggle", RunSettingsSection: "settings-section", residentModelConfig: () => null, useLoadAfterDownload: (...args: typeof download) => { download = args; } },
       react: {
         useContext: (context: { initial: unknown }) => context.initial,
@@ -102,14 +106,14 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
         toasts.push(options.action ? { message, id: options.id, retry: options.action } : { message, id: options.id });
       } } },
       "lucide-react": { RefreshCw: "icon", CircleAlert: "alert-icon", X: "x-icon" },
-      "./coding-layout-context": { CodingLayoutHosts: { initial: { settingsPanel: null, settingsTrigger: null, contextUsage: null } } },
+      "./coding-layout-context": { CodingLayoutHosts: { get initial() { return { settingsPanel: settingsHosts, settingsTrigger: settingsHosts, contextUsage: null }; } } },
       "./model-selection": selection,
       "./use-local-model": { useLocalModel: (_id: unknown, _loaded: unknown, reported: typeof feedback) => {
         feedback = reported;
         return { loadedModels: [], unloading: false, unloadAll: async () => {}, ...local, refresh: local.refresh ?? (async () => local.models) };
       } },
       "@/features/chat": { ...downloadStaging,
-        useExternalProvidersStore: Object.assign(() => enabled, {
+        useExternalProvidersStore: Object.assign((select: (s: { connectionsEnabled: boolean; providers: { id: string; sharedByOwner?: boolean }[] }) => unknown) => select({ connectionsEnabled: enabled, providers: [{id: "saved"}, {id: "shared", sharedByOwner: true}] }), {
           getState: () => ({ connectionsEnabled: enabled }),
           subscribe(callback: (state: { providers: unknown[] }, previous: { providers: unknown[] }) => void) {
             connectionsChanged = () => callback({ providers: [] }, { providers: [] });
@@ -136,6 +140,8 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
       };
     },
     download: () => download,
+    enableSettingsHosts() { settingsHosts = true; },
+    managedConnection: () => managedConnection,
     toasts,
     feedback: () => feedback!,
     connectionsChanged() { connectionsChanged?.(); },
@@ -150,6 +156,41 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
     },
   };
 }
+
+test("Run settings shows the selected provider's limits and manages only Studio connections", async () => {
+  const view = mount();
+  view.enableSettingsHosts();
+  const props = {
+    readCatalog: async () => ["native", "studio-connection-saved", "studio-connection-shared"].map((id) => ({
+      id, name: "Same provider label", models: [{ id: "model", api_model: "model", name: "Same model label",
+        reasoning: "unsupported" as const, default_reasoning: null, context_window: id === "native" ? 1024 : 32768,
+        max_output_tokens: id === "native" ? null : 2048 }],
+    })),
+    configuration: {provider: "studio-connection-saved", model: "model", reasoning: null},
+    disabled: false, configuring: false, configure: async () => {},
+  };
+  const trigger = view.render(props).notice![0];
+  const cleanup = view.start();
+  await tick();
+  (trigger.props.onOpen as () => void)();
+  function details(provider: string) {
+    const panel = view.render({...props, configuration: {...props.configuration, provider}}).notice![0];
+    const body = panel.props.children as StubElement;
+    const model = body.props.model as StubElement;
+    return model.props.children as (StubElement | false)[];
+  }
+  const [, facts, manage] = details("studio-connection-saved");
+  assert.ok(facts && manage);
+  assert.deepEqual(Array.from(facts.props.facts as string[][], (pair) => Array.from(pair)), [["Context window", (32768).toLocaleString()], ["Max output tokens", (2048).toLocaleString()]]);
+  (manage.props.onClick as () => void)();
+  assert.equal(view.managedConnection(), "saved");
+  const [, sharedFacts, sharedManage] = details("studio-connection-shared");
+  assert.ok(sharedFacts && !sharedManage);
+  const [, nativeFacts, nativeManage] = details("native");
+  assert.ok(nativeFacts && !nativeManage);
+  assert.equal((nativeFacts.props.facts as string[][])[1][1], "Not reported");
+  cleanup();
+});
 
 test("shared composer selection keeps exact native IDs, default effort, and failed selection", async () => {
   const view = mount();

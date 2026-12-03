@@ -36,6 +36,7 @@ export interface ExternalProviderConfig {
   /** The type as the backend stores it (may differ from providerType). Absent means unknown. */
   backendProviderType?: string;
   maxOutputTokens?: number;
+  contextWindows?: Record<string, number>;
   /** Tokens after which chats on this connection compact; unset uses 75% of the model's window. */
   autoCompactTokens?: number;
   /** Percent of the model's window; replaces autoCompactTokens. */

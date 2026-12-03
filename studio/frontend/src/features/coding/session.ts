@@ -5,7 +5,7 @@ import type { PermissionMode } from "../chat/stores/chat-runtime-store";
 import { type CodingInputDraft, createInputDraft } from "./input.ts";
 import { handoffBlockedReason, handoffContextError } from "./model-handoff.ts";
 import { codingPlanDecisionReason, type CodingRunState } from "./run-session.ts";
-import type { NativePlan } from "./plan-types.ts";
+import type { CodingMode, NativePlan } from "./plan-types.ts";
 import type { CodingConfigurationChange } from "./model-selection.ts";
 import {
   MODEL_KEY,
@@ -67,6 +67,7 @@ export function createCodingSession(
   options: {
     onOpened?: (conversation: CodingConversation) => void;
     memory?: Memory | null;
+    startingMode?: () => CodingMode;
     setTerminalMode?: (conversation: CodingConversation, mode: PermissionMode) => Promise<void>;
   } = {},
 ) {
@@ -293,7 +294,9 @@ export function createCodingSession(
     /** Start with the chosen model, with or without a project. */
     startConversation(cwd: string | null = state.project) {
       return open(
-        () => api.createConversation(cwd, state.selection),
+        () => api.createConversation(cwd, options.startingMode
+          ? { ...state.selection, mode: options.startingMode() }
+          : state.selection),
         "create",
         null,
         !state.active && state.project ? state.terminalMode : "auto",

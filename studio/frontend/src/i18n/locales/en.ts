@@ -1429,6 +1429,21 @@ export const en = {
       about: "About",
     },
     codingAgent: {
+      models: {
+        title: "Conversation defaults",
+        general: "Conversation behavior",
+        startingMode: "Starting mode",
+        build: "Build",
+        plan: "Plan",
+        followUpScope: "Shared with New Chat. Queue waits for the current turn to finish; Steer redirects the agent at its next step.",
+        description: "Applies to new Coding conversations.",
+        section: "Conversation summaries",
+        summary: "Summary model",
+        cloud: "If you choose a cloud model, its provider receives conversation history to generate summaries.",
+        inherit: "Same as coding model",
+        effort: "Thinking effort",
+        unconfirmed: "Could not confirm the saved summary model.",
+      },
       reachLine: "{available} of {total} reach new Coding conversations",
       skills: {
         title: "Agent skills",

@@ -422,6 +422,8 @@ export function ChatProvidersSettings({
   const [legacyAutoCompactTokens, setLegacyAutoCompactTokens] = useState<
     number | null
   >(null);
+  const [contextDrafts, setContextDrafts] = useState(new Map<string, string>());
+  const [contextScope, setContextScope] = useState("");
   const [autoCompactPercentDraft, setAutoCompactPercentDraft] = useState("");
   const [autoCompactByModelDraft, setAutoCompactByModelDraft] = useState<
     Record<string, string>
@@ -502,12 +504,18 @@ export function ChatProvidersSettings({
     () => [...new Set([...selectedModelIds, ...parseManualModelIds(manualModelIds)])],
     [selectedModelIds, manualModelIds],
   );
+  const customWindows = !decisionsOnly && (
+    editingProviderId ? editingBackendProviderType : toExternalBackendProviderType(providerType)
+  ) === "custom";
+  const contextModel = autoCompactModels.includes(contextScope) ? contextScope : autoCompactModels[0];
   const autoCompactModel = autoCompactModels.includes(autoCompactScope)
     ? autoCompactScope
     : null;
+  const draftWindow = autoCompactModel ? Number(contextDrafts.get(autoCompactModel)) : 0;
   const autoCompactModelWindow = autoCompactModel
-    ? (resolveModelCatalogEntry(providerType, autoCompactModel)?.contextLength ??
-      null)
+    ? Number.isSafeInteger(draftWindow) && draftWindow > 0
+      ? draftWindow
+      : resolveModelCatalogEntry(providerType, autoCompactModel)?.contextLength
     : null;
   const readPercent = (draft: string): number | null => {
     try {
@@ -814,6 +822,8 @@ export function ChatProvidersSettings({
     setMaxOutputTokensDraft("");
     setLegacyAutoCompactTokens(null);
     setAutoCompactPercentDraft("");
+    setContextDrafts(new Map());
+    setContextScope("");
     setAutoCompactByModelDraft({});
     setAutoCompactScope("");
     setCompactionModeDraft("summary");
@@ -926,6 +936,8 @@ export function ChatProvidersSettings({
     setMaxOutputTokensDraft("");
     setLegacyAutoCompactTokens(null);
     setAutoCompactPercentDraft("");
+    setContextDrafts(new Map());
+    setContextScope("");
     setAutoCompactByModelDraft({});
     setAutoCompactScope("");
     setCompactionModeDraft("summary");
@@ -1018,6 +1030,21 @@ export function ChatProvidersSettings({
     return apiType === "systemone"
       ? (baseUrl?.replace(/\/systemone$/, "") ?? null)
       : baseUrl;
+  }
+
+  function contextWindowsToSave(models: string[]) {
+    if (!customWindows) return undefined;
+    const windows = new Map<string, number>();
+    for (const model of models) {
+      const draft = contextDrafts.get(model)?.trim();
+      if (!draft) continue;
+      const tokens = Number(draft);
+      if (!/^\d+$/.test(draft) || !Number.isSafeInteger(tokens) || tokens < 1) {
+        throw new Error(`Enter a positive whole number of context tokens for ${model}.`);
+      }
+      windows.set(model, tokens);
+    }
+    return Object.fromEntries(windows);
   }
 
   function parseMaxOutputTokens(input: string): number | null {
@@ -1450,6 +1477,7 @@ export function ChatProvidersSettings({
           ? []
           : pruneProviderModelIds(providerType, availableModels),
         maxOutputTokens,
+        contextWindows: contextWindowsToSave(modelsToSave),
         autoCompactPercent: autoCompactPercent ?? undefined,
         ...(Object.keys(autoCompactPercentByModel).length > 0
           ? { autoCompactPercentByModel }
@@ -1486,6 +1514,7 @@ export function ChatProvidersSettings({
           ? []
           : pruneProviderModelIds(providerType, availableModels),
         maxOutputTokens: created.max_output_tokens ?? undefined,
+        contextWindows: created.context_windows,
         autoCompactTokens: created.auto_compact_tokens ?? undefined,
         autoCompactPercent: normalizeAutoCompactPercent(created.auto_compact_percent),
         autoCompactPercentByModel: normalizeAutoCompactPercentByModel(
@@ -1654,6 +1683,7 @@ export function ChatProvidersSettings({
         models: keepSavedModels ? undefined : modelsToSave,
         availableModels: keepSavedModels ? undefined : availableModelsToSave,
         maxOutputTokens,
+        contextWindows: contextWindowsToSave(modelsToSave),
         autoCompactPercent,
         autoCompactPercentByModel,
         ...(autoCompactPercent != null ? { autoCompactTokens: null } : {}),
@@ -1697,6 +1727,7 @@ export function ChatProvidersSettings({
           ? (updated.available_models?.length ? updated.available_models : existing.availableModels)
           : availableModelsToSave,
         maxOutputTokens: updated.max_output_tokens ?? undefined,
+        contextWindows: updated.context_windows,
         autoCompactTokens: updated.auto_compact_tokens ?? undefined,
         autoCompactPercent: normalizeAutoCompactPercent(updated.auto_compact_percent),
         autoCompactPercentByModel: normalizeAutoCompactPercentByModel(
@@ -1860,6 +1891,7 @@ export function ChatProvidersSettings({
     // Folded settings that are in use must not hide behind the fold.
     setAdvancedOpen(
       provider.maxOutputTokens != null ||
+        Object.keys(provider.contextWindows ?? {}).length > 0 ||
         Object.keys(provider.extraHeaders ?? {}).length > 0 ||
         provider.reasoningConfig?.enabled === true ||
         provider.isReasoningModel === true ||
@@ -1887,6 +1919,10 @@ export function ChatProvidersSettings({
             getExternalMinOutputTokens(provider.providerType),
           ).toString(),
     );
+    setContextDrafts(new Map(Object.entries(provider.contextWindows ?? {}).map(
+      ([model, tokens]) => [model, String(tokens)],
+    )));
+    setContextScope(Object.keys(provider.contextWindows ?? {})[0] ?? "");
     setLegacyAutoCompactTokens(provider.autoCompactTokens ?? null);
     setAutoCompactPercentDraft(
       provider.autoCompactPercent == null
@@ -2665,6 +2701,33 @@ export function ChatProvidersSettings({
             </CollapsibleTrigger>
             <CollapsibleContent>
             <div>
+              {customWindows && contextModel ? (
+                <div className="grid grid-cols-[minmax(140px,1fr)_minmax(0,calc(320px*var(--ui-space-scale,1)))] items-start gap-4 py-3 @max-[520px]:grid-cols-1">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="provider-context-window" className="text-sm font-medium">Context window</Label>
+                    <p id="provider-context-window-help" className="text-xs text-muted-foreground">
+                      Set a token budget for this model, or leave blank to inherit its window. This does not resize the server.
+                    </p>
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    {autoCompactModels.length > 1 && (
+                      <Select value={contextModel} onValueChange={setContextScope}>
+                        <SelectTrigger aria-label="Context window for model" className="w-full"><SelectValue /></SelectTrigger>
+                        <SelectContent>{autoCompactModels.map((model) => (
+                          <SelectItem key={model} value={model}>{model}</SelectItem>
+                        ))}</SelectContent>
+                      </Select>
+                    )}
+                    <Input id="provider-context-window" inputMode="numeric" placeholder="Model's limit"
+                      aria-describedby="provider-context-window-help"
+                      value={contextDrafts.get(contextModel) ?? ""}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setContextDrafts((drafts) => new Map(drafts).set(contextModel, value));
+                      }} />
+                  </div>
+                </div>
+              ) : null}
               {supportsMaxOutputTokens ? (
                 <div className="grid grid-cols-[minmax(140px,1fr)_minmax(0,calc(320px*var(--ui-space-scale,1)))] items-start gap-4 py-3 @max-[520px]:grid-cols-1">
                   <div className="flex min-w-0 flex-col gap-0.5">

@@ -32812,19 +32812,25 @@ async def _proxy_to_external_provider(
     )
     if _external_nudge:
         chat_messages = _append_to_system_message(chat_messages, _external_nudge)
+    declared_window = ((saved_provider_snapshot or {}).get("context_windows") or {}).get(model)
+    read_loaded_window = provider_type == "ollama" or declared_window is not None
+    if declared_window:
+        payload = payload.model_copy(update = {
+            "context_window": min(declared_window, payload.context_window or declared_window),
+        })
     # UNSLOTH_CONTEXT_OVERFLOW must not bypass Studio's auto-compact switch.
     if (
         managed is None
         and payload.context_overflow == "truncate_oldest"
-        and (provider_type == "ollama" or not payload.compaction_threshold)
+        and (read_loaded_window or not payload.compaction_threshold)
     ):
         # a self-hosted server reports its startup window when the catalog has none.
         _loaded_window = None
-        if provider_type == "ollama" or not payload.context_window:
+        if read_loaded_window or not payload.context_window:
             # Ollama loads its own num_ctx, usually far below the catalogued window.
             _loaded_window = await client.served_context_window(model)
         _served_window = min(filter(None, (payload.context_window, _loaded_window)), default = None)
-        if _served_window and (_loaded_window or not payload.compaction_threshold):
+        if _served_window and (declared_window or _loaded_window or not payload.compaction_threshold):
             _threshold = min(
                 _EXTERNAL_COMPACTION_THRESHOLD_MAX,
                 int(_served_window * _compaction_share(payload)),

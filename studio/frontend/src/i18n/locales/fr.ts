@@ -1424,6 +1424,21 @@ export const fr = {
       keyboardShortcuts: "Raccourcis",
     },
     codingAgent: {
+      models: {
+        title: "Paramètres de conversation par défaut",
+        general: "Comportement des conversations",
+        startingMode: "Mode initial",
+        build: "Réalisation",
+        plan: "Planification",
+        followUpScope: "Réglage partagé avec Nouveau chat. Mettez le message en attente ou réorientez l’agent à sa prochaine étape.",
+        description: "S’applique aux nouvelles conversations de Coding.",
+        section: "Résumés de conversation",
+        summary: "Modèle de résumé",
+        cloud: "Si vous choisissez un modèle cloud, son fournisseur reçoit l’historique de la conversation pour en produire un résumé.",
+        inherit: "Identique au modèle de Coding",
+        effort: "Effort de raisonnement",
+        unconfirmed: "Impossible de confirmer le modèle de résumé enregistré.",
+      },
       reachLine: "{available} sur {total} atteignent les nouvelles conversations Coding",
       skills: {
         title: "Compétences de l'agent",

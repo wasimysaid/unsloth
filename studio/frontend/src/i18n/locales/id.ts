@@ -1547,6 +1547,21 @@ export const id = {
       about: "Tentang",
     },
     codingAgent: {
+      models: {
+        title: "Setelan bawaan percakapan",
+        general: "Perilaku percakapan",
+        startingMode: "Mode awal",
+        build: "Kerjakan",
+        plan: "Rencanakan",
+        followUpScope: "Berlaku juga untuk chat baru. Antrekan pesan hingga giliran selesai atau arahkan agen pada langkah berikutnya.",
+        description: "Berlaku untuk percakapan baru di Coding.",
+        section: "Ringkasan percakapan",
+        summary: "Model ringkasan",
+        cloud: "Jika Anda memilih model cloud, penyedianya akan menerima riwayat percakapan untuk membuat ringkasan.",
+        inherit: "Sama dengan model Coding",
+        effort: "Tingkat penalaran",
+        unconfirmed: "Model ringkasan yang tersimpan tidak dapat dikonfirmasi.",
+      },
       reachLine: "{available} dari {total} menjangkau percakapan Coding baru",
       skills: {
         title: "Skill agen",

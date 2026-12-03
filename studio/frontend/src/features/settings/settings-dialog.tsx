@@ -136,6 +136,8 @@ const TAB_LOADERS = {
     import("./tabs/remote-lan-tab").then((m) => ({ default: m.RemoteLanTab })),
   agents: () =>
     import("./tabs/agents-tab").then((m) => ({ default: m.AgentsTab })),
+  "coding-models": () =>
+    import("./tabs/coding-models-tab").then((m) => ({ default: m.CodingModelsTab })),
   "coding-skills": () =>
     import("./tabs/coding-skills-tab").then((m) => ({ default: m.CodingSkillsTab })),
   "coding-mcp": () =>
@@ -317,6 +319,12 @@ const TABS: TabDef[] = [
     icon: MessageCircleIcon,
   },
   {
+    id: "coding-models",
+    labelKey: "settings.codingAgent.models.title",
+    icon: ChipIcon,
+    category: "coding-agent",
+  },
+  {
     id: "coding-skills",
     labelKey: "settings.tabs.codingSkills",
     icon: Scroll01Icon,
@@ -419,6 +427,7 @@ export const SETTINGS_NAV_GROUPS: {
       "appearance",
       "resources",
       "chat",
+      "coding-models",
       "coding-skills",
       "coding-mcp",
       "personalization",
@@ -800,6 +809,7 @@ export function SettingsDialog() {
     "api-keys": null,
     "remote-lan": null,
     agents: null,
+    "coding-models": null,
     "coding-skills": null,
     "coding-mcp": null,
     debugging: null,

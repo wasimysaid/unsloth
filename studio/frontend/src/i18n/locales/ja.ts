@@ -1421,6 +1421,21 @@ export const ja = {
       keyboardShortcuts: "ショートカット",
     },
     codingAgent: {
+      models: {
+        title: "会話のデフォルト",
+        general: "会話の動作",
+        startingMode: "開始モード",
+        build: "実装",
+        plan: "計画",
+        followUpScope: "新しいチャットと共通の設定です。キューに入れると現在の応答が終わるまで待ち、方向を変えると次のステップでエージェントに指示が届きます。",
+        description: "Coding の新しい会話に適用されます。",
+        section: "会話の要約",
+        summary: "要約モデル",
+        cloud: "クラウドモデルを選ぶと、要約を生成するために会話履歴がそのプロバイダーに送信されます。",
+        inherit: "Coding モデルと同じ",
+        effort: "推論の強度",
+        unconfirmed: "保存された要約モデルを確認できませんでした。",
+      },
       reachLine: "{available} / {total} が新しい Coding の会話に反映されます",
       skills: {
         title: "エージェントスキル",

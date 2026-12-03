@@ -1494,6 +1494,21 @@ export const sv = {
       about: "Om",
     },
     codingAgent: {
+      models: {
+        title: "Standardval för samtal",
+        general: "Samtalsbeteende",
+        startingMode: "Startläge",
+        build: "Bygg",
+        plan: "Planera",
+        followUpScope: "Gäller även nya chattar. Låt meddelandet vänta tills svaret är klart eller styr om agenten vid nästa steg.",
+        description: "Gäller nya konversationer i Coding.",
+        section: "Konversationssammanfattningar",
+        summary: "Modell för sammanfattningar",
+        cloud: "Om du väljer en molnmodell får leverantören konversationshistoriken för att skapa sammanfattningar.",
+        inherit: "Samma som modellen i Coding",
+        effort: "Resonemangsnivå",
+        unconfirmed: "Det gick inte att bekräfta den sparade modellen för sammanfattningar.",
+      },
       reachLine: "{available} av {total} når nya Coding-konversationer",
       skills: {
         title: "Agentfärdigheter",

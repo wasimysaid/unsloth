@@ -1422,6 +1422,21 @@ export const ptBR = {
       keyboardShortcuts: "Atalhos",
     },
     codingAgent: {
+      models: {
+        title: "Padrões de conversa",
+        general: "Comportamento da conversa",
+        startingMode: "Modo inicial",
+        build: "Implementar",
+        plan: "Planejar",
+        followUpScope: "Também se aplica ao novo chat. Coloque a mensagem na fila até o fim do turno ou redirecione o agente na próxima etapa.",
+        description: "Aplica-se às novas conversas no Coding.",
+        section: "Resumos de conversas",
+        summary: "Modelo de resumo",
+        cloud: "Se você escolher um modelo na nuvem, o provedor receberá o histórico da conversa para gerar resumos.",
+        inherit: "Mesmo modelo do Coding",
+        effort: "Esforço de raciocínio",
+        unconfirmed: "Não foi possível confirmar o modelo de resumo salvo.",
+      },
       reachLine: "{available} de {total} chegam às novas conversas do Coding",
       skills: {
         title: "Habilidades do agente",

@@ -1549,6 +1549,21 @@ export const vi = {
       about: "Giới thiệu",
     },
     codingAgent: {
+      models: {
+        title: "Mặc định cho cuộc trò chuyện",
+        general: "Cách xử lý hội thoại",
+        startingMode: "Chế độ ban đầu",
+        build: "Thực hiện",
+        plan: "Lập kế hoạch",
+        followUpScope: "Dùng chung với cuộc trò chuyện mới. Xếp tin nhắn vào hàng đợi đến hết lượt hoặc chuyển hướng tác nhân ở bước tiếp theo.",
+        description: "Áp dụng cho các cuộc trò chuyện mới trong Coding.",
+        section: "Tóm tắt cuộc trò chuyện",
+        summary: "Mô hình tóm tắt",
+        cloud: "Nếu bạn chọn mô hình đám mây, nhà cung cấp sẽ nhận lịch sử trò chuyện để tạo bản tóm tắt.",
+        inherit: "Giống mô hình Coding",
+        effort: "Mức suy luận",
+        unconfirmed: "Không thể xác nhận mô hình tóm tắt đã lưu.",
+      },
       reachLine: "{available} trên {total} áp dụng cho cuộc trò chuyện Coding mới",
       skills: {
         title: "Kỹ năng của tác tử",

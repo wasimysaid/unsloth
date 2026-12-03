@@ -1468,6 +1468,21 @@ export const he = {
       about: "אודות",
     },
     codingAgent: {
+      models: {
+        title: "ברירות מחדל לשיחות",
+        general: "אופן ניהול השיחה",
+        startingMode: "מצב התחלתי",
+        build: "ביצוע",
+        plan: "תכנון",
+        followUpScope: "הגדרה משותפת עם צ׳אט חדש. אפשר להמתין בתור עד סוף התור הנוכחי או לכוון את הסוכן מחדש בצעד הבא.",
+        description: "חל על שיחות חדשות ב־Coding.",
+        section: "סיכומי שיחות",
+        summary: "מודל לסיכום",
+        cloud: "בבחירת מודל ענן, ספק המודל מקבל את היסטוריית השיחה כדי להפיק סיכומים.",
+        inherit: "כמו המודל של Coding",
+        effort: "רמת ההסקה",
+        unconfirmed: "לא ניתן לאמת את מודל הסיכום שנשמר.",
+      },
       reachLine: "{available} מתוך {total} מגיעות לשיחות Coding חדשות",
       skills: {
         title: "מיומנויות סוכן",

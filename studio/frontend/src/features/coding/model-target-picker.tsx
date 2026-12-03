@@ -14,6 +14,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useT } from "@/i18n";
 import type { ReactNode } from "react";
 import { modelIdentity } from "./model-selection";
 import {
@@ -35,6 +36,7 @@ export function ModelTargetPicker({
   open,
   onOpenChange,
   includeOrigin,
+  originLabel,
   label,
   align = "start",
   children,
@@ -48,11 +50,13 @@ export function ModelTargetPicker({
   onOpenChange: (open: boolean) => void;
   /** List the origin first as the default "Current model" choice. */
   includeOrigin: boolean;
+  originLabel?: string;
   label: string;
   align?: "start" | "end";
   /** The trigger, rendered as the popover anchor. */
   children: ReactNode;
 }) {
+  const t = useT();
   const others = targets.providers
     .map((provider) => ({
       ...provider,
@@ -80,24 +84,26 @@ export function ModelTargetPicker({
         data-testid="coding-model-targets"
       >
         <Command className="bg-transparent p-0" label={label}>
-          <CommandInput placeholder="Search models…" aria-label={label} />
+          <CommandInput placeholder={t("common.search")} aria-label={label} />
           <CommandList className="max-h-64">
             <CommandEmpty className="py-5 text-xs text-muted-foreground">
               {targets.error ??
-                (targets.loaded ? "No matching models." : "Loading models…")}
+                (targets.loaded ? t("shell.commandPalette.noResults") : t("common.loading"))}
             </CommandEmpty>
             {includeOrigin && (
-              <CommandGroup heading="This conversation">
+              <CommandGroup heading={originLabel ? undefined : "This conversation"}>
                 <CommandItem
                   value="current"
-                  keywords={[targets.originName, "current"]}
+                  keywords={[originLabel ?? targets.originName, "current"]}
                   data-checked={value === null}
                   onSelect={() => choose(null)}
                 >
-                  <span className="min-w-0 truncate">Current model</span>
-                  <span className="min-w-0 shrink truncate text-xs text-muted-foreground">
-                    {targets.originName}
-                  </span>
+                  <span className="min-w-0 truncate">{originLabel ?? "Current model"}</span>
+                  {!originLabel && (
+                    <span className="min-w-0 shrink truncate text-xs text-muted-foreground">
+                      {targets.originName}
+                    </span>
+                  )}
                 </CommandItem>
               </CommandGroup>
             )}

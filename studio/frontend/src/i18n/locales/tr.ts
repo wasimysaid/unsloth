@@ -1545,6 +1545,21 @@ export const tr = {
       about: "Hakkında",
     },
     codingAgent: {
+      models: {
+        title: "Varsayılan konuşma ayarları",
+        general: "Konuşma davranışı",
+        startingMode: "Başlangıç modu",
+        build: "Uygula",
+        plan: "Planla",
+        followUpScope: "Yeni sohbet ile ortaktır. İletiyi turun sonuna kadar kuyruğa alın veya sonraki adımda aracıyı yönlendirin.",
+        description: "Yeni Coding konuşmaları için geçerlidir.",
+        section: "Konuşma özetleri",
+        summary: "Özetleme modeli",
+        cloud: "Bir bulut modeli seçerseniz sağlayıcısı özet oluşturmak için konuşma geçmişini alır.",
+        inherit: "Coding modeliyle aynı",
+        effort: "Akıl yürütme düzeyi",
+        unconfirmed: "Kaydedilen özetleme modeli doğrulanamadı.",
+      },
       reachLine: "{available} / {total} yeni Coding sohbetlerine ulaşıyor",
       skills: {
         title: "Ajan becerileri",

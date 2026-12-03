@@ -4,6 +4,9 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "@/lib/toast";
+import { Button } from "@/components/ui/button";
+import { ModelFacts } from "@/features/model-picker/components/model-info";
+import { useSettingsDialogStore } from "@/features/settings/stores/settings-dialog-store";
 import {
   ModelInfo,
   RunSettingsBody,
@@ -191,6 +194,9 @@ export function CodingModelSelector({
     [selectionCatalog],
   );
   const selected = findCodingModel(result.catalog, configuration);
+  const connection = useExternalProvidersStore((s) =>
+    s.providers.find((p) => `studio-connection-${p.id}` === selected?.provider.id),
+  );
   const local = useLocalModel(
     configuration?.provider === "studio-local" ? configuration.model : null,
     () => requestCatalog.current(true),
@@ -553,9 +559,20 @@ export function CodingModelSelector({
       }
     />
   ) : selected ? (
-    <div className="text-ui-13">
-      <div className="font-medium">{selected.model.name}</div>
-      <div className="text-muted-foreground">{selected.provider.name}</div>
+    <div className="space-y-3 text-ui-13">
+      <div>
+        <div className="font-medium">{selected.model.name}</div>
+        <div className="text-muted-foreground">{selected.provider.name}</div>
+      </div>
+      <ModelFacts facts={[
+        ["Context window", selected.model.context_window?.toLocaleString() ?? "Not reported"],
+        ["Max output tokens", selected.model.max_output_tokens?.toLocaleString() ?? "Not reported"],
+      ]} />
+      {connection && !connection.sharedByOwner && (
+        <Button size="sm" variant="outline" onClick={() => useSettingsDialogStore.getState().openConnectionSettings(connection.id)}>
+          Manage connection
+        </Button>
+      )}
     </div>
   ) : null;
   return (

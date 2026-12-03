@@ -106,13 +106,38 @@ def _codex_selection(row: dict | None) -> tuple[str | None, list[dict]]:
                 "image" in (cached_catalog_model_inputs("openai", model) or ()),
             "context_length": context if context and context > 0 else cached_catalog_model_context("openai", model),
             "reasoning_efforts": entry.get("reasoning_efforts") or [],
+            "supports_tools": True,
             "max_output_tokens": None,
         })
     return account_id, models
 
 
+def _chat_model(row: dict, info: dict, model: str) -> dict:
+    from routes.providers import cached_catalog_model_entry
+
+    kind = row["provider_type"]
+    # Local servers and gateways can reuse hosted slugs for a different deployment.
+    default_url = info["base_url"].rstrip("/")
+    hosted = (
+        bool(default_url) and kind not in {"ollama", "lmstudio", "llama_cpp", "vllm", "custom"}
+        and (row["base_url"] or default_url).rstrip("/") == default_url
+    )
+    namespace = "qwen" if kind == "qwencloud" else kind
+    entry = cached_catalog_model_entry(namespace, model) if hosted else {}
+    output = min(filter(None, (row.get("max_output_tokens"), entry.get("output_tokens"))), default = None)
+    if isinstance(entry.get("input"), list) and model not in (info.get("model_capabilities") or {}):
+        info = {**info, "model_capabilities": {model: {"vision": "image" in entry["input"]}}}
+    vision = hosted and external_model_accepts_images(kind, info.get("supports_vision", False), model, info)
+    return {
+        "id": model, "name": model,
+        "supports_vision": vision,
+        **({"supports_tools": True} if info.get("supports_tool_calling") and entry.get("tool_call") is True else {}),
+        "context_length": (row.get("context_windows") or {}).get(model) or entry.get("context"),
+        "max_output_tokens": min(output, 2**32 - 1) if output else None,
+    }
+
+
 def provider_snapshot(origin: str, token: str) -> list[dict]:
-    from routes.providers import cached_catalog_model_context
     from utils.account_context import via_api_key_context
 
     if via_api_key_context():
@@ -125,14 +150,9 @@ def provider_snapshot(origin: str, token: str) -> list[dict]:
         else:
             selected = _chat_completion_models(row)
             info = get_connectable_provider_info(kind)
-            output_cap = row.get("max_output_tokens")
-            models = [{
-                "id": model,
-                "name": model,
-                "supports_vision": external_model_accepts_images(kind, info.get("supports_vision", False), model, info),
-                "context_length": cached_catalog_model_context(kind, model),
-                "max_output_tokens": min(output_cap, 2**32 - 1) if output_cap else None,
-            } for model in dict.fromkeys(selected)]
+            if not selected or info is None:
+                continue
+            models = [_chat_model(row, info, model) for model in dict.fromkeys(selected)]
         if not models:
             continue
         providers.append({
@@ -158,6 +178,8 @@ async def connection_request(connection_id: str, payload: dict):
         account_access.require_connection_model_allowed(row, model)
         api_key = resolve_provider_api_key_or_400(connection_id, None)
         info = get_connectable_provider_info(row["provider_type"])
+        if info is None:
+            raise HTTPException(404, "Connection provider not found.")
         try:
             client = ExternalProviderClient(
                 provider_type = row["provider_type"],
@@ -167,9 +189,9 @@ async def connection_request(connection_id: str, payload: dict):
         except ValueError:
             raise HTTPException(400, "This connection has an invalid provider configuration.") from None
         client.set_header_context(None, model)
-        cap = row.get("max_output_tokens")
+        cap = _chat_model(row, info, model)["max_output_tokens"]
         body = payload
-        if cap:
+        if cap and (row.get("max_output_tokens") or "max_tokens" in payload or "max_completion_tokens" in payload):
             field = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
             requested = payload.get(field)
             if requested is not None and (type(requested) is not int or requested <= 0):

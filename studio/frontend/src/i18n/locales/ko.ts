@@ -1419,6 +1419,21 @@ export const ko = {
       keyboardShortcuts: "단축키",
     },
     codingAgent: {
+      models: {
+        title: "대화 기본값",
+        general: "대화 동작",
+        startingMode: "시작 모드",
+        build: "구현",
+        plan: "계획",
+        followUpScope: "새 채팅과 공유하는 설정입니다. 대기열에 넣으면 현재 응답이 끝날 때까지 기다리고, 방향을 바꾸면 다음 단계에서 에이전트에게 전달됩니다.",
+        description: "새 Coding 대화에 적용됩니다.",
+        section: "대화 요약",
+        summary: "요약 모델",
+        cloud: "클라우드 모델을 선택하면 요약을 생성하기 위해 대화 기록이 해당 제공업체에 전송됩니다.",
+        inherit: "Coding 모델과 동일",
+        effort: "추론 강도",
+        unconfirmed: "저장된 요약 모델을 확인할 수 없습니다.",
+      },
       reachLine: "{total}개 중 {available}개가 새 Coding 대화에 적용됩니다",
       skills: {
         title: "에이전트 스킬",

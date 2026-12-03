@@ -1557,6 +1557,21 @@ export const es419 = {
       about: "Acerca de",
     },
     codingAgent: {
+      models: {
+        title: "Valores predeterminados de conversación",
+        general: "Comportamiento de la conversación",
+        startingMode: "Modo inicial",
+        build: "Implementar",
+        plan: "Planificar",
+        followUpScope: "Se comparte con Nuevo chat. Pon el mensaje en cola hasta que termine el turno o redirige al agente en su siguiente paso.",
+        description: "Se aplica a las nuevas conversaciones de Coding.",
+        section: "Resúmenes de conversaciones",
+        summary: "Modelo de resumen",
+        cloud: "Si eliges un modelo en la nube, su proveedor recibe el historial de la conversación para generar resúmenes.",
+        inherit: "Igual que el modelo de Coding",
+        effort: "Esfuerzo de razonamiento",
+        unconfirmed: "No se pudo confirmar el modelo de resumen guardado.",
+      },
       reachLine: "{available} de {total} llegan a las nuevas conversaciones de Coding",
       skills: {
         title: "Skills del agente",

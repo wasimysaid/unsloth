@@ -1419,6 +1419,21 @@ export const ar = {
       keyboardShortcuts: "الاختصارات",
     },
     codingAgent: {
+      models: {
+        title: "الإعدادات الافتراضية للمحادثات",
+        general: "سلوك المحادثة",
+        startingMode: "وضع البدء",
+        build: "تنفيذ",
+        plan: "تخطيط",
+        followUpScope: "إعداد مشترك مع المحادثة الجديدة. يمكن انتظار انتهاء الرد الحالي أو توجيه الوكيل في خطوته التالية.",
+        description: "ينطبق على محادثات Coding الجديدة.",
+        section: "ملخصات المحادثات",
+        summary: "نموذج التلخيص",
+        cloud: "إذا اخترت نموذجًا سحابيًا، يتلقى مزوّده سجل المحادثة لإنشاء الملخصات.",
+        inherit: "نفس نموذج Coding",
+        effort: "مستوى الاستدلال",
+        unconfirmed: "تعذّر التحقق من نموذج التلخيص المحفوظ.",
+      },
       reachLine: "{available} من {total} تصل إلى محادثات Coding الجديدة",
       skills: {
         title: "مهارات الوكيل",

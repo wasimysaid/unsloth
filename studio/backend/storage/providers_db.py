@@ -172,6 +172,8 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             "ALTER TABLE llm_providers ADD COLUMN api_type TEXT NOT NULL DEFAULT 'chat_completions'"
         )
         _migrate_legacy_custom_provider_types(conn)
+    if "context_windows_json" not in existing_cols:
+        conn.execute("ALTER TABLE llm_providers ADD COLUMN context_windows_json TEXT")
     if "max_output_tokens" not in existing_cols:
         conn.execute("ALTER TABLE llm_providers ADD COLUMN max_output_tokens INTEGER")
     if "auto_compact_tokens" not in existing_cols:
@@ -253,6 +255,7 @@ def create_provider(
     auto_compact_percent: Optional[int] = None,
     auto_compact_percent_by_model: Optional[dict] = None,
     *,
+    context_windows: dict[str, int] | None = None,
     connection: sqlite3.Connection | None = None,
 ) -> None:
     """Insert a new provider configuration."""
@@ -268,9 +271,9 @@ def create_provider(
                 models_json, available_models_json, max_output_tokens, api_type,
                 reasoning_config_json, extra_headers_json, shared, auto_compact_tokens,
                 compaction_mode, auto_compact_percent, auto_compact_percent_by_model_json,
-                created_at, updated_at
+                context_windows_json, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 id,
@@ -288,6 +291,7 @@ def create_provider(
                 compaction_mode,
                 auto_compact_percent,
                 _encode_auto_compact_by_model(auto_compact_percent_by_model),
+                json.dumps(context_windows) if context_windows else None,
                 now,
                 now,
             ),
@@ -317,6 +321,7 @@ def update_provider(
     compaction_mode: str | None | object = _UNSET,
     auto_compact_percent: int | None | object = _UNSET,
     auto_compact_percent_by_model: dict | None | object = _UNSET,
+    context_windows: dict[str, int] | None = None,
 ) -> bool:
     """Update fields on an existing provider. Returns True if a row was updated."""
     updates = []
@@ -339,6 +344,9 @@ def update_provider(
     if available_models is not None:
         updates.append("available_models_json = ?")
         params.append(_encode_models_json(available_models))
+    if context_windows is not None:
+        updates.append("context_windows_json = ?")
+        params.append(json.dumps(context_windows) if context_windows else None)
     if max_output_tokens is not _UNSET:
         updates.append("max_output_tokens = ?")
         params.append(max_output_tokens)
@@ -399,6 +407,7 @@ def delete_provider(id: str, *, connection: sqlite3.Connection | None = None) ->
 
 def _row_to_provider(row: sqlite3.Row) -> dict:
     data = dict(row)
+    data["context_windows"] = json.loads(data.pop("context_windows_json", None) or "{}")
     data["reasoning_config"] = _decode_reasoning_config(data.pop("reasoning_config_json", None))
     data["extra_headers"] = _decode_extra_headers(data.pop("extra_headers_json", None))
     data["auto_compact_percent_by_model"] = _decode_auto_compact_by_model(

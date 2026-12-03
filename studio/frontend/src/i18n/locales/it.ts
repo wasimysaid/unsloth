@@ -1293,6 +1293,21 @@ export const it = {
       keyboardShortcuts: "Scorciatoie",
     },
     codingAgent: {
+      models: {
+        title: "Impostazioni predefinite delle conversazioni",
+        general: "Comportamento della conversazione",
+        startingMode: "Modalità iniziale",
+        build: "Implementa",
+        plan: "Pianifica",
+        followUpScope: "Vale anche per le nuove chat. Accoda il messaggio fino alla fine del turno o reindirizza l’agente al prossimo passaggio.",
+        description: "Si applica alle nuove conversazioni in Coding.",
+        section: "Riepiloghi delle conversazioni",
+        summary: "Modello per i riepiloghi",
+        cloud: "Se scegli un modello cloud, il suo fornitore riceve la cronologia della conversazione per generare i riepiloghi.",
+        inherit: "Come il modello di Coding",
+        effort: "Sforzo di ragionamento",
+        unconfirmed: "Impossibile confermare il modello salvato per i riepiloghi.",
+      },
       reachLine: "{available} su {total} raggiungono le nuove conversazioni di Coding",
       skills: {
         title: "Competenze dell'agente",

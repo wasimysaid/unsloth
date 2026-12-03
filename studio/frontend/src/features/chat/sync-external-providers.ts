@@ -361,6 +361,7 @@ export async function syncExternalProvidersFromBackend(
         models: resolvedModels,
         availableModels: resolvedAvailableModels,
         maxOutputTokens: config.max_output_tokens ?? undefined,
+        contextWindows: config.context_windows,
         autoCompactTokens: config.auto_compact_tokens ?? undefined,
         autoCompactPercent: normalizeAutoCompactPercent(config.auto_compact_percent),
         autoCompactPercentByModel: normalizeAutoCompactPercentByModel(

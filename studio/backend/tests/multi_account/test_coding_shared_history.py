@@ -43,3 +43,45 @@ def test_active_subjects_share_native_history_without_studio_profiles(
         ["matrix-view-1", "matrix-view-2", "matrix-view-3"] if suffix == "events" else []
     )
     assert {name: snapshot_resource(account) for name, account in accounts.items()} == before
+
+
+def test_summary_model_is_private_and_snapshot_applies_only_to_new_conversations(accounts, monkeypatch):
+    seen = []
+    model = {"id": "small", "reasoning": {"levels": ["low", "high"]}}
+
+    async def command(request, method, params, **kwargs):
+        if method == "catalog":
+            return [{"id": "remote", "models": [model, {"id": "plain", "reasoning": "unsupported"}]}]
+        seen.append((method, params.get("summary_model")))
+        return {"info": {"id": params.get("conversation_id", str(len(seen))), "cwd": "/project"}}
+
+    monkeypatch.setattr(coding, "_command", command)
+    app = FastAPI()
+    app.include_router(coding.router, prefix = "/api/coding")
+    url = "/api/coding/summary-model"
+    chats = "/api/coding/conversations"
+    target = {"provider": "remote", "model": "small", "thinking_effort": "low"}
+    alice, bob = bearer("alice"), bearer("bob")
+    with TestClient(app) as client:
+        def save(value):
+            return client.put(url, headers = alice, json = {"target": value})
+
+        for bad in ({**target, "provider": "studio-local"}, {**target, "model": "missing"},
+                    {**target, "thinking_effort": "medium"}, {**target, "model": "plain"}):
+            assert save(bad).status_code == 422
+        assert client.get(url, headers = alice).json() == {"target": None}
+        assert save(target).json() == {"target": target}
+        assert client.get(url, headers = alice).json() == {"target": target}
+        assert client.get(url, headers = bob).json() == {"target": None}
+        created = client.post(chats, headers = alice, json = {"cwd": "/project"})
+        assert created.status_code == 201
+        reopen = f"{chats}/{created.json()['id']}/open"
+        assert save(None).json() == {"target": None}
+        assert client.post(reopen, headers = alice).status_code == 200
+        assert client.post(reopen, headers = bob).status_code == 200
+        active = client.post(chats, headers = alice, json = {"cwd": "/project"})
+        assert active.status_code == 201
+        assert save(target).status_code == 200
+        assert client.post(f"{chats}/{active.json()['id']}/open", headers = alice).status_code == 200
+        assert seen == [("create", target), ("open", target), ("open", None),
+                        ("create", None), ("open", None)]

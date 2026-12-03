@@ -678,6 +678,59 @@ def _conversation_info(info: dict) -> dict:
     return info
 
 
+class SummaryModelTarget(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    provider: str = Field(min_length = 1, max_length = 1024)
+    model: str = Field(min_length = 1, max_length = 1024)
+    thinking_effort: Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
+
+    @model_validator(mode = "after")
+    def valid_target(self):
+        for value in (self.provider, self.model):
+            if value != value.strip() or "\0" in value or len(value.encode("utf-8")) > 1024:
+                raise ValueError("Invalid summary model identity.")
+        if self.provider == "studio-local":
+            raise ValueError("Use the active model for on-device summaries.")
+        return self
+
+
+class SummaryDefault(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    target: SummaryModelTarget | None
+
+
+_SUMMARY_DEFAULT = "coding.summary-model"
+
+
+@router.get("/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True)
+def get_summary_default(response: Response):
+    from storage.studio_db import get_app_setting
+
+    response.headers["Cache-Control"] = "no-store"
+    return SummaryDefault(target = get_app_setting(_SUMMARY_DEFAULT))
+
+
+@router.put("/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True)
+async def set_summary_default(body: SummaryDefault, request: Request):
+    from storage.studio_db import upsert_app_settings
+
+    target = body.target
+    if target is not None:
+        providers = await catalog(request, cwd = None)
+        model = next((model for provider in providers if provider["id"] == target.provider
+                      for model in provider["models"] if model["id"] == target.model), None)
+        if model is None:
+            raise HTTPException(422, "Choose an available summary model.")
+        reasoning = model["reasoning"]
+        if target.thinking_effort is not None and (
+            not isinstance(reasoning, dict) or target.thinking_effort not in reasoning["levels"]
+        ):
+            raise HTTPException(422, "This model does not support that summary thinking effort.")
+    value = target.model_dump(exclude_none = True) if target else None
+    await asyncio.to_thread(upsert_app_settings, {_SUMMARY_DEFAULT: value}, read_back = False)
+    return SummaryDefault.model_validate({"target": value})
+
+
 @router.post("/conversations", status_code = 201)
 async def create_conversation(body: ProjectSelection, request: Request):
     cwd = body.cwd
@@ -699,13 +752,28 @@ async def create_conversation(body: ProjectSelection, request: Request):
     params = {"cwd": cwd}
     if body.configuration is not None:
         params["configuration"] = body.configuration.model_dump(exclude_none = True)
+    from storage.studio_db import get_app_setting, upsert_app_settings
+
+    target = await asyncio.to_thread(get_app_setting, _SUMMARY_DEFAULT)
+    if target is not None:
+        params["summary_model"] = target
     state = await _command(request, "create", params, generation = generation)
+    if target is not None:
+        # Shared native history must not carry an account's private routing choice.
+        key = f"{_SUMMARY_DEFAULT}:{state['info']['id']}"
+        await asyncio.to_thread(upsert_app_settings, {key: target}, read_back = False)
     return _conversation_info(state["info"])
 
 
 @router.post("/conversations/{conversation_id}/open")
 async def open_conversation(conversation_id: str, request: Request):
-    state = await _command(request, "open", {"conversation_id": conversation_id})
+    from storage.studio_db import get_app_setting
+
+    target = await asyncio.to_thread(get_app_setting, f"{_SUMMARY_DEFAULT}:{conversation_id}")
+    params = {"conversation_id": conversation_id}
+    if target is not None:
+        params["summary_model"] = target
+    state = await _command(request, "open", params)
     return _conversation_info(state["info"])
 
 

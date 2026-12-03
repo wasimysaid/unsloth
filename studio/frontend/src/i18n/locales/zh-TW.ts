@@ -1480,6 +1480,21 @@ export const zhTW = {
       about: "關於",
     },
     codingAgent: {
+      models: {
+        title: "對話預設值",
+        general: "對話行為",
+        startingMode: "起始模式",
+        build: "執行",
+        plan: "規劃",
+        followUpScope: "與新聊天共用。排入佇列會等到這一輪結束；引導會在下一步調整代理的方向。",
+        description: "套用至新的 Coding 對話。",
+        section: "對話摘要",
+        summary: "摘要模型",
+        cloud: "如果選擇雲端模型，供應商將收到對話記錄以產生摘要。",
+        inherit: "與 Coding 模型相同",
+        effort: "推理強度",
+        unconfirmed: "無法確認已儲存的摘要模型。",
+      },
       reachLine: "{available} / {total} 會套用到新的 Coding 對話",
       skills: {
         title: "代理程式技能",

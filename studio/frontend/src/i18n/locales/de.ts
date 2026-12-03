@@ -1424,6 +1424,21 @@ export const de = {
       keyboardShortcuts: "Kürzel",
     },
     codingAgent: {
+      models: {
+        title: "Gesprächsvorgaben",
+        general: "Gesprächsverhalten",
+        startingMode: "Startmodus",
+        build: "Umsetzen",
+        plan: "Planen",
+        followUpScope: "Gilt auch für neue Chats. Nachrichten können bis zum Ende der Antwort warten oder den Agenten beim nächsten Schritt umlenken.",
+        description: "Gilt für neue Coding-Unterhaltungen.",
+        section: "Gesprächszusammenfassungen",
+        summary: "Modell für Zusammenfassungen",
+        cloud: "Wenn du ein Cloud-Modell auswählst, erhält dessen Anbieter den Gesprächsverlauf, um Zusammenfassungen zu erstellen.",
+        inherit: "Wie das Coding-Modell",
+        effort: "Denkaufwand",
+        unconfirmed: "Das gespeicherte Modell für Zusammenfassungen konnte nicht bestätigt werden.",
+      },
       reachLine: "{available} von {total} erreichen neue Coding-Unterhaltungen",
       skills: {
         title: "Agent-Fähigkeiten",

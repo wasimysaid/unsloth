@@ -1564,6 +1564,21 @@ export const nl = {
       about: "Over",
     },
     codingAgent: {
+      models: {
+        title: "Gespreksvoorkeuren",
+        general: "Gespreksgedrag",
+        startingMode: "Startmodus",
+        build: "Bouwen",
+        plan: "Plannen",
+        followUpScope: "Geldt ook voor nieuwe chats. Laat het bericht wachten tot de beurt voorbij is of stuur de agent bij tijdens de volgende stap.",
+        description: "Geldt voor nieuwe gesprekken in Coding.",
+        section: "Gesprekssamenvattingen",
+        summary: "Model voor samenvattingen",
+        cloud: "Als je een cloudmodel kiest, ontvangt de aanbieder de gespreksgeschiedenis om samenvattingen te maken.",
+        inherit: "Hetzelfde als het Coding-model",
+        effort: "Redeneerinspanning",
+        unconfirmed: "Het opgeslagen model voor samenvattingen kon niet worden bevestigd.",
+      },
       reachLine: "{available} van {total} bereiken nieuwe Coding-gesprekken",
       skills: {
         title: "Agent-skills",

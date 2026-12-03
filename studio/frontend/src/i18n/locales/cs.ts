@@ -1552,6 +1552,21 @@ export const cs = {
       about: "O aplikaci",
     },
     codingAgent: {
+      models: {
+        title: "Výchozí nastavení konverzací",
+        general: "Chování konverzace",
+        startingMode: "Počáteční režim",
+        build: "Realizace",
+        plan: "Plánování",
+        followUpScope: "Platí i pro nový chat. Zpráva může počkat na konec tahu nebo přesměrovat agenta v dalším kroku.",
+        description: "Platí pro nové konverzace v Coding.",
+        section: "Souhrny konverzací",
+        summary: "Model pro souhrny",
+        cloud: "Pokud zvolíte cloudový model, jeho poskytovatel obdrží historii konverzace k vytvoření souhrnů.",
+        inherit: "Stejný jako model v Coding",
+        effort: "Úroveň uvažování",
+        unconfirmed: "Uložený model pro souhrny se nepodařilo ověřit.",
+      },
       reachLine: "{available} z {total} se dostanou do nových konverzací v Coding",
       skills: {
         title: "Dovednosti agenta",
