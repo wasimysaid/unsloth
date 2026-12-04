@@ -7104,12 +7104,33 @@ html[data-find-bar-open] [data-sonner-toaster][data-y-position="top"] {
 		transform: translateY(4px);
 	}
 }
+/* Closing content folds its measured height (see Fold). Symmetric easing and a
+   duration that grows with that height keep any one frame's shift small while
+   the reader follows the tail. */
+.coding-fold {
+	overflow: hidden;
+	animation: coding-fold var(--fold-duration, 220ms) cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes coding-fold {
+	from {
+		height: var(--fold-from);
+	}
+	to {
+		height: 0;
+		padding-block: 0;
+		opacity: 0;
+	}
+}
 @media (prefers-reduced-motion: reduce) {
-	.coding-shimmer,
-	.coding-arrive,
-	.coding-arrive [data-rail-in],
-	.coding-arrive [data-row-content],
-	[data-rail-continue][data-arriving] {
+	html:not(.force-motion)
+		:is(
+			.coding-shimmer,
+			.coding-arrive,
+			.coding-arrive [data-rail-in],
+			.coding-arrive [data-row-content],
+			[data-rail-continue][data-arriving],
+			.coding-fold
+		) {
 		animation: none;
 	}
 }
@@ -7119,7 +7140,8 @@ html.force-reduced-motion
 		.coding-arrive,
 		.coding-arrive [data-rail-in],
 		.coding-arrive [data-row-content],
-		[data-rail-continue][data-arriving]
+		[data-rail-continue][data-arriving],
+		.coding-fold
 	) {
 	animation: none !important;
 }

@@ -678,6 +678,16 @@ transcript's first populated frame, history pages, reopened or remounted groups,
 settled groups and the live-to-saved swap (same invocation key) stay still.
 Thinking rows never arrive, since their live and saved identities differ. Both
 OS reduced motion and Studio's reduced-motion setting turn the reveal off. A fast tool keeps its group open until the connector finishes drawing. The reader can still collapse it immediately.
+Closing a group or row (automatically when it settles, or by the reader) folds
+its height away over 220ms and then unmounts, inert meanwhile, so a following
+transcript glides instead of dropping; reduced motion folds at once. Focus inside
+moves to the control that folds it. A closed group renders no rows.
+
+Reply Copy sits only under text that ends its own request's turn. Text followed
+by that request's tool work, or by a plan (the plan answers), is not the reply,
+even when the turn then stops without one; a later request whose prompt has no
+public text does not take Copy from the earlier reply. A historical page trimmed
+before newer history or running work never finishes its last turn.
 
 A delegation launch
 (native `agent` tool) is one quiet **Agent** row on the activity-header column
@@ -687,7 +697,8 @@ is disabled only when there is no exact identity to inspect. Calls about an agen
 stay ordinary rows with their output, and a later lifecycle record of a launched
 attempt adds no second row. Inputs with no public text (delivered agent results) render nothing.
 Streaming replies use `MarkdownPreview streaming`: the shared incremental parse of
-only the growing tail, repaired unfinished syntax and a short fade for new words.
+only the growing tail and repaired unfinished syntax. Text never fades in: it
+shows in reading order whatever its Markdown kind, and a remount replays nothing.
 A **Working…** line with elapsed time shows while a request runs and nothing
 streams at the tail.
 
@@ -760,7 +771,8 @@ the route also starts a new conversation, which is the way in from the icon rail
 
 `transcript-reader.ts` retains viewport geometry and focus intent only. Streaming
 follows while the main transcript is already at its bottom (48px tolerance).
-Reading above the bottom or expanding a report pauses following; keyboard-operable
+Reading above the bottom (including up a live thought) or expanding a report pauses
+following; scrolling inside tool or diff output does not. Keyboard-operable
 **Jump to latest** explicitly rejoins the latest projection and focuses the reading
 region. **New activity** reports observed native state/activity/completion changes,
 not an invented unread-message count. Captures/checkpoints, historical pagination

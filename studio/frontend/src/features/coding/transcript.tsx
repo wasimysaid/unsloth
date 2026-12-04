@@ -15,6 +15,7 @@ import {
   memo,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,6 +30,7 @@ import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
 import { SubagentRow } from "./subagent-card";
 import {
+  Fold,
   ReasoningReport,
   ToolReport,
   useArrivalBaseline,
@@ -397,6 +399,7 @@ function ActivityBlock({
   childView: ChildView | null;
 }) {
   const groupElement = useRef<HTMLDivElement>(null);
+  const rows = useId();
   const [revealing, setRevealing] = useState(false);
   const [open, toggle] = useDisclosure(block.key, block.live || revealing);
   const arrivals = useArrivals(
@@ -449,6 +452,7 @@ function ActivityBlock({
         <button
           type="button"
           aria-expanded={open}
+          aria-controls={rows}
           data-reading-control={`activity:${block.key}`}
           data-row-content=""
           onClick={toggle}
@@ -468,9 +472,9 @@ function ActivityBlock({
           </span>
         </button>
       </Arriving>
-      {open && (
-        <div className="min-w-0">
-          {block.items.map((item, index) => {
+      <Fold open={open} id={rows} className="min-w-0">
+        {() =>
+          block.items.map((item, index) => {
             const next = block.items[index + 1];
             return (
               <Arriving
@@ -488,9 +492,9 @@ function ActivityBlock({
                 />
               </Arriving>
             );
-          })}
-        </div>
-      )}
+          })
+        }
+      </Fold>
     </div>
   );
 }

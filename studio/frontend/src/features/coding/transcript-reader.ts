@@ -11,6 +11,9 @@ export interface ReadingState {
   newActivity: boolean;
 }
 const BOTTOM_SLOP = 48;
+const UPWARD_KEYS = ["ArrowUp", "PageUp", "Home"];
+/** Bounded live content (a streaming thought) whose tail follows with the transcript. */
+const TAIL = "[data-reading-tail]";
 
 export function atTranscriptBottom(
   viewport: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">,
@@ -32,6 +35,8 @@ export function createTranscriptReader(
   let activityVersion: number | null = null;
   let anchors: Anchor[] = [];
   let scrollTop = viewport.scrollTop;
+  let lastTop = viewport.scrollTop;
+  const tailTops = new WeakMap<Element, number>();
   let writtenTop: number | null = null;
   let readerScrollIntent = false;
   let focusKey: string | null = null;
@@ -76,13 +81,15 @@ export function createTranscriptReader(
   const topOf = (element: HTMLElement) =>
     element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
   const emit = () => changed({ away: !following, newActivity });
-  function capture(preferred?: HTMLElement) {
+  function forgetMovedFocus() {
     if (lostFocus?.isConnected && document.activeElement !== lostFocus) {
       focusKey = null;
       lostFocus = null;
     }
+  }
+  function capture(preferred?: HTMLElement, nodes = elements()) {
+    forgetMovedFocus();
     if (!content.querySelector("[data-reading-key]")) return;
-    const nodes = elements();
     const visible: Anchor[] = [];
     let preferredAnchor: Anchor | null = null;
     for (const [key, node] of nodes) {
@@ -111,36 +118,56 @@ export function createTranscriptReader(
   function write(top: number) {
     viewport.scrollTop = Math.max(0, top);
     writtenTop = viewport.scrollTop;
+    lastTop = writtenTop;
   }
-  function restore() {
-    if (disposed) return;
-    const nodes = elements();
-    if (!content.querySelector("[data-reading-key]")) return;
-    let anchorRestored = true;
-    if (following) write(viewport.scrollHeight);
-    else {
-      const anchor = anchors.find((anchor) => nodes.has(anchor.key));
-      const target = anchor ? nodes.get(anchor.key) : null;
-      write(
-        anchor && target
-          ? viewport.scrollTop + topOf(target) - anchor.top
-          : scrollTop,
-      );
-      // Controls and assistant-ui rows can commit separately. Removing an
-      // exhausted paging control can temporarily clamp scrollTop before the
-      // prepended rows mount; do not checkpoint that intermediate geometry.
-      anchorRestored =
-        !anchor || !target || Math.abs(topOf(target) - anchor.top) < 1;
+  function pinTails() {
+    for (const tail of content.querySelectorAll<HTMLElement>(TAIL)) {
+      tail.scrollTop = tail.scrollHeight;
+      tailTops.set(tail, tail.scrollTop);
     }
-    // Restore only focus that was actually lost with its row, not focus the user
-    // moved to the composer, picker, inspector, Settings or another control.
+  }
+  function release() {
+    if (!following) return;
+    following = false;
+    capture();
+    emit();
+  }
+  /** Following only writes the bottom; it never needs the reading anchors. */
+  function restore() {
+    if (disposed || !content.querySelector("[data-reading-key]")) return;
+    if (following) {
+      write(viewport.scrollHeight);
+      pinTails();
+      restoreFocus();
+      return;
+    }
+    const nodes = elements();
+    const anchor = anchors.find((anchor) => nodes.has(anchor.key));
+    const target = anchor ? nodes.get(anchor.key) : null;
+    write(
+      anchor && target
+        ? viewport.scrollTop + topOf(target) - anchor.top
+        : scrollTop,
+    );
+    // Controls and assistant-ui rows can commit separately. Removing an
+    // exhausted paging control can temporarily clamp scrollTop before the
+    // prepended rows mount; do not checkpoint that intermediate geometry.
+    const anchorRestored =
+      !anchor || !target || Math.abs(topOf(target) - anchor.top) < 1;
+    restoreFocus(nodes);
+    if (anchorRestored) capture(undefined, nodes);
+  }
+  // Restore only focus that was actually lost with its row, not focus the user
+  // moved to the composer, picker, inspector, Settings or another control.
+  function restoreFocus(nodes?: Map<string, HTMLElement>) {
+    forgetMovedFocus();
     if (
       focusKey &&
       lostFocus &&
       !lostFocus.isConnected &&
       document.activeElement === document.body
     ) {
-      const target = nodes.get(focusKey) ?? viewport;
+      const target = (nodes ?? elements()).get(focusKey) ?? viewport;
       restoringFocus = true;
       try {
         target.focus({ preventScroll: true });
@@ -149,7 +176,6 @@ export function createTranscriptReader(
       }
       lostFocus = target;
     }
-    if (anchorRestored) capture();
   }
   function schedule() {
     if (!frame)
@@ -159,8 +185,12 @@ export function createTranscriptReader(
       });
   }
   function onScroll(event: Event) {
-    // Nested tool/diff scrolling does not change main transcript intent.
-    if (event.target !== viewport) return;
+    if (event.target !== viewport) {
+      onTailScroll(event.target);
+      return;
+    }
+    const up = viewport.scrollTop < lastTop;
+    lastTop = viewport.scrollTop;
     // Empty/temporarily short reconstruction causes browser scroll clamping,
     // not a reader request to resume bottom-follow or clear activity.
     const busy = viewport.getAttribute("aria-busy") === "true";
@@ -176,10 +206,41 @@ export function createTranscriptReader(
     writtenTop = null;
     // Reader movement through retained busy content still updates anchors, but
     // temporary loading geometry can never admit following as a side effect.
-    following = !busy && !historicalWindow && atTranscriptBottom(viewport);
+    // Moving up within the bottom slop is still leaving it; only arriving
+    // downward resumes following. Clamps without reader intent are not reading.
+    following =
+      !busy &&
+      !historicalWindow &&
+      atTranscriptBottom(viewport) &&
+      !(up && readerScrollIntent);
     if (following) newActivity = false;
     capture();
     emit();
+  }
+  // Only reading up a live tail leaves following; other nested tool/diff
+  // scrolling does not change main transcript intent.
+  function onTailScroll(target: EventTarget | null) {
+    if (!(target instanceof HTMLElement) || !target.matches(TAIL)) return;
+    const prior = tailTops.get(target) ?? target.scrollTop;
+    tailTops.set(target, target.scrollTop);
+    if (readerScrollIntent && target.scrollTop < prior) release();
+  }
+  // Whether upward input leaves the transcript's tail: the nearest scroller that
+  // takes it is a live tail or the transcript itself. Tool output or a diff that
+  // can still scroll up, or does not chain at its top, keeps the input.
+  function leavesTail(target: EventTarget | null) {
+    for (
+      let node = target instanceof Element ? target : null;
+      node && node !== viewport;
+      node = node.parentElement
+    ) {
+      if (node.scrollHeight <= node.clientHeight) continue;
+      const style = getComputedStyle(node);
+      if (!/auto|scroll/.test(style.overflowY)) continue;
+      if (node.scrollTop > 0) return node.matches(TAIL);
+      if (style.overscrollBehaviorY !== "auto") return false;
+    }
+    return viewport.scrollTop > 0;
   }
   function onClick(event: Event) {
     const target =
@@ -213,22 +274,36 @@ export function createTranscriptReader(
             (event.key === " " && event.target.closest("button, summary")))))
     )
       return;
-    if (event.type === "pointerdown" && event.target !== viewport) return;
+    if (
+      event.type === "pointerdown" &&
+      event.target !== viewport &&
+      !(event.target instanceof Element && event.target.matches(TAIL))
+    )
+      return;
     // Explicit gestures remain reading intent even while a bounded page loads.
     writtenTop = null;
     readerScrollIntent = true;
+    // Upward input, over a nested thought too, leaves the tail before its
+    // scroll lands, so a restore in between cannot pull the reader back.
+    const upward =
+      (event instanceof WheelEvent && event.deltaY < 0) ||
+      (event instanceof KeyboardEvent &&
+        (UPWARD_KEYS.includes(event.key) ||
+          (event.key === " " && event.shiftKey)));
+    if (upward && leavesTail(event.target)) release();
   }
   function onScrollEnd() {
     readerScrollIntent = false;
   }
-  viewport.addEventListener("scroll", onScroll);
+  // Capture: nested scroll events do not bubble.
+  viewport.addEventListener("scroll", onScroll, true);
   viewport.addEventListener("click", onClick, true);
   viewport.addEventListener("focusin", onFocus);
   viewport.addEventListener("wheel", onIntent, { passive: true });
   viewport.addEventListener("touchstart", onIntent, { passive: true });
   viewport.addEventListener("keydown", onIntent);
   viewport.addEventListener("pointerdown", onIntent);
-  viewport.addEventListener("scrollend", onScrollEnd);
+  viewport.addEventListener("scrollend", onScrollEnd, true);
   const mutations = new MutationObserver(schedule);
   mutations.observe(content, {
     childList: true,
@@ -269,7 +344,10 @@ export function createTranscriptReader(
     },
     activity(version: number, viewingEarlier = false) {
       historicalWindow = viewingEarlier;
-      if (historicalWindow) following = false;
+      if (historicalWindow && following) {
+        following = false;
+        capture();
+      }
       if (activityVersion !== null && version !== activityVersion && !following)
         newActivity = true;
       activityVersion = version;
@@ -280,6 +358,7 @@ export function createTranscriptReader(
       following = true;
       newActivity = false;
       write(viewport.scrollHeight);
+      pinTails();
       viewport.focus({ preventScroll: true });
       capture();
       emit();
@@ -290,14 +369,14 @@ export function createTranscriptReader(
       if (frame) cancelAnimationFrame(frame);
       mutations.disconnect();
       sizes.disconnect();
-      viewport.removeEventListener("scroll", onScroll);
+      viewport.removeEventListener("scroll", onScroll, true);
       viewport.removeEventListener("click", onClick, true);
       viewport.removeEventListener("focusin", onFocus);
       viewport.removeEventListener("wheel", onIntent);
       viewport.removeEventListener("touchstart", onIntent);
       viewport.removeEventListener("keydown", onIntent);
       viewport.removeEventListener("pointerdown", onIntent);
-      viewport.removeEventListener("scrollend", onScrollEnd);
+      viewport.removeEventListener("scrollend", onScrollEnd, true);
     },
   };
 }

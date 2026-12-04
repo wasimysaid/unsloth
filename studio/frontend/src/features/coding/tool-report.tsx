@@ -101,6 +101,65 @@ export function useLatched<T>(value: T) {
   return latched;
 }
 
+/** Fold duration for a height: 220ms, lengthened so the page under a reader
+ * following the tail moves at most ~48px in a 60Hz frame (the easing's peak
+ * speed is 1.82x its mean), up to 600ms for a long tool burst. */
+const foldDuration = (height: number) =>
+  Math.min(600, Math.max(220, Math.ceil((height * 1.82 * 16.7) / 48)));
+
+/** Open content, rendered only while shown. Closing folds its height away
+ * before unmounting, so a group or thought that settles while the reader
+ * follows the tail glides instead of dropping the page (see `.coding-fold`;
+ * instant under reduced motion). Focus inside moves to the control that
+ * folds it (`aria-controls={id}`). */
+export function Fold({
+  open,
+  id,
+  children,
+  ...rest
+}: {
+  open: boolean;
+  id: string;
+  children: () => React.ReactNode;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "children">) {
+  const element = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
+  // `shown` re-runs the effect once hidden, so no cleanup holds the old node.
+  useLayoutEffect(() => {
+    const node = element.current;
+    if (open || !shown || !node) return;
+    if (node.contains(document.activeElement))
+      document
+        .querySelector<HTMLElement>(`[aria-controls="${CSS.escape(id)}"]`)
+        ?.focus({ preventScroll: true });
+    const height = node.offsetHeight;
+    node.style.setProperty("--fold-from", `${height}px`);
+    node.style.setProperty("--fold-duration", `${foldDuration(height)}ms`);
+    node.classList.add("coding-fold");
+    node.inert = true;
+    const folds = node.getAnimations();
+    if (!folds.length) {
+      setShown(false);
+      return;
+    }
+    let current = true;
+    void Promise.allSettled(folds.map((fold) => fold.finished)).then(() => {
+      if (current) setShown(false);
+    });
+    return () => {
+      current = false;
+      node.classList.remove("coding-fold");
+      node.inert = false;
+    };
+  }, [id, open, shown]);
+  return shown ? (
+    <div ref={element} id={id} {...rest}>
+      {children()}
+    </div>
+  ) : null;
+}
+
 /** Native `ToolDisplayKind` -> icon. Unknown kinds are a generic tool. */
 const kindIcons: Record<string, LucideIcon> = {
   shell: SquareTerminal,
@@ -298,11 +357,9 @@ function RailRow({
           className={`size-3.5 shrink-0 text-muted-foreground/70 transition-[transform,opacity] group-hover/row:opacity-100 group-focus-visible/row:opacity-100 ${open ? "rotate-90 opacity-100" : "opacity-0"}`}
         />
       </button>
-      {open && (
-        <div id={controls} className="min-w-0 pb-2">
-          {children}
-        </div>
-      )}
+      <Fold open={open} id={controls} className="min-w-0 pb-2">
+        {() => children}
+      </Fold>
     </div>
   );
 }
@@ -410,7 +467,8 @@ export function ToolReport({
   );
 }
 
-/** Public reasoning text. Live thinking stays open and follows its tail. */
+/** Public reasoning text. Live thinking stays open; the transcript reader
+ * follows its tail until the reader scrolls it up. */
 export function ReasoningReport({
   row,
   itemKey,
@@ -428,12 +486,7 @@ export function ReasoningReport({
 }) {
   const [open, toggle] = useDisclosure(itemKey, live);
   const detail = useId();
-  const body = useRef<HTMLDivElement>(null);
   const text = row.text ?? "";
-  useLayoutEffect(() => {
-    if (live && open && body.current)
-      body.current.scrollTop = body.current.scrollHeight;
-  }, [live, open, text]);
   return (
     <div
       className="min-w-0"
@@ -455,8 +508,8 @@ export function ReasoningReport({
         continuation={continuation}
       >
         <div
-          ref={body}
-          className="max-h-108 overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          data-reading-tail={live || undefined}
+          className="max-h-108 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Long public reasoning needs keyboard scrolling.
           tabIndex={0}
           onKeyDown={boundedContentKeyDown}
