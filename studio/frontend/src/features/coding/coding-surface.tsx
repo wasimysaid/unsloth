@@ -327,10 +327,7 @@ export function CodingSurface({
   const transcriptContent = useRef<HTMLDivElement>(null);
   const reader = useRef<TranscriptReader | null>(null);
   const historyScroll = useRef<HistoryScroll | null>(null);
-  const [historyRequest, setHistoryRequest] = useState<{
-    direction: HistoryDirection;
-    phase: "loading" | "failed";
-  } | null>(null);
+  const [failedEdge, setFailedEdge] = useState<HistoryDirection | null>(null);
   const [reading, setReading] = useState({ away: false, newActivity: false });
   useLayoutEffect(() => {
     if (!viewport.current || !transcriptContent.current) return;
@@ -361,22 +358,27 @@ export function CodingSurface({
         const current = run.getSnapshot();
         return {
           before: current.older,
-          after: current.newer,
+          after: current.newer || current.viewingEarlier,
           ready: current.connection === "connected",
           busy: current.loadingEarlier,
           error: pagingFailed,
         };
       },
       async (direction) => {
-        setHistoryRequest({ direction, phase: "loading" });
+        if (direction === "after" && !run.getSnapshot().newer) {
+          run.showLatest();
+          return;
+        }
+        setFailedEdge(null);
         reader.current?.pause();
         const result =
           direction === "before"
             ? await run.loadEarlier()
             : await run.loadNewer();
         pagingFailed = result === "failed";
-        setHistoryRequest(pagingFailed ? { direction, phase: "failed" } : null);
+        setFailedEdge(pagingFailed ? direction : null);
       },
+      { prefetchEarlier: true },
     );
     historyScroll.current = controller;
     return () => {
@@ -588,11 +590,11 @@ export function CodingSurface({
                       This conversation needs to be reopened from the sidebar.
                     </p>
                   )}
-                  {historyRequest?.direction === "before" && state && (
+                  {failedEdge === "before" && state && (
                     <HistoryEdge
                       direction="before"
-                      loading={historyRequest.phase === "loading"}
-                      error={historyRequest.phase === "failed"}
+                      loading={false}
+                      error
                       disabled={
                         state.loadingEarlier || state.connection !== "connected"
                       }
@@ -600,14 +602,6 @@ export function CodingSurface({
                         void historyScroll.current?.retry("before")
                       }
                     />
-                  )}
-                  {state?.viewingEarlier && (
-                    <p className="text-center text-xs text-muted-foreground">
-                      Viewing earlier messages
-                      {state.native?.active_request
-                        ? " · work is still running"
-                        : ""}
-                    </p>
                   )}
                   <DisclosureMemory value={disclosures}>
                     <AnswerFocus.Provider value={answerFocus}>
@@ -675,11 +669,11 @@ export function CodingSurface({
                       {run && <CommandFeedback state={state} run={run} />}
                     </div>
                   )}
-                  {historyRequest?.direction === "after" && state && (
+                  {failedEdge === "after" && state && (
                     <HistoryEdge
                       direction="after"
-                      loading={historyRequest.phase === "loading"}
-                      error={historyRequest.phase === "failed"}
+                      loading={false}
+                      error
                       disabled={
                         state.loadingEarlier || state.connection !== "connected"
                       }

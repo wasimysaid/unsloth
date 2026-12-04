@@ -780,8 +780,8 @@ and replayed already-observed positions do not themselves mark new activity.
 The authenticated bridge tags observations with an opaque native-process epoch;
 one ephemeral position watermark suppresses replay without suppressing unseen
 activity or low positions after an explicit runtime restart. Numeric usage-only
-state reconstruction is diagnostic, not unread content. Being at the
-bottom of a historical window is not being at the live transcript's bottom.
+state reconstruction is diagnostic, not unread content. Scrolling down at the
+newest edge of historical content rejoins the live projection.
 
 Native invocation and accepted request/question identities supply stable
 presentation keys without rewriting the native entry IDs. Anchors compensate for
@@ -792,9 +792,10 @@ branch rather than claiming it is still authoritative. Focus restoration does no
 steal focus from the composer, picker, inspector or Settings.
 
 Older/newer native pages are read at one immutable cut and merged into a bounded
-historical window. Opposite-edge eviction drops complete saved entries, discloses
-omitted content and leaves **Load earlier history**, **Load newer history** and
-**Jump to latest** access. The latest projection and historical reading window
+historical window. Moving up within two screens of the top requests the next
+older page without inserting a status row. Failed reads leave a Retry at
+the affected edge. Opposite-edge eviction drops complete saved entries; readers
+can scroll back to fetch them again or use **Jump to latest**. The latest projection and historical reading window
 are each bounded to 1000 rows / 2,097,152 measured JavaScript text/profile code
 units. While away, an ephemeral reading snapshot follows the displayed projection
 until eviction/reconnect requires freezing it. It is not a history database or a

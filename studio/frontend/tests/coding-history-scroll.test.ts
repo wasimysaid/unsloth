@@ -45,6 +45,7 @@ async function exercise(
     dispose: () => void;
     delay: (next: Promise<void>) => void;
   }) => Promise<void>,
+  prefetchEarlier = false,
 ) {
   const frames = new Map<number, FrameRequestCallback>();
   let frameId = 0;
@@ -89,6 +90,7 @@ async function exercise(
       else shown.push("newer");
       state.error = false;
     },
+    { prefetchEarlier },
   );
   try {
     await run({
@@ -117,6 +119,22 @@ async function exercise(
 }
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("the main reader prefetches one older page before reaching the top", async () => {
+  await exercise(async ({ viewport, directions, flush }) => {
+    viewport.scrollTop = 1200;
+    viewport.send("wheel", { deltaY: -40 });
+    flush();
+    assert.deepEqual(directions, []);
+    viewport.scrollTop = 990;
+    viewport.send("scroll");
+    await settle();
+    viewport.scrollTop = 600;
+    viewport.send("scroll");
+    flush();
+    assert.deepEqual(directions, ["before"]);
+  }, true);
+});
 
 test("only intentional movement near the matching edge loads history, not mounts or restored anchors", async () => {
   await exercise(async ({ viewport, shown, directions, flush }) => {

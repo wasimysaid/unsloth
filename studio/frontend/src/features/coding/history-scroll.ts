@@ -18,6 +18,7 @@ export function createHistoryScroll(
   viewport: HTMLElement,
   snapshot: () => HistoryScrollState,
   load: (direction: HistoryDirection) => Promise<void>,
+  { prefetchEarlier = false } = {},
 ) {
   let intent: HistoryDirection | "pointer" | null = null;
   let pending = false;
@@ -55,7 +56,8 @@ export function createHistoryScroll(
   }
 
   function check(direction = intent) {
-    if (direction === "before" && viewport.scrollTop <= EDGE_DISTANCE)
+    const before = prefetchEarlier ? Math.max(EDGE_DISTANCE, viewport.clientHeight * 2) : EDGE_DISTANCE;
+    if (direction === "before" && viewport.scrollTop <= before)
       void request("before");
     else if (
       direction === "after" &&
