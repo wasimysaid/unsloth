@@ -4908,7 +4908,7 @@ html[data-chat-font] .aui-root {
 	 * 1. content-visibility: auto flips between its 200px placeholder and real height. Do not restore
 	 *    it: WebKit below Safari 26 cannot find-in-page skipped content (webkit.org/b/283846).
 	 * 2. [data-sd-animate] replays its fade across the re-keyed block; disabled in code blocks only. */
-	.aui-thread-root [data-streamdown="code-block"] {
+	:is(.aui-thread-root, [data-coding-transcript]) [data-streamdown="code-block"] {
 		content-visibility: visible !important;
 		contain-intrinsic-size: none !important;
 	}

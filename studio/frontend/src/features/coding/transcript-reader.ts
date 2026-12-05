@@ -116,7 +116,13 @@ export function createTranscriptReader(
     }
   }
   function write(top: number) {
-    viewport.scrollTop = Math.max(0, top);
+    const next = Math.max(
+      0,
+      Math.min(top, viewport.scrollHeight - viewport.clientHeight),
+    );
+    // Assigning even the current offset interrupts WebKit's native scroll animation.
+    if (Math.abs(next - viewport.scrollTop) < 1) return;
+    viewport.scrollTop = next;
     writtenTop = viewport.scrollTop;
     lastTop = writtenTop;
   }
@@ -352,6 +358,18 @@ export function createTranscriptReader(
         newActivity = true;
       activityVersion = version;
       emit();
+    },
+    /** A gesture that ended at the live bottom resumes following where the
+     * reader is, without moving focus the way Jump to latest does. */
+    follow() {
+      if (!atTranscriptBottom(viewport)) return;
+      historicalWindow = false;
+      following = true;
+      newActivity = false;
+      // Swapping in the latest rows can clamp upward; the finished gesture is not reading up.
+      readerScrollIntent = false;
+      emit();
+      schedule();
     },
     jump() {
       historicalWindow = false;

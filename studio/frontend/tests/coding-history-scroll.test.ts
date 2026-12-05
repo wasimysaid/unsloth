@@ -40,6 +40,7 @@ async function exercise(
     state: HistoryScrollState;
     shown: string[];
     directions: HistoryDirection[];
+    released: HistoryDirection[];
     flush: () => void;
     retry: (direction: HistoryDirection) => Promise<void>;
     dispose: () => void;
@@ -77,12 +78,14 @@ async function exercise(
   };
   const shown = ["current"];
   const directions: HistoryDirection[] = [];
+  const released: HistoryDirection[] = [];
   let delayed: Promise<void> | null = null;
   const controller = createHistoryScroll(
     viewport as unknown as HTMLElement,
     () => state,
-    async (direction) => {
+    async (direction, thumb) => {
       directions.push(direction);
+      if (thumb) released.push(direction);
       const next = delayed;
       delayed = null;
       if (next) await next;
@@ -98,6 +101,7 @@ async function exercise(
       state,
       shown,
       directions,
+      released,
       flush() {
         const callbacks = [...frames.values()];
         frames.clear();
@@ -380,9 +384,10 @@ test("nested tool scrolling, editable keys and button Space do not page the oute
 
 test("scrollbar movement loads the reached edge and disposal cancels queued reads", async () => {
   await exercise(async ({ viewport, shown, flush, dispose }) => {
-    viewport.send("pointerdown");
+    viewport.send("pointerdown", { pointerType: "mouse" });
     viewport.scrollTop = 10;
     viewport.send("scroll");
+    viewport.send("pointerup");
     await settle();
     assert.deepEqual(shown, ["earlier", "current"]);
     viewport.send("wheel", { deltaY: -10 });
@@ -392,4 +397,72 @@ test("scrollbar movement loads the reached edge and disposal cancels queued read
     await settle();
     assert.deepEqual(shown, ["earlier", "current"]);
   });
+});
+
+test("a held scrollbar thumb pages on release from the edge it ended near, through pauses and reversals", async () => {
+  await exercise(async ({ viewport, directions, released, flush }) => {
+    viewport.send("pointerdown", { pointerType: "mouse" });
+    viewport.scrollTop = 300;
+    viewport.send("scroll");
+    viewport.send("scrollend");
+    viewport.scrollTop = 10;
+    viewport.send("scroll");
+    flush();
+    await settle();
+    assert.deepEqual(directions, []);
+    viewport.send("pointerup");
+    await settle();
+    assert.deepEqual(directions, ["before"]);
+    // Restoration scrolls and a stray release after the read add no page.
+    viewport.scrollTop = 900;
+    viewport.send("scroll");
+    viewport.send("scrollend");
+    viewport.send("pointerup");
+    flush();
+    await settle();
+    assert.deepEqual(directions, ["before"]);
+    viewport.send("pointerdown", { pointerType: "mouse" });
+    viewport.scrollTop = 600;
+    viewport.send("scroll");
+    viewport.send("scrollend");
+    viewport.scrollTop = 1500;
+    viewport.send("scroll");
+    viewport.send("pointerup");
+    await settle();
+    assert.deepEqual(directions, ["before", "after"]);
+    assert.deepEqual(released, ["before", "after"]);
+    viewport.send("wheel", { deltaY: 40 });
+    flush();
+    await settle();
+    assert.deepEqual(
+      released,
+      ["before", "after"],
+      "wheel paging is not a release",
+    );
+  }, true);
+});
+
+test("a cancelled thumb press neither pages nor completes the drag", async () => {
+  await exercise(async ({ viewport, directions, flush }) => {
+    viewport.send("pointerdown", { pointerType: "mouse" });
+    viewport.scrollTop = 1500;
+    viewport.send("scroll");
+    viewport.send("pointercancel");
+    viewport.send("pointerup");
+    viewport.send("scrollend");
+    flush();
+    await settle();
+    assert.deepEqual(directions, []);
+  });
+});
+
+test("a wheel after a thumb release the page missed still prefetches", async () => {
+  await exercise(async ({ viewport, directions, flush }) => {
+    viewport.send("pointerdown", { pointerType: "mouse" });
+    viewport.scrollTop = 900;
+    viewport.send("scroll");
+    viewport.send("wheel", { deltaY: -40 });
+    flush();
+    assert.deepEqual(directions, ["before"]);
+  }, true);
 });

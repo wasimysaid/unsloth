@@ -364,9 +364,11 @@ export function CodingSurface({
           error: pagingFailed,
         };
       },
-      async (direction) => {
+      async (direction, released) => {
         if (direction === "after" && !run.getSnapshot().newer) {
           run.showLatest();
+          // A released thumb cannot move further; wheel and keys can keep scrolling.
+          if (released) reader.current?.follow();
           return;
         }
         setFailedEdge(null);
@@ -574,6 +576,7 @@ export function CodingSurface({
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:outline-none"
                 style={{ overflowAnchor: "none" }}
                 data-testid="coding-transcript"
+                data-coding-transcript=""
                 aria-label="Coding transcript"
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: Main reading viewport needs keyboard scrolling and jump focus.
                 tabIndex={0}

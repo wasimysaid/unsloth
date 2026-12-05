@@ -157,3 +157,144 @@ test("paging preserves prepend anchors and restores lost focus when a child wind
     }
   }
 });
+
+test("a thumb released at the live bottom resumes following without taking focus", () => {
+  let rows: Box[] = [];
+  const listeners = new Map<string, (event: unknown) => void>();
+  const frames: FrameRequestCallback[] = [];
+  class Box {
+    isConnected = true;
+    clientHeight = 500;
+    scrollHeight = 3000;
+    private top = 0;
+    offset: number;
+    dataset: Record<string, string>;
+    constructor(offset = 0, dataset: Record<string, string> = {}) {
+      this.offset = offset;
+      this.dataset = dataset;
+    }
+    get scrollTop() {
+      return this.top;
+    }
+    set scrollTop(value: number) {
+      this.top = Math.max(
+        0,
+        Math.min(this.scrollHeight - this.clientHeight, value),
+      );
+    }
+    getBoundingClientRect() {
+      return {
+        top: this === viewport ? 0 : this.offset - viewport.scrollTop,
+        height: 80,
+      };
+    }
+    getClientRects() {
+      return [this.getBoundingClientRect()];
+    }
+    querySelector() {
+      return rows[0] ?? null;
+    }
+    querySelectorAll(selector: string) {
+      return this === content && selector === "[data-reading-key]" ? rows : [];
+    }
+    closest() {
+      return null;
+    }
+    getAttribute() {
+      return null;
+    }
+    matches() {
+      return false;
+    }
+    addEventListener(name: string, listener: (event: unknown) => void) {
+      listeners.set(name, listener);
+    }
+    removeEventListener(name: string) {
+      listeners.delete(name);
+    }
+    focus() {
+      documentState.activeElement = this;
+    }
+  }
+  const viewport = new Box();
+  const content = new Box();
+  const composer = new Box();
+  const documentState = { body: new Box(), activeElement: composer };
+  const send = (type: string) =>
+    listeners.get(type)?.({ type, target: viewport });
+  const prior = new Map<string, PropertyDescriptor | undefined>();
+  for (const [name, value] of Object.entries({
+    document: documentState,
+    Element: Box,
+    HTMLElement: Box,
+    KeyboardEvent: class {},
+    WheelEvent: class {},
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    cancelAnimationFrame: () => {},
+  })) {
+    prior.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  }
+  let reader: ReturnType<typeof createTranscriptReader> | undefined;
+  try {
+    rows = [new Box(2400, { readingKey: "last-saved" })];
+    viewport.scrollTop = 1000;
+    const away: boolean[] = [];
+    reader = createTranscriptReader(
+      viewport as unknown as HTMLElement,
+      content as unknown as HTMLElement,
+      (state) => away.push(state.away),
+    );
+    reader.activity(1, true);
+    reader.follow();
+    assert.equal(
+      reader.following,
+      false,
+      "a release above the bottom keeps the paragraph",
+    );
+
+    send("pointerdown");
+    viewport.scrollTop = 2500;
+    send("scroll");
+    assert.equal(
+      reader.following,
+      false,
+      "the historical bottom is not the live bottom",
+    );
+    reader.follow();
+    assert.equal(reader.following, true);
+    assert.equal(away.at(-1), false);
+    assert.equal(documentState.activeElement, composer);
+
+    // Swapping the historical window for the latest rows clamps upward first.
+    viewport.scrollHeight = 2800;
+    viewport.scrollTop = 2500;
+    send("scroll");
+    assert.equal(reader.following, true);
+
+    reader.activity(2, false);
+    viewport.scrollHeight = 3200;
+    for (const frame of frames.splice(0)) frame(0);
+    assert.equal(viewport.scrollTop, 2700, "the next reply chunk is followed");
+    assert.equal(documentState.activeElement, composer);
+  } finally {
+    reader?.dispose();
+    for (const [name, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});

@@ -781,7 +781,9 @@ The authenticated bridge tags observations with an opaque native-process epoch;
 one ephemeral position watermark suppresses replay without suppressing unseen
 activity or low positions after an explicit runtime restart. Numeric usage-only
 state reconstruction is diagnostic, not unread content. Scrolling down at the
-newest edge of historical content rejoins the live projection.
+newest edge of historical content rejoins the live projection. Releasing the
+scrollbar thumb there also resumes following without moving focus; if newer saved
+pages remain, the release loads the next one and keeps the paragraph instead.
 
 Native invocation and accepted request/question identities supply stable
 presentation keys without rewriting the native entry IDs. Anchors compensate for
@@ -793,7 +795,9 @@ steal focus from the composer, picker, inspector or Settings.
 
 Older/newer native pages are read at one immutable cut and merged into a bounded
 historical window. Moving up within two screens of the top requests the next
-older page without inserting a status row. Failed reads leave a Retry at
+older page without inserting a status row; a held scrollbar thumb requests it on
+release, so the range never moves under the pointer. A cancelled press loads
+nothing. Failed reads leave a Retry at
 the affected edge. Opposite-edge eviction drops complete saved entries; readers
 can scroll back to fetch them again or use **Jump to latest**. The latest projection and historical reading window
 are each bounded to 1000 rows / 2,097,152 measured JavaScript text/profile code
