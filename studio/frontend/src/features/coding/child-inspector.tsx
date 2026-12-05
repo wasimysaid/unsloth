@@ -182,7 +182,10 @@ export function ChildInspector({ view }: { view: ChildView }) {
     presentation?.turns ? `${presentation.turns} turns` : null,
     presentation?.tool_uses ? `${presentation.tool_uses} tool uses` : null,
   ].filter(Boolean);
-  const blocks = projection.project(inspection.rows, { kind: "historical" });
+  const blocks = projection.project(inspection.rows, {
+    kind: "historical",
+    trimmed: live,
+  });
   // The retained result usually is the child's last reply; show it once.
   const lastReply = [...inspection.rows]
     .reverse()

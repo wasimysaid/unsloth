@@ -221,8 +221,11 @@ test("live preview text renders through the streaming parser with its unfinished
   assert.match(heading, /<strong|data-streamdown="strong"/);
   assert.doesNotMatch(heading, /\*\*/);
   assert.match(live("run `npm i"), /data-streamdown="inline-code"/);
-  // New words fade in; settled text has no animation wrappers.
-  assert.match(heading, /data-sd-animate/);
+  // Streamed text shows at once, in reading order, and a remount has nothing to replay.
+  const burst = live("Intro words\n\n- one two three\n- four\n\n`npm run build`");
+  assert.match(burst, /Intro words/);
+  assert.match(burst, /<li[^>]*>one two three<\/li>/);
+  assert.doesNotMatch(burst, /data-sd-animate|sd-fadeIn/);
   const settled = renderToStaticMarkup(
     React.createElement(MarkdownPreview, {
       markdown: "## Tour\n\nThe **bold claim**",

@@ -564,7 +564,8 @@ test("arrival motion is disabled under both reduced-motion settings", async () =
     fs.readFileSync(new URL("../src/index.css", import.meta.url), "utf8"),
   );
   for (const block of [
-    css.slice(css.indexOf("@media (prefers-reduced-motion: reduce) {\n\t.coding-shimmer")),
+    // Settings > Reduce motion: Off (html.force-motion) opts out of the OS rule.
+    css.slice(css.indexOf("@media (prefers-reduced-motion: reduce) {\n\thtml:not(.force-motion)\n\t\t:is(\n\t\t\t.coding-shimmer")),
     css.slice(css.indexOf("html.force-reduced-motion\n\t:is(\n\t\t.coding-shimmer")),
   ]) {
     const rule = block.slice(0, block.indexOf("}"));
@@ -573,6 +574,7 @@ test("arrival motion is disabled under both reduced-motion settings", async () =
       ".coding-arrive [data-rail-in]",
       ".coding-arrive [data-row-content]",
       "[data-rail-continue][data-arriving]",
+      ".coding-fold",
     ])
       assert.ok(rule.includes(selector), `${selector} in ${rule}`);
     assert.match(block, /animation: none/);

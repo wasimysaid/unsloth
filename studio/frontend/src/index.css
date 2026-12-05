@@ -4908,7 +4908,7 @@ html[data-chat-font] .aui-root {
 	 * 1. content-visibility: auto flips between its 200px placeholder and real height. Do not restore
 	 *    it: WebKit below Safari 26 cannot find-in-page skipped content (webkit.org/b/283846).
 	 * 2. [data-sd-animate] replays its fade across the re-keyed block; disabled in code blocks only. */
-	.aui-thread-root [data-streamdown="code-block"] {
+	:is(.aui-thread-root, [data-coding-transcript]) [data-streamdown="code-block"] {
 		content-visibility: visible !important;
 		contain-intrinsic-size: none !important;
 	}
@@ -7104,12 +7104,33 @@ html[data-find-bar-open] [data-sonner-toaster][data-y-position="top"] {
 		transform: translateY(4px);
 	}
 }
+/* Closing content folds its measured height (see Fold). Symmetric easing and a
+   duration that grows with that height keep any one frame's shift small while
+   the reader follows the tail. */
+.coding-fold {
+	overflow: hidden;
+	animation: coding-fold var(--fold-duration, 220ms) cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes coding-fold {
+	from {
+		height: var(--fold-from);
+	}
+	to {
+		height: 0;
+		padding-block: 0;
+		opacity: 0;
+	}
+}
 @media (prefers-reduced-motion: reduce) {
-	.coding-shimmer,
-	.coding-arrive,
-	.coding-arrive [data-rail-in],
-	.coding-arrive [data-row-content],
-	[data-rail-continue][data-arriving] {
+	html:not(.force-motion)
+		:is(
+			.coding-shimmer,
+			.coding-arrive,
+			.coding-arrive [data-rail-in],
+			.coding-arrive [data-row-content],
+			[data-rail-continue][data-arriving],
+			.coding-fold
+		) {
 		animation: none;
 	}
 }
@@ -7119,7 +7140,8 @@ html.force-reduced-motion
 		.coding-arrive,
 		.coding-arrive [data-rail-in],
 		.coding-arrive [data-row-content],
-		[data-rail-continue][data-arriving]
+		[data-rail-continue][data-arriving],
+		.coding-fold
 	) {
 	animation: none !important;
 }

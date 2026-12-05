@@ -20,6 +20,7 @@ import {
   LITERAL_LINK_REMEND,
   hasIncompleteLinkRepair,
   markdownRenderKey,
+  withoutStreamdownAnimationPlugin,
 } from "@/components/assistant-ui/streaming-render-schedule";
 import { math } from "@streamdown/math";
 import { mermaid } from "@/components/assistant-ui/mermaid-plugin";
@@ -31,7 +32,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
+import { Block, type BlockProps, Streamdown } from "streamdown";
 import { INERT_MARKDOWN_COMPONENTS } from "./inert-components";
 import "katex/dist/katex.min.css";
 
@@ -61,8 +62,19 @@ const INERT_COMPONENTS = {
   ...INERT_MARKDOWN_COMPONENTS,
   table: StaticMarkdownTable,
 };
-// New words fade in; settled blocks are memoised and never redrawn.
-const STREAMING_FADE = { animation: "fadeIn", duration: 160, sep: "word" } as const;
+// Streamdown commits `animated` blocks directly; otherwise a steady stream can starve its
+// transition. Text itself never fades: faded words lag text already shown and replay on remount.
+const DIRECT_UPDATES = { duration: 0, stagger: 0 } as const;
+const UnanimatedBlock = memo((props: BlockProps) => (
+  <Block
+    {...props}
+    animatePlugin={null}
+    rehypePlugins={withoutStreamdownAnimationPlugin(
+      props.rehypePlugins,
+      props.animatePlugin,
+    )}
+  />
+));
 
 type MarkdownPreviewProps = {
   markdown: string;
@@ -137,7 +149,8 @@ function MarkdownPreviewImpl({
                   : undefined,
                 parseMarkdownIntoBlocksFn: incremental?.parseMarkdownIntoBlocks,
                 isAnimating: true,
-                animated: STREAMING_FADE,
+                animated: DIRECT_UPDATES,
+                BlockComponent: UnanimatedBlock,
               })}
           plugins={plugins}
           rehypePlugins={REHYPE_PLUGINS}
