@@ -678,6 +678,16 @@ transcript's first populated frame, history pages, reopened or remounted groups,
 settled groups and the live-to-saved swap (same invocation key) stay still.
 Thinking rows never arrive, since their live and saved identities differ. Both
 OS reduced motion and Studio's reduced-motion setting turn the reveal off. A fast tool keeps its group open until the connector finishes drawing. The reader can still collapse it immediately.
+Closing a group or row (automatically when it settles, or by the reader) folds
+its height away over 220ms and then unmounts, inert meanwhile, so a following
+transcript glides instead of dropping; reduced motion folds at once. Focus inside
+moves to the control that folds it. A closed group renders no rows.
+
+Reply Copy sits only under text that ends its own request's turn. Text followed
+by that request's tool work, or by a plan (the plan answers), is not the reply,
+even when the turn then stops without one; a later request whose prompt has no
+public text does not take Copy from the earlier reply. A historical page trimmed
+before newer history or running work never finishes its last turn.
 
 A delegation launch
 (native `agent` tool) is one quiet **Agent** row on the activity-header column
@@ -687,7 +697,8 @@ is disabled only when there is no exact identity to inspect. Calls about an agen
 stay ordinary rows with their output, and a later lifecycle record of a launched
 attempt adds no second row. Inputs with no public text (delivered agent results) render nothing.
 Streaming replies use `MarkdownPreview streaming`: the shared incremental parse of
-only the growing tail, repaired unfinished syntax and a short fade for new words.
+only the growing tail and repaired unfinished syntax. Text never fades in: it
+shows in reading order whatever its Markdown kind, and a remount replays nothing.
 A **Working…** line with elapsed time shows while a request runs and nothing
 streams at the tail.
 
@@ -760,7 +771,8 @@ the route also starts a new conversation, which is the way in from the icon rail
 
 `transcript-reader.ts` retains viewport geometry and focus intent only. Streaming
 follows while the main transcript is already at its bottom (48px tolerance).
-Reading above the bottom or expanding a report pauses following; keyboard-operable
+Reading above the bottom (including up a live thought) or expanding a report pauses
+following; scrolling inside tool or diff output does not. Keyboard-operable
 **Jump to latest** explicitly rejoins the latest projection and focuses the reading
 region. **New activity** reports observed native state/activity/completion changes,
 not an invented unread-message count. Captures/checkpoints, historical pagination
@@ -768,8 +780,10 @@ and replayed already-observed positions do not themselves mark new activity.
 The authenticated bridge tags observations with an opaque native-process epoch;
 one ephemeral position watermark suppresses replay without suppressing unseen
 activity or low positions after an explicit runtime restart. Numeric usage-only
-state reconstruction is diagnostic, not unread content. Being at the
-bottom of a historical window is not being at the live transcript's bottom.
+state reconstruction is diagnostic, not unread content. Scrolling down at the
+newest edge of historical content rejoins the live projection. Releasing the
+scrollbar thumb there also resumes following without moving focus; if newer saved
+pages remain, the release loads the next one and keeps the paragraph instead.
 
 Native invocation and accepted request/question identities supply stable
 presentation keys without rewriting the native entry IDs. Anchors compensate for
@@ -780,9 +794,12 @@ branch rather than claiming it is still authoritative. Focus restoration does no
 steal focus from the composer, picker, inspector or Settings.
 
 Older/newer native pages are read at one immutable cut and merged into a bounded
-historical window. Opposite-edge eviction drops complete saved entries, discloses
-omitted content and leaves **Load earlier history**, **Load newer history** and
-**Jump to latest** access. The latest projection and historical reading window
+historical window. Moving up within two screens of the top requests the next
+older page without inserting a status row; a held scrollbar thumb requests it on
+release, so the range never moves under the pointer. A cancelled press loads
+nothing. Failed reads leave a Retry at
+the affected edge. Opposite-edge eviction drops complete saved entries; readers
+can scroll back to fetch them again or use **Jump to latest**. The latest projection and historical reading window
 are each bounded to 1000 rows / 2,097,152 measured JavaScript text/profile code
 units. While away, an ephemeral reading snapshot follows the displayed projection
 until eviction/reconnect requires freezing it. It is not a history database or a

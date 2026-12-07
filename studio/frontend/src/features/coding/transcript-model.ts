@@ -11,10 +11,12 @@ import type { CodingRow } from "./run-types.ts";
 import { pendingImageCount } from "./pending-submission.ts";
 
 /** The native window the rows belong to. Only the latest window has a live
- * tail; a frozen historical reading window never infers liveness. */
+ * tail; a frozen historical reading window never infers liveness. A trimmed
+ * window ends before newer history or running work, so its last turn may be
+ * unfinished. */
 export type TranscriptWindow =
   | { kind: "latest"; activeRequest: string | null }
-  | { kind: "historical" };
+  | { kind: "historical"; trimmed: boolean };
 export const latestWindow = (
   activeRequest: string | null = null,
 ): TranscriptWindow => ({ kind: "latest", activeRequest });
@@ -22,7 +24,10 @@ export const transcriptWindow = (
   state: CodingRunState | null,
 ): TranscriptWindow =>
   state?.viewingEarlier
-    ? { kind: "historical" }
+    ? {
+        kind: "historical",
+        trimmed: state.newer || Boolean(state.native?.active_request),
+      }
     : latestWindow(state?.native?.active_request ?? null);
 
 export interface PendingUserMessage {
@@ -398,10 +403,17 @@ export function projectTranscript(
   const active = latest ? window.activeRequest : null;
   let promptRequest: string | null = null;
   let lastProse = -1;
+  const ownerOf = (index: number) => {
+    const prose = blocks[index];
+    return prose?.kind === "prose"
+      ? (prose.row.request_id ?? promptRequest)
+      : null;
+  };
   const finishTurn = (atTail: boolean) => {
     const prose = blocks[lastProse];
     if (prose?.kind !== "prose") return;
-    const owner = prose.row.request_id ?? promptRequest;
+    if (atTail && window.kind === "historical" && window.trimmed) return;
+    const owner = ownerOf(lastProse);
     if (active && (owner === active || (atTail && owner == null))) return;
     blocks[lastProse] = { ...prose, turnEnd: true };
   };
@@ -412,6 +424,23 @@ export function projectTranscript(
       lastProse = -1;
     } else if (block.kind === "prose") {
       lastProse = index;
+    } else if (block.kind === "plan") {
+      // The plan answers its turn; text before it is the lead-in.
+      lastProse = -1;
+    } else if (
+      lastProse >= 0 &&
+      (block.kind === "activity" ||
+        block.kind === "semantic" ||
+        block.kind === "child")
+    ) {
+      // Work of the text's own request means the text was not its reply. A
+      // later request's work (its prompt may be hidden) leaves that reply be.
+      const owner = ownerOf(lastProse);
+      const request =
+        block.kind === "activity"
+          ? block.items[0].row.request_id
+          : block.row.request_id;
+      if (owner == null || request == null || owner === request) lastProse = -1;
     }
   }
   finishTurn(true);
@@ -436,8 +465,9 @@ export function createTranscriptProjection() {
   let byKey = new Map<string, TranscriptBlock>();
   const same = (a: TranscriptWindow | null, b: TranscriptWindow) =>
     a?.kind === b.kind &&
-    (a.kind === "historical" ||
-      (b.kind === "latest" && a.activeRequest === b.activeRequest));
+    (a.kind === "historical"
+      ? b.kind === "historical" && a.trimmed === b.trimmed
+      : b.kind === "latest" && a.activeRequest === b.activeRequest);
   return {
     project(next: readonly CodingRow[], window: TranscriptWindow) {
       if (next === rows && same(shown, window)) return blocks;

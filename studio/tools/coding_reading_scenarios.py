@@ -626,7 +626,7 @@ def _run_synthetic_history(page, base, entry_url, conversation, transcript, evid
                 # Reconstructing retained history must not lose reading focus.
                 expect(transcript).to_have_attribute("aria-busy", "true")
                 expect(transcript).to_be_focused()
-                expect(transcript).to_contain_text("Viewing earlier messages")
+                expect(latest_action()).to_be_visible()
                 reconnect_probe = False
             response = route.fetch(timeout=60000)
             assert response.ok
@@ -716,7 +716,7 @@ def _run_synthetic_history(page, base, entry_url, conversation, transcript, evid
                 transcript.press("Control+Home")
             assert delayed.value.ok and not pending_jump
             expect(transcript).to_have_attribute("aria-busy", "false", timeout=60000)
-            expect(transcript).not_to_contain_text("Viewing earlier messages")
+            expect(latest_action()).to_have_count(0)
             expect(transcript.locator("[data-native-entry]").first).to_have_attribute("data-native-entry", history_id(start))
             assert measure("reading-SYNTHETIC-" + size + "-pending-jump-settled")["bottomGap"] <= POSITION_TOLERANCE
             no_unread()
@@ -738,7 +738,7 @@ def _run_synthetic_history(page, base, entry_url, conversation, transcript, evid
                 expected = history_id(max(0, start - (index + 1) * PAGE_ROWS))
                 expect(transcript.locator("[data-native-entry]").first).to_have_attribute("data-native-entry", expected)
             expect(transcript).to_contain_text("SYNTHETIC bounded reading history 0000")
-            expect(transcript).to_contain_text("Viewing earlier messages")
+            expect(latest_action()).to_be_visible()
             expect(page.get_by_role("button", name="Load newer messages", exact=True)).to_have_count(0)
             snapshot(page, "reading-SYNTHETIC-oldest-" + size)
             forward_count = 0

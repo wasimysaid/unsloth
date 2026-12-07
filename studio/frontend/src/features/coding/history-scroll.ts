@@ -17,7 +17,9 @@ const EDGE_DISTANCE = 96;
 export function createHistoryScroll(
   viewport: HTMLElement,
   snapshot: () => HistoryScrollState,
-  load: (direction: HistoryDirection) => Promise<void>,
+  /** `released`: a scrollbar thumb was let go at this edge, ending the gesture. */
+  load: (direction: HistoryDirection, released: boolean) => Promise<void>,
+  { prefetchEarlier = false } = {},
 ) {
   let intent: HistoryDirection | "pointer" | null = null;
   let pending = false;
@@ -26,8 +28,14 @@ export function createHistoryScroll(
   let frame = 0;
   let top = viewport.scrollTop;
   let touchY: number | null = null;
+  // A mouse press on the native scrollbar: one gesture through pauses and reversals.
+  let held = false;
 
-  async function request(direction: HistoryDirection, explicit = false) {
+  async function request(
+    direction: HistoryDirection,
+    explicit = false,
+    released = false,
+  ) {
     const state = snapshot();
     if (
       disposed ||
@@ -43,7 +51,7 @@ export function createHistoryScroll(
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     try {
-      await load(direction);
+      await load(direction, released);
       failed = false;
     } catch {
       failed = true;
@@ -54,18 +62,24 @@ export function createHistoryScroll(
     }
   }
 
-  function check(direction = intent) {
-    if (direction === "before" && viewport.scrollTop <= EDGE_DISTANCE)
-      void request("before");
+  function check(direction = intent, released = false) {
+    // Paging moves the range under a held thumb, which the engine then snaps back
+    // under the pointer. Page from the edge the drag ended near on release.
+    if (held) return;
+    const before = prefetchEarlier ? Math.max(EDGE_DISTANCE, viewport.clientHeight * 2) : EDGE_DISTANCE;
+    if (direction === "before" && viewport.scrollTop <= before)
+      void request("before", false, released);
     else if (
       direction === "after" &&
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <=
         EDGE_DISTANCE
     )
-      void request("after");
+      void request("after", false, released);
   }
 
   function engage(direction: HistoryDirection) {
+    // Wheel, keys and touch also end a press whose release the page never saw.
+    held = false;
     if (pending || disposed) return;
     intent = direction;
     if (frame) cancelAnimationFrame(frame);
@@ -131,13 +145,28 @@ export function createHistoryScroll(
   }
 
   function onPointer(event: PointerEvent) {
-    if (!pending && event.target === viewport) intent = "pointer";
+    if (event.target !== viewport) return;
+    held = event.pointerType === "mouse";
+    if (!pending) intent = "pointer";
+  }
+
+  function onRelease() {
+    if (!held) return;
+    held = false;
+    check(intent, true);
+  }
+
+  // A cancelled press is not a finished drag: it neither pages nor resumes following.
+  function onCancel() {
+    if (!held) return;
+    held = false;
+    intent = null;
   }
 
   function onScroll(event: Event) {
     if (event.target !== viewport) return;
     const next = viewport.scrollTop;
-    if (intent === "pointer" && next !== top)
+    if ((intent === "pointer" || held) && next !== top)
       intent = next < top ? "before" : "after";
     const movingTowardEdge =
       (intent === "before" && next < top) || (intent === "after" && next > top);
@@ -149,7 +178,7 @@ export function createHistoryScroll(
     if (event.target !== viewport) return;
     // Smooth keyboard scrolling can finish before its final scroll event.
     check();
-    intent = null;
+    if (!held) intent = null;
   }
 
   viewport.addEventListener("wheel", onWheel, { passive: true });
@@ -159,6 +188,9 @@ export function createHistoryScroll(
   viewport.addEventListener("pointerdown", onPointer);
   viewport.addEventListener("scroll", onScroll);
   viewport.addEventListener("scrollend", onScrollEnd);
+  const releases = viewport.ownerDocument?.defaultView ?? viewport;
+  releases.addEventListener("pointerup", onRelease, true);
+  releases.addEventListener("pointercancel", onCancel, true);
 
   return {
     retry: (direction: HistoryDirection) => request(direction, true),
@@ -172,6 +204,8 @@ export function createHistoryScroll(
       viewport.removeEventListener("pointerdown", onPointer);
       viewport.removeEventListener("scroll", onScroll);
       viewport.removeEventListener("scrollend", onScrollEnd);
+      releases.removeEventListener("pointerup", onRelease, true);
+      releases.removeEventListener("pointercancel", onCancel, true);
     },
   };
 }

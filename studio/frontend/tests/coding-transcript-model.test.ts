@@ -356,6 +356,61 @@ test("live state: the running tail opens, settled work does not; turn ends only 
   );
 });
 
+test("Copy follows only text that ends its turn, not text that tool work followed", () => {
+  const worked = [
+    user("u1", "one"),
+    text("t1", "Confirmed. Now the walking sequence:", "one"),
+    tool("a", { request: "one", kind: "shell" }),
+    thought("r", "Next step", "one"),
+  ];
+  const ends = (rows: CodingRow[]) =>
+    projectTranscript(rows, latestWindow())
+      .filter((block) => block.kind === "prose")
+      .map((block) => block.kind === "prose" && block.turnEnd);
+  assert.deepEqual(ends(worked), [false], "a turn stopped after tools has no finished reply");
+  assert.deepEqual(
+    ends([...worked, text("t2", "All flows pass.", "one")]),
+    [false, true],
+  );
+  assert.deepEqual(
+    ends([...worked, user("u2", "two"), text("t3", "Done", "two")]),
+    [false, true],
+  );
+  // A request whose prompt has no public text starts with no user block.
+  const hiddenPrompt = [
+    user("u3", "three"),
+    text("t4", "Finished three.", "three"),
+    { id: "u4", kind: "user", text: "", request_id: "four" } satisfies CodingRow,
+    thought("r4", "Working on four", "four"),
+  ];
+  const later = projectTranscript(hiddenPrompt, latestWindow("four"));
+  assert.equal(
+    later.find((block) => block.kind === "prose")?.kind === "prose" &&
+      later.find((block) => block.kind === "prose")?.turnEnd,
+    true,
+    "a later request's work leaves the finished reply's Copy",
+  );
+});
+
+test("a trimmed historical page never finishes its last turn", () => {
+  const rows = [user("u1", "one"), text("t1", "Partial answer so f", "one")];
+  const lastProseEndsTurn = (trimmed: boolean) => {
+    const last = projectTranscript(rows, { kind: "historical", trimmed }).at(-1);
+    return last?.kind === "prose" ? last.turnEnd : undefined;
+  };
+  assert.equal(lastProseEndsTurn(true), false);
+  assert.equal(lastProseEndsTurn(false), true);
+  const earlier = projectTranscript(
+    [user("u0", "zero"), text("t0", "Zero done", "zero"), ...rows],
+    { kind: "historical", trimmed: true },
+  ).filter((block) => block.kind === "prose");
+  assert.deepEqual(
+    earlier.map((block) => block.kind === "prose" && block.turnEnd),
+    [true, false],
+    "turns before the trimmed edge still finished",
+  );
+});
+
 test("malformed duplicate identities never share a presentation key", () => {
   const blocks = projectTranscript(
     [
@@ -462,7 +517,7 @@ test("a completed group of another request is not live while a new request runs"
     true,
     "its own active request is live",
   );
-  const frozen = projectTranscript(rows, { kind: "historical" }).at(-1);
+  const frozen = projectTranscript(rows, { kind: "historical", trimmed: false }).at(-1);
   assert.equal(
     frozen?.kind === "activity" && frozen.live,
     false,
@@ -583,7 +638,7 @@ test("only the active request's streaming tail prose is live", () => {
     live.map((block) => (block.kind === "prose" ? block.live : null)),
     [false, null, true],
   );
-  for (const window of [latestWindow(), { kind: "historical" } as const])
+  for (const window of [latestWindow(), { kind: "historical", trimmed: false } as const])
     assert.ok(
       projectTranscript([prose("a"), prose("b")], window).every(
         (block) => block.kind !== "prose" || !block.live,
@@ -706,6 +761,8 @@ test("lifecycle records of one plan collapse into its proposal slot", () => {
     planRow("completed", "completed", markdown, "rev-final", "build"),
   ];
   const blocks = projectTranscript(rows, latestWindow(null));
+  const lead = blocks[1];
+  assert.equal(lead?.kind === "prose" && lead.turnEnd, false, "the plan, not its lead-in, answers");
   assert.deepEqual(
     blocks.map((block) => block.kind),
     ["user", "prose", "plan", "user", "prose"],
