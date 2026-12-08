@@ -59,6 +59,7 @@ export function CodingModelSelector({
   disabled,
   configuring,
   configure,
+  side = "top",
 }: {
   readCatalog: (
     refresh: boolean,
@@ -73,6 +74,8 @@ export function CodingModelSelector({
   disabled: boolean;
   configuring: boolean;
   configure: (change: CodingConfigurationChange) => Promise<void>;
+  /** As in New Chat: below a centered landing composer, above a docked one. */
+  side?: "top" | "bottom";
 }) {
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<"unopened" | "open" | "closed">("unopened");
@@ -617,7 +620,7 @@ export function CodingModelSelector({
           hosts.settingsPanel,
         )}
       <ComposerModelPickerContext.Provider value={source}>
-        <ComposerModelPicker />
+        <ComposerModelPicker side={side} />
       </ComposerModelPickerContext.Provider>
     </div>
   );
