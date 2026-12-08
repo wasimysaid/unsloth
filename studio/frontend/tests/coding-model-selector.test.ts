@@ -174,6 +174,8 @@ test("Run settings shows the selected provider's limits and manages only Studio 
   await tick();
   const logos = Object.fromEntries(view.render(props).source.externalModels.map((row) => [row.providerId, row.providerType]));
   assert.deepEqual(logos, { native: "native", "studio-connection-saved": "ollama", "studio-connection-shared": "openrouter" });
+  const settingsFor = view.render(props).source.connectionSettingsId;
+  assert.deepEqual(["studio-connection-saved", "studio-connection-shared", "native"].map((id) => settingsFor?.(id)), ["saved", "shared", null]);
   (trigger.props.onOpen as () => void)();
   function details(provider: string) {
     const panel = view.render({...props, configuration: {...props.configuration, provider}}).notice![0];
