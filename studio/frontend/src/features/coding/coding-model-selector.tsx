@@ -180,11 +180,17 @@ export function CodingModelSelector({
     };
   }, []);
   const connectionsEnabled = useExternalProvidersStore((state) => state.connectionsEnabled);
+  const connections = useExternalProvidersStore((state) => state.providers);
   const selectionCatalog = useMemo(
-    () => codingSelectionCatalog(result.catalog.filter(
-      (provider) => !studioConnectionBlockedReason(provider.id, connectionsEnabled),
-    )),
-    [result.catalog, connectionsEnabled],
+    () => codingSelectionCatalog(
+      result.catalog.filter(
+        (provider) => !studioConnectionBlockedReason(provider.id, connectionsEnabled),
+      ),
+      (provider) =>
+        connections.find((saved) => `studio-connection-${saved.id}` === provider)
+          ?.providerType ?? provider,
+    ),
+    [result.catalog, connectionsEnabled, connections],
   );
   const models = useMemo(
     () =>
