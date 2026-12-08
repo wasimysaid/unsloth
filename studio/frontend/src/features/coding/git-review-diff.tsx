@@ -202,7 +202,10 @@ export function GitReviewDiff({
                     ) : (
                       <MessageSquarePlus
                         aria-hidden
-                        className="size-4 shrink-0 text-muted-foreground group-hover/line:text-foreground group-focus-within/line:text-foreground"
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground group-hover/line:text-foreground group-focus-within/line:text-foreground",
+                          !marked && "opacity-0 group-hover/line:opacity-100 group-focus-within/line:opacity-100 [@media(hover:none)]:opacity-100",
+                        )}
                       />
                     )}
                     <span className="w-[3ch]">{before}</span>
