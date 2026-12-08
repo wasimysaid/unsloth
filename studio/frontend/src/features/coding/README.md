@@ -703,8 +703,8 @@ A **Working…** line with elapsed time shows while a request runs and nothing
 streams at the tail.
 
 Layout: a header with the conversation title; a full-height transcript with delivery recovery and command feedback at its tail; a bottom
-dock with question, approval and plan decisions, the current goal, the
-composer (attach, prompt, model chip, Send/Stop) and a footer (folder, Plan mode
+dock with question, approval and plan decisions, the current goal, the agent's
+task list, the composer (attach, prompt, model chip, Send/Stop) and a footer (folder, Plan mode
 chip, compaction, context ring). The runtime notice appears only when the Mimir
 process needs attention and offers **Restart Mimir**. Stable selectors:
 `coding-activity-group`, `coding-reasoning`, `coding-tool-row`, `coding-child-row`,
@@ -756,6 +756,37 @@ completion or newer native state retargets it; there is no target before any
 capture, while stopping or reconciling an action, or after owner loss/a new runtime
 incarnation, so a successor, stale generation or another conversation is never
 cancelled.
+
+## Tasks (native `update_status`)
+
+The agent keeps its task list with the native `update_status` tool. Each call
+reports the whole list. Studio receives only the call's public output text, and
+`todos.ts` parses it at the boundary: numbered items with a status marker
+(`[x]` done, `[>]` in progress, `[ ]` pending, `[-]` cancelled, `[!]` failed),
+valid pending blockers and the optional next step. Text that is not exactly that
+format stays raw output. A failed, clipped or unparsable call never replaces the
+previous list, because native keeps the previous list when it refuses an update.
+Implementing an accepted plan makes native replace the list with the plan's
+stages without an `update_status` call, so an `accepted` or `implementing` plan
+record newer than the latest report retires that report until the agent reports
+again.
+
+`TodoPanel` pins the latest loaded list in the dock between the goal and the
+composer. It shows while any item is pending or in progress. A finished list
+stays while the request that reported it is still running, then gives way. A
+cleared list and a historical reading window (`viewingEarlier`) show nothing.
+The collapsed bar shows a progress ring, the done count and the current task
+(shimmering while a request runs), else the next pending task, else the
+outcome. It expands to the full list in a bounded, keyboard-scrollable region.
+
+In the transcript the call stays a quiet activity row ("updated tasks" in the
+group summary). Its subject is the progress ("2 of 5 done") and it expands to
+the same list instead of the raw text. Statuses are spelled out in words, not
+only by icon or colour. The list is progress the agent reports, not
+verification; only native independent review establishes goal completion.
+
+Stable selectors: `coding-todos`, `coding-todos-toggle`, `coding-todo-item`
+(with `data-todo-status`), `coding-todos-next`.
 
 ## Saved conversation list
 

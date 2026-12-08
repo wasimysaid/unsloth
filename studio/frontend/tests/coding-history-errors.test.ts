@@ -245,6 +245,7 @@ test("main history ignores unrelated run errors and retains paging recovery afte
       "./run-runtime": { codingRunAdapter: () => ({}) },
       "./run-session": { ...runSession, createCodingRun: () => run },
       "./subagent-card": { ChildActivityRows: "children" },
+      "./todo-list": { TodoPanel: "todos" },
       "./tool-report": { DisclosureMemory: "disclosures" },
       "./transcript": {
         AnswerFocus: { Provider: "answer-focus" },

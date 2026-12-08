@@ -21,17 +21,6 @@ export function GoalSummary({
 }: { state: CodingRunState; run: CodingRun; defaultOpen?: boolean }) {
   const goal = state.native?.goal;
   const controls = state.native?.goal_controls;
-  // Reuse the captured public tool report, never decode private result JSON or
-  // treat a conversation-level progress checklist as goal verification.
-  const progressReport = state.rows
-    .slice()
-    .reverse()
-    .find(
-      (row) =>
-        row.tool?.name === "update_status" &&
-        row.tool.status === "completed" &&
-        row.tool.output,
-    );
   const [draft, setDraft] = useState<{
     action: "start" | "edit";
     revision: string;
@@ -137,9 +126,8 @@ export function GoalSummary({
               </section>
             ) : (
               <p className="text-muted-foreground">
-                Not independently verified complete. Work-status checklists in
-                native tool activity are progress reports, not completion
-                evidence.
+                Not independently verified complete. Task progress reported by
+                the agent is not completion evidence.
               </p>
             )}
             {goal.cause === "restart" && (
@@ -154,34 +142,6 @@ export function GoalSummary({
             Mimir owns autonomous execution and independent completion review.
             Starting a goal begins native work.
           </p>
-        )}
-        {progressReport?.tool && (
-          <section
-            aria-label="Latest visible native work-status checklist"
-            className="space-y-1"
-          >
-            <h3 className="font-medium">
-              Latest visible conversation work-status report · not verification
-            </h3>
-            <p className="text-muted-foreground">
-              {progressReport.historical
-                ? "Historical public report"
-                : "Public progress report"}{" "}
-              · not necessarily goal-specific; earlier reports may be outside
-              this bounded view.
-            </p>
-            <pre
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: Bounded public output needs keyboard scrolling.
-              tabIndex={0}
-              className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/60 p-2"
-              data-testid="coding-goal-progress-report"
-            >
-              {progressReport.tool.output}
-            </pre>
-            {progressReport.tool.clipped && (
-              <p>Report clipped; this is not the complete checklist.</p>
-            )}
-          </section>
         )}
         <div className="flex flex-wrap gap-2" aria-label="Native goal controls">
           {actions.map((action) => {

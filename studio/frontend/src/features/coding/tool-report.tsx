@@ -32,6 +32,8 @@ import {
 import { boundedContentKeyDown } from "./bounded-content";
 import { FileChangeReport } from "./file-change-report";
 import type { CodingRow } from "./run-types";
+import { TodoList } from "./todo-list";
+import { todoProgress, todoSnapshotOf } from "./todos";
 
 /** Expanded/collapsed choices outlive remounts (history paging, reconnect). */
 const Disclosures = createContext<Map<string, boolean> | null>(null);
@@ -391,6 +393,7 @@ export function ToolReport({
   if (!tool) return null;
   const failed = tool.status === "failed";
   const running = tool.status === "running";
+  const todos = todoSnapshotOf(row);
   const { verb, subject } = toolLabel(tool);
   const stats = diffStats(tool);
   const status = statusText[tool.status];
@@ -407,7 +410,7 @@ export function ToolReport({
       <RailRow
         icon={toolIcon(tool.display_kind)}
         verb={verb}
-        subject={subject}
+        subject={todos ? todoProgress(todos) : subject}
         file={fileKinds.has(tool.display_kind ?? "")}
         tone={failed ? "failed" : running ? "running" : "default"}
         open={open}
@@ -440,7 +443,11 @@ export function ToolReport({
             {tool.argument}
           </pre>
         )}
-        {tool.output_profile?.kind === "file_change" ? (
+        {todos ? (
+          <div className="py-1">
+            <TodoList snapshot={todos} />
+          </div>
+        ) : tool.output_profile?.kind === "file_change" ? (
           <FileChangeReport profile={tool.output_profile} />
         ) : output ? (
           <pre

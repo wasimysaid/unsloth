@@ -142,7 +142,7 @@ test("summaries come from native display kinds and report failures; nothing is i
   const summary = summarizeActivity(items);
   assert.equal(
     summary.text,
-    "Ran 1 command · edited 2 files · read 1 file · searched 2 times · updated status · called 1 tool · 1 failed",
+    "Ran 1 command · edited 2 files · read 1 file · searched 2 times · updated tasks · called 1 tool · 1 failed",
   );
   assert.equal(summary.failed, 1);
   // Tool names never drive labels, and empty public reasoning is not a thought.

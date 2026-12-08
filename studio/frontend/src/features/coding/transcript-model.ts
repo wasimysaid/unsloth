@@ -148,7 +148,7 @@ const verbs: [string, string, Count][] = [
   ["image_view", "viewed", { one: "image", many: "images" }],
   ["search", "searched", { one: "time", many: "times" }],
   ["web", "used the web", { one: "time", many: "times" }],
-  ["status", "updated status", { one: "time", many: "times" }],
+  ["status", "updated tasks", { one: "time", many: "times" }],
   ["other", "called", { one: "tool", many: "tools" }],
 ];
 /** Native display kind -> summary bucket. Unknown kinds are just tools. */

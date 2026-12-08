@@ -176,10 +176,10 @@ Implementation baselines: Studio `5a9e995262be60717f494b0ff7b6e0e2697bc20c`
 and private Mimir `91b975adae2df627d7c67c6bcede6d910a592a7d`.
 The compact goal disclosure above the transcript shows native objective,
 phase/cause/reason, independent review gap and accepted completion checklist.
-Latest visible native `update_status` public output is also inspectable as a
-conversation-level progress report, explicitly not goal-specific verification;
-historical and clipped reports remain labeled. No private result JSON is decoded
-and no second checklist/history store is introduced.
+The agent's native `update_status` task list is a separate pinned task bar above
+the composer, parsed from the public tool output. It is conversation-level
+progress reported by the agent, not goal-specific verification. No private
+result JSON is decoded and no second checklist/history store is introduced.
 
 The authenticated goal endpoint passes native admission identity and action to the
 same production frontend plugin. Native controls provide admitted actions and

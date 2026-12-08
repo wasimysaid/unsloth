@@ -639,6 +639,7 @@ for (const ownerGeneration of [1, 2, 100]) {
         WorkingLine: "working",
       },
       "./transcript-model": transcriptModel,
+      "./todo-list": { TodoPanel: "todos" },
       "./tool-report": { DisclosureMemory: "disclosures" },
       "./unsent-draft": { CodingUnsentDraft: "draft" },
       "./recovery-controls": { CodingRecoveryControls: "recovery" },

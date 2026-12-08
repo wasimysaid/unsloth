@@ -10,6 +10,8 @@ import * as answerFocus from "../src/features/coding/answer-focus.ts";
 import * as boundedContent from "../src/features/coding/bounded-content.ts";
 import * as childTypes from "../src/features/coding/child-types.ts";
 import * as replyProse from "../src/features/coding/reply-prose.ts";
+import type * as TodoList from "../src/features/coding/todo-list.tsx";
+import * as todos from "../src/features/coding/todos.ts";
 import type * as Transcript from "../src/features/coding/transcript.tsx";
 import type * as ToolReport from "../src/features/coding/tool-report.tsx";
 import type { CodingRow } from "../src/features/coding/run-types.ts";
@@ -55,12 +57,18 @@ const stubs: Record<string, unknown> = {
   "./plan-card": { PlanCard: () => null },
   "./plan-types": planTypes,
   "./reply-prose": replyProse,
+  "./todos": todos,
 };
 const fileReport = loadWithStubs<typeof FileReport>(
   new URL("../src/features/coding/file-change-report.tsx", import.meta.url),
   stubs,
 );
 stubs["./file-change-report"] = fileReport;
+const todoList = loadWithStubs<typeof TodoList>(
+  new URL("../src/features/coding/todo-list.tsx", import.meta.url),
+  stubs,
+);
+stubs["./todo-list"] = todoList;
 const toolReport = loadWithStubs<typeof ToolReport>(
   new URL("../src/features/coding/tool-report.tsx", import.meta.url),
   stubs,
@@ -579,4 +587,166 @@ test("arrival motion is disabled under both reduced-motion settings", async () =
       assert.ok(rule.includes(selector), `${selector} in ${rule}`);
     assert.match(block, /animation: none/);
   }
+});
+
+const statusRow = (
+  id: string,
+  output: string,
+  options: { status?: string; clipped?: boolean } = {},
+): CodingRow => ({
+  id,
+  kind: "tool",
+  request_id: "request",
+  tool: {
+    invocation_id: id,
+    call_id: `call-${id}`,
+    request_id: "request",
+    name: "update_status",
+    title: "Update status",
+    status: options.status ?? "completed",
+    output,
+    clipped: options.clipped ?? false,
+    quiet: true,
+    row_group: null,
+    display_kind: "status",
+  },
+});
+const taskReport = [
+  "Status updated (5 items):",
+  "1. [x] Read the parser",
+  "2. [>] Adding the task list",
+  "3. [ ] Wire the dock (blocked by 2)",
+  "4. [!] Old approach",
+  "5. [-] Dropped idea",
+  "Next step: Render the list",
+].join("\n");
+const withoutTextSeparators = (markup: string) =>
+  markup.replaceAll("<!-- -->", "");
+
+test("a task report row reads as progress and opens to the list; failed and clipped reports stay raw", () => {
+  const render = (row: CodingRow) =>
+    renderToStaticMarkup(
+      React.createElement(
+        toolReport.DisclosureMemory,
+        { value: new Map([[`invocation:${row.id}`, true]]) },
+        React.createElement(toolReport.ToolReport, { row }),
+      ),
+    );
+  const report = render(statusRow("tasks", taskReport));
+  assert.match(report, />Update status<\/span>/);
+  assert.match(report, /title="1 of 5 done">1 of 5 done<\/span>/);
+  assert.equal(report.match(/data-testid="coding-todo-item"/g)?.length, 5);
+  assert.doesNotMatch(report, /Status updated|aria-label="Tool output"/);
+
+  const failed = render(
+    statusRow("refused", "Invalid status: item 3 is blocked by itself", {
+      status: "failed",
+    }),
+  );
+  assert.match(failed, /aria-label="Tool output">Invalid status/);
+  assert.doesNotMatch(failed, /coding-todo-item|of \d+ done/);
+
+  const clipped = render(statusRow("clipped", taskReport, { clipped: true }));
+  assert.match(clipped, /aria-label="Tool output">Status updated \(5 items\)/);
+  assert.match(clipped, /Output clipped/);
+  assert.doesNotMatch(clipped, /coding-todo-item/);
+});
+
+test("the task list says every status in words, names blockers and ends with the next step", () => {
+  const snapshot = todos.parseTodoSnapshot(taskReport);
+  assert.ok(snapshot);
+  const markup = withoutTextSeparators(
+    renderToStaticMarkup(React.createElement(todoList.TodoList, { snapshot })),
+  );
+  const items = markup.match(/<li[\s\S]*?<\/li>/g) ?? [];
+  assert.deepEqual(
+    items.map((item) => item.match(/data-todo-status="([^"]+)"/)?.[1]),
+    ["completed", "in_progress", "pending", "failed", "cancelled"],
+  );
+  const [done, active, blocked, failed, cancelled] = items;
+  assert.ok(done);
+  assert.match(done, /lucide-circle-check/);
+  assert.match(done, /line-through[^"]*">Read the parser<\/span> <span class="sr-only">Done<\/span>/);
+  assert.match(active, /lucide-circle-dot/);
+  assert.match(active, />Adding the task list<\/span> <span class="sr-only">In progress<\/span>/);
+  assert.match(blocked, /lucide-circle /);
+  assert.match(blocked, />Wire the dock<\/span> <span class="sr-only">Pending<\/span>/);
+  assert.match(
+    blocked,
+    /title="Blocked by Adding the task list">Blocked by Adding the task list</,
+  );
+  assert.match(failed, /lucide-circle-x/);
+  assert.match(failed, />Old approach<\/span> <span class="text-destructive">Failed<\/span>/);
+  assert.match(cancelled, /lucide-circle-slash/);
+  assert.match(cancelled, />Dropped idea<\/span> <span class="text-muted-foreground">Cancelled<\/span>/);
+  assert.match(
+    markup,
+    /<\/ol><p data-testid="coding-todos-next"[^>]*>Next: Render the list<\/p>/,
+  );
+});
+
+test("the pinned task bar shows progress and the current task, and only for the latest open or running list", () => {
+  const panel = (
+    rows: CodingRow[],
+    activeRequest: string | null,
+    viewingEarlier = false,
+  ) =>
+    withoutTextSeparators(
+      renderToStaticMarkup(
+        React.createElement(todoList.TodoPanel, {
+          state: { rows, viewingEarlier, native: { active_request: activeRequest } } as never,
+        }),
+      ),
+    );
+  const running = panel([statusRow("tasks", taskReport)], "request");
+  assert.match(running, /data-testid="coding-todos"/);
+  assert.match(
+    running,
+    /<button[^>]*data-testid="coding-todos-toggle" aria-expanded="false" aria-controls="[^"]+" aria-label="Tasks, 1 of 5 done\. Adding the task list"/,
+  );
+  assert.match(running, /stroke-dashoffset="0.8"/);
+  assert.match(running, />1\/5<\/span>/);
+  assert.match(running, /coding-shimmer">Adding the task list<\/span>/);
+  assert.doesNotMatch(running, /coding-todo-item/, "collapsed by default");
+
+  const idle = panel([statusRow("tasks", taskReport)], null);
+  assert.match(idle, />Adding the task list<\/span>/);
+  assert.doesNotMatch(idle, /coding-shimmer/, "only running work shimmers");
+
+  assert.equal(panel([statusRow("tasks", taskReport)], "request", true), "");
+  assert.equal(panel([], "request"), "");
+
+  const parallel = panel(
+    [statusRow("two", "Status updated (3 items):\n1. [>] Lint\n2. [>] Test\n3. [>] Build")],
+    "request",
+  );
+  assert.match(parallel, />Lint<\/span><span[^>]*> \+2 more<\/span>/);
+  assert.match(parallel, /aria-label="Tasks, 0 of 3 done\. Lint and 2 more in progress"/);
+
+  const waiting = panel(
+    [statusRow("next", "Status updated (2 items):\n1. [x] Plan\n2. [ ] Ship")],
+    null,
+  );
+  assert.match(waiting, /text-muted-foreground">Next: Ship<\/span>/);
+
+  const settled = statusRow(
+    "settled",
+    "Status updated (4 items):\n1. [x] A\n2. [x] B\n3. [!] C\n4. [-] D",
+  );
+  assert.match(panel([settled], "request"), />2 done · 1 failed · 1 cancelled<\/span>/);
+  assert.equal(panel([settled], "a-later-request"), "");
+  assert.equal(panel([settled], null), "");
+  assert.match(
+    panel([statusRow("done", "Status updated (1 items):\n1. [x] A")], "request"),
+    />All done<\/span>/,
+  );
+
+  const refused = panel(
+    [
+      statusRow("tasks", taskReport),
+      statusRow("refused", "Invalid status", { status: "failed" }),
+    ],
+    null,
+  );
+  assert.match(refused, /aria-label="Tasks, 1 of 5 done\. Adding the task list"/, "a refused update keeps the list");
 });

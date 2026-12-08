@@ -52,6 +52,7 @@ import {
 } from "./run-session";
 import type { CodingRuntimeStatus } from "./runtime-maintenance";
 import { ChildActivityRows } from "./subagent-card";
+import { TodoPanel } from "./todo-list";
 import { DisclosureMemory } from "./tool-report";
 import {
   AnswerFocus,
@@ -730,6 +731,7 @@ export function CodingSurface({
                 {showGoal && state && run && (
                   <GoalSummary state={state} run={run} />
                 )}
+                {state && <TodoPanel state={state} />}
                 {composer}
                 {state && (
                   <output
