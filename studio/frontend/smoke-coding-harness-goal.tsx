@@ -393,7 +393,7 @@ export const goalSections: SmokeSection[] = [
       <div className="flex flex-col gap-1">
         <TranscriptBlocks
           blocks={projectTranscript(history, latestWindow())}
-          childView={null}
+          run={null}
         />
       </div>
     ),

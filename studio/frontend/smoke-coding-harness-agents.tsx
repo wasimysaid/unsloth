@@ -10,7 +10,11 @@ import { createChildView } from "@/features/coding/child-view";
 import { CodingWorkspace } from "@/features/coding/coding-workspace";
 import { useCodingPanel } from "@/features/coding/panel-controller";
 import type { CodingRun } from "@/features/coding/run-session";
-import type { CodingRow, EntryPage } from "@/features/coding/run-types";
+import type {
+  CodingRow,
+  EntryPage,
+  NativeUserRequest,
+} from "@/features/coding/run-types";
 import { TranscriptBlocks } from "@/features/coding/transcript";
 import {
   latestWindow,
@@ -120,7 +124,11 @@ const childRows: CodingRow[] = [
 ];
 
 /** The panel opened on one agent, over a fixture child view that reads `rows`. */
-function fixtureRun(children: ChildAttempt[], rows: CodingRow[]): CodingRun {
+function fixtureRun(
+  children: ChildAttempt[],
+  rows: CodingRow[],
+  requests: NativeUserRequest[] = [],
+): CodingRun {
   const never = () => new Promise<never>(() => {});
   const view = createChildView("chat", {
     readEntries: async (_id, at): Promise<EntryPage> => ({
@@ -138,7 +146,7 @@ function fixtureRun(children: ChildAttempt[], rows: CodingRow[]): CodingRun {
   });
   view.capture(children, []);
   view.setConnected(true);
-  const state = runState();
+  const state = runState({}, { user_requests: requests });
   return {
     childView: view,
     subscribe: () => () => {},
@@ -233,23 +241,16 @@ const launch = (child: ChildAttempt): CodingRow => ({
 });
 
 /** The transcript's card for a request that started agents. */
-function AgentsCardFixture({ agents }: { agents: ChildAttempt[] }) {
-  const [view] = useState(() => {
-    const never = () => new Promise<never>(() => {});
-    const view = createChildView("chat", {
-      readEntries: never,
-      readPublicEntry: never,
-      readChild: never,
-    });
-    view.capture(agents, []);
-    view.setConnected(true);
-    return view;
-  });
+function AgentsCardFixture({
+  agents,
+  requests = [],
+}: { agents: ChildAttempt[]; requests?: NativeUserRequest[] }) {
+  const [run] = useState(() => fixtureRun(agents, [], requests));
   return (
     <div className="flex w-[620px] flex-col gap-3">
       <TranscriptBlocks
         blocks={projectTranscript(agents.map(launch), latestWindow())}
-        childView={view}
+        run={run}
       />
     </div>
   );
@@ -290,6 +291,29 @@ export const agentSections: SmokeSection[] = [
             "No other retry paths outside hub/workers",
             51_000,
           ),
+        ]}
+      />
+    ),
+  },
+  {
+    id: "agents-card-waiting",
+    title: "Transcript · one agent waiting on an approval",
+    width: 680,
+    render: () => (
+      <AgentsCardFixture
+        agents={[runner(), explore({ activity: null })]}
+        requests={[
+          {
+            id: "runner-approval",
+            questions: [],
+            source: { kind: "child", handle: "runner", attempt: 1 },
+            approval: {
+              tool: "shell",
+              cwd: "/demo",
+              reason: "Runs a command",
+              input: { command: "pytest hub/tests -x -q" },
+            },
+          },
         ]}
       />
     ),

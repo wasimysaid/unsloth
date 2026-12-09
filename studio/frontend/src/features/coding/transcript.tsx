@@ -23,13 +23,13 @@ import {
 } from "react";
 import { restoreAnswerFocus } from "./answer-focus";
 import { boundedContentKeyDown } from "./bounded-content";
-import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
 import { duration } from "./format";
 import { GoalEventRow, GoalTag } from "./goal-event-row";
 import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard, PlanRequestChip } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
+import type { CodingRun } from "./run-session";
 import type { CodingRow } from "./run-types";
 import { AgentsCard } from "./subagent-card";
 import {
@@ -405,10 +405,10 @@ function Arriving({
 /** Consecutive thinking and tool calls: one titled tree, open while it streams. */
 function ActivityBlock({
   block,
-  childView,
+  run,
 }: {
   block: Extract<TranscriptBlock, { kind: "activity" }>;
-  childView: ChildView | null;
+  run: CodingRun | null;
 }) {
   const groupElement = useRef<HTMLDivElement>(null);
   const rows = useId();
@@ -433,7 +433,7 @@ function ActivityBlock({
     });
     return () => { disposed = true; };
   }, [lastItemKey]);
-  if (block.agents) return <AgentsCard block={block} childView={childView} />;
+  if (block.agents) return <AgentsCard block={block} run={run} />;
   const { summary } = block;
   return (
     <div
@@ -520,11 +520,11 @@ function ActivityBlock({
 
 const BlockView = memo(function BlockView({
   block,
-  childView,
+  run,
   actions,
 }: {
   block: TranscriptBlock;
-  childView: ChildView | null;
+  run: CodingRun | null;
   actions?: React.ReactNode;
 }) {
   switch (block.kind) {
@@ -537,9 +537,9 @@ const BlockView = memo(function BlockView({
     case "semantic":
       return <SemanticBlock block={block} />;
     case "activity":
-      return <ActivityBlock block={block} childView={childView} />;
+      return <ActivityBlock block={block} run={run} />;
     case "child":
-      return <AgentsCard block={block} childView={childView} />;
+      return <AgentsCard block={block} run={run} />;
     case "plan":
       return (
         <div className="min-w-0" data-reading-key={block.key}>
@@ -584,12 +584,13 @@ const BlockView = memo(function BlockView({
 /** Blocks keyed by native presentation identity, never by list index. */
 export function TranscriptBlocks({
   blocks,
-  childView,
+  run,
   currentPlan,
   turnActions,
 }: {
   blocks: readonly TranscriptBlock[];
-  childView: ChildView | null;
+  /** The chat's run, for live subagents and their pending requests. */
+  run: CodingRun | null;
   currentPlan?: NativePlan | null;
   /** Actions under the latest finished reply or plan only. */
   turnActions?: React.ReactNode;
@@ -627,7 +628,7 @@ export function TranscriptBlocks({
         <BlockView
           key={block.key}
           block={block}
-          childView={childView}
+          run={run}
           actions={actionsAt(block.key)}
         />
       ))}

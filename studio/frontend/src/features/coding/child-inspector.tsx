@@ -500,7 +500,7 @@ function SubagentView({
                       // Reply prose reads one step smaller in the narrower panel.
                       className="flex min-w-0 flex-col gap-2 [&_.leading-7]:leading-[22px] [&_.text-\[15px\]]:text-[14px]"
                     >
-                      <TranscriptBlocks blocks={part} childView={null} />
+                      <TranscriptBlocks blocks={part} run={null} />
                     </div>
                   );
                 const first = firstInput;

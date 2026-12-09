@@ -350,7 +350,10 @@ time, and an open-in-panel affordance that reads **Open** on hover or focus. The
 whole row opens the agent in the side panel. A launch without an exact
 `(handle, attempt)` is an ordinary tool row with its output, and a lifecycle
 record whose launch is out of view shows its row alone. The panel's **Agents**
-tab lists the chat's attempts with the same rows (`panel-agents.tsx`).
+tab lists the chat's attempts with the same rows (`panel-agents.tsx`). Both lay
+the chat's pending requests over the attempts (`usePendingRequests` and
+`toSubagents`), so an agent whose approval is pending reads as waiting in the
+card, the tab, the status card, the sidebar and its own view alike.
 
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 <chat>" with the chat's current name, Stop, more actions), chips for status

@@ -199,7 +199,7 @@ function Transcript() {
     <div className="flex flex-col gap-3.5">
       <TranscriptBlocks
         blocks={projectTranscript(rows, latestWindow(null))}
-        childView={null}
+        run={null}
         currentPlan={state.native?.plan}
       />
     </div>
@@ -288,7 +288,7 @@ export const planSections: SmokeSection[] = [
           [planRow("long", resumePlan)],
           latestWindow(null),
         )}
-        childView={null}
+        run={null}
         currentPlan={resumePlan}
       />
     ),
