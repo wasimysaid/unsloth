@@ -470,16 +470,21 @@ export function createCodingSession(
     if (mode !== "plan" && mode !== "build")
       return reject("The current coding mode cannot be carried to another conversation.");
     const permissions = source.terminalPermissions;
-    return open(
+    const name = transfer.kind === "plan" ? transfer.plan.name : null;
+    const opened = await open(
       () => api.createConversation(active.cwd, { ...target, ...settings, mode }, planSource),
       "create", null,
       {
         terminalMode: active.cwd && permissions?.kind === "ready" ? permissions.permissions.terminal : "auto",
         firstMessage: context,
-        // A chat seeded with a plan is named by the plan, not by its seeding words.
-        title: transfer.kind === "plan" ? transfer.plan.name : null,
+        title: name,
       },
     );
+    // A chat seeded with a plan keeps the plan's name: the harness can only title it by its seeding words.
+    if (opened && name && state.active) {
+      void changeMeta(state.active.id, { title: name }, false);
+    }
+    return opened;
   }
 
   function create(
