@@ -313,6 +313,15 @@ async def test_uncommitted_work_is_kept_until_the_user_discards_it(chats_app):
     response, listed = await delete_chat(app, owner, discarding, {"remove_worktree": True, "discard": True})
     assert response.status_code == 200 and listed == ["second"]
     assert ("remove", "cache", True) in discarding.calls
+    assert response.json() == {"ok": True, "history": "kept"}
+
+
+@pytest.mark.asyncio
+async def test_removing_a_detached_worktree_names_the_commit_no_branch_holds(chats_app):
+    app, owner, _ = chats_app
+    runtime = DeletableChats(removal = {"ok": True, "checkout": "/w/cache", "unreferenced_head": "1a2b3c"})
+    response, _ = await delete_chat(app, owner, runtime, {"remove_worktree": True})
+    assert response.json() == {"ok": True, "history": "kept", "unreferenced_head": "1a2b3c"}
 
 
 @pytest.mark.asyncio

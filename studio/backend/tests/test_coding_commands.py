@@ -107,6 +107,11 @@ async def test_permissions_go_through_the_terminal_plugins_permissions_command(c
             changed = await client.put(path, json = change)
             assert changed.json() == {"conversation_id": "exact-id", **current}
         assert current == {"terminal": "full", "edits": "allow", "allow_edits_until_goal_ends": False}
+        notice = "These permissions could not be saved, so they last only until this conversation is reopened."
+        current["notice"] = notice
+        told = await client.put(path, json = {"edits": "ask"})
+        assert told.json() == {"conversation_id": "exact-id", **current}, "the plugin's notice reaches the person"
+        del current["notice"]
         for invalid in ({}, {"terminal": None}, {"edits": "ask", "terminal": None}, {"terminal": "unknown"},
                         {"edits": "deny"}, {"allow_edits_until_goal_ends": "true"}, {"mode": "ask"},
                         {"terminal": "full", "force": True}):
@@ -120,7 +125,7 @@ async def test_permissions_go_through_the_terminal_plugins_permissions_command(c
         monkeypatch.setattr(policy, "full_access_permitted", lambda: False)
         denied = await client.put(path, json = {"terminal": "full", "edits": "ask"})
         assert denied.status_code == 400 and "owner" in denied.json()["detail"]
-    assert [json.loads(tail) if tail else None for tail in tails] == [None, *changes]
+    assert [json.loads(tail) if tail else None for tail in tails] == [None, *changes, {"edits": "ask"}]
 
 
 @pytest.mark.asyncio

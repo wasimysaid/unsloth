@@ -815,6 +815,7 @@ async def delete_conversation(request: Request, body: ChatDeletion,
     """Releases the chat, removes its task worktree when asked, and drops it from this account's list.
 
     Mimir cannot delete a session yet, so the chat's saved history stays; the reply says so."""
+    unreferenced_head = None
     try:
         runtime = await _runtime(request)
         try:
@@ -841,13 +842,18 @@ async def delete_conversation(request: Request, body: ChatDeletion,
                 # The Git plugin's own refusal, for example uncommitted work; the chat stays.
                 return {"ok": False, "code": str(removed.get("code") or "failed"),
                         "message": str(removed.get("message") or "The worktree could not be removed.")}
+            # A detached worktree's last commit that no branch or tag holds any more.
+            unreferenced_head = removed.get("unreferenced_head")
         if state is not None:
             await runtime.command("close", {"conversation_id": conversation_id})
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
     # The session delete goes here once the harness has one; then history is "deleted".
-    return {"ok": True, "history": "kept"}
+    reply = {"ok": True, "history": "kept"}
+    if isinstance(unreferenced_head, str):
+        reply["unreferenced_head"] = unreferenced_head
+    return reply
 
 
 def _chat_workspaces() -> Path:
@@ -1101,6 +1107,8 @@ class PermissionsReading(BaseModel):
     terminal: Literal["ask", "auto", "off", "full"]
     edits: Literal["ask", "allow"]
     allow_edits_until_goal_ends: bool
+    # Present once, when the plugin could not read or save this conversation's permissions.
+    notice: str | None = None
 
 
 _UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
@@ -1130,7 +1138,7 @@ async def _terminal_permissions(request: Request, conversation_id: str, generati
         permissions = PermissionsReading.model_validate_json(reply["text"])
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(502, "The terminal plugin reported permissions Studio could not read.") from exc
-    return {"conversation_id": conversation_id, **permissions.model_dump()}
+    return {"conversation_id": conversation_id, **permissions.model_dump(exclude_none = True)}
 
 
 @router.get("/conversations/{conversation_id}/permissions")
