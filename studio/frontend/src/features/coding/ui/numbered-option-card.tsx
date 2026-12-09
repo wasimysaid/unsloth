@@ -187,7 +187,7 @@ export function NumberedOptionCard({
                   aria-hidden="true"
                   className={cn(
                     "grid size-5.5 shrink-0 place-items-center rounded-[7px] text-ui-12 font-semibold tabular-nums",
-                    (option.checked ?? isSelected)
+                    isSelected || option.checked
                       ? "bg-action text-background"
                       : "bg-secondary text-chat-icon-fg",
                   )}
