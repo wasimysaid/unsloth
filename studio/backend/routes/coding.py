@@ -10,6 +10,8 @@ import json
 import os
 import subprocess
 import tempfile
+import time
+import unicodedata
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -18,8 +20,10 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth.authentication import get_current_credential
+from core import coding_chats
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
 from models.model_load_config import ModelLoadConfig
+from utils.account_context import current_account_id
 from utils.paths import studio_root
 
 
@@ -663,8 +667,37 @@ async def project_file(request: Request,
 @router.get("/conversations")
 async def conversations(request: Request, cursor: str | None = Query(default = None, max_length = 16384)):
     page = await _command(request, "list", {"cursor": cursor})
-    return {"conversations": [_conversation_info(info) for info in page["sessions"]],
+    metas = await asyncio.to_thread(coding_chats.read, current_account_id())
+    return {"conversations": [{**_conversation_info(info), "meta": metas.get(info["id"], coding_chats.DEFAULT_META)}
+                              for info in page["sessions"]],
             "next_cursor": page.get("next_cursor")}
+
+
+class ChatMetaChange(BaseModel):
+    """Only the fields a request sends change anything."""
+    model_config = ConfigDict(extra = "forbid", strict = True)
+    title: str | None = None
+    pinned: bool = False
+    archived: bool = False
+    unread: bool = False
+    seen: Literal[True] = True
+
+
+@router.patch("/conversations/{conversation_id}/meta")
+async def change_chat_meta(conversation_id: str, body: ChatMetaChange):
+    if len(conversation_id) > 128 or any(unicodedata.category(char) == "Cc" for char in conversation_id):
+        raise HTTPException(422, "That chat ID is not valid.")
+    changes = body.model_dump(exclude_unset = True)
+    if not changes:
+        raise HTTPException(422, "Send at least one change for this chat.")
+    if changes.get("title") is not None:
+        title = changes["title"].strip()
+        if not 1 <= len(title) <= 160 or any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in title):
+            raise HTTPException(422, "Chat names must be one line of 1 to 160 characters.")
+        changes["title"] = title
+    if changes.pop("seen", False):
+        changes["seen_at"] = time.time_ns() // 1_000_000
+    return await asyncio.to_thread(coding_chats.update, current_account_id(), conversation_id, changes)
 
 
 def _chat_workspaces() -> Path:
