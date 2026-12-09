@@ -180,9 +180,14 @@ const goal = {
   objective: "Make downloads resume",
   cause: "user",
   review_gap: null,
-  work_turns: 3,
+  revision: 1,
+  done_when: [],
+  rounds: 3,
+  max_rounds: null,
+  alternative: null,
+  accepted_alternatives: [],
   started_at: "2026-12-01T10:00:00Z",
-} as const;
+};
 
 const finished = runState(
   {

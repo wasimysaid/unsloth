@@ -26,6 +26,7 @@ import { boundedContentKeyDown } from "./bounded-content";
 import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
 import { duration } from "./format";
+import { GoalEventRow, GoalTag } from "./goal-event-row";
 import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard, PlanRequestChip } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
@@ -154,6 +155,8 @@ function UserMessage({
   );
 }
 
+const userTags = { plan: <PlanRequestChip />, goal: <GoalTag /> };
+
 function UserBlock({
   block,
 }: { block: Extract<TranscriptBlock, { kind: "user" }> }) {
@@ -164,7 +167,7 @@ function UserBlock({
       readingKey={block.key}
       nativeEntry={block.row.id}
       clipped={block.row.clipped}
-      chip={block.mode === "plan" && <PlanRequestChip />}
+      chip={block.tag && userTags[block.tag]}
     />
   );
 }
@@ -555,6 +558,8 @@ const BlockView = memo(function BlockView({
           <EntryContentStatus row={block.row} />
         </div>
       );
+    case "goal":
+      return <GoalEventRow block={block} />;
     case "notice":
       return (
         <div

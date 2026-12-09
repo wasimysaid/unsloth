@@ -60,7 +60,8 @@ import {
 import { useComposerPillFit } from "@/hooks/use-composer-pill-fit";
 import { FollowUpMenu, PendingFollowUps } from "./follow-ups";
 import { FOLLOW_UP_DELIVERIES, useFollowUpDelivery } from "./use-follow-up-delivery";
-import { ComposerDecisionHost, composerPlaceholder, decisionOwnsInput } from "./composer-decisions";
+import { ComposerDecisionHost, decisionOwnsInput } from "./composer-decisions";
+import { openGoalDraft } from "./goal-draft";
 import { composerToolbarChips } from "./composer-toolbar";
 import { submitCodingDraft } from "./run-runtime";
 import {
@@ -68,7 +69,7 @@ import {
   type CodingRunState,
   codingStopTarget,
 } from "./run-session";
-import { composerDecision } from "./workspace-model";
+import { composerDecision, composerPlaceholder } from "./workspace-model";
 
 const LIST_ID = "coding-mention-options";
 const megabytes = (bytes: number) =>
@@ -409,6 +410,21 @@ export function CodingComposer({
     const live = node ? commandQuery(text, node.selectionStart) : null;
     const start = live?.start ?? menu?.start ?? 0;
     const end = live?.end ?? menu?.end ?? text.length;
+    if (option.name === "goal" && run) {
+      // A goal is written in its own draft, not as command text.
+      const rest = `${text.slice(0, start)}${text.slice(end).replace(/^\s+/, "")}`;
+      draft.syncText(text);
+      draft.syncText(rest, { start, end });
+      close(true);
+      commitText(rest, start);
+      openGoalDraft(run, (objective) => {
+        const prompt = input.current?.value ?? "";
+        const next = prompt.trim() ? `${prompt}\n${objective}` : objective;
+        draft.syncText(next);
+        commitText(next, next.length);
+      });
+      return;
+    }
     const token = `/${option.name} `;
     const next = `${text.slice(0, start)}${token}${text.slice(end).replace(/^\s+/, "")}`;
     draft.syncText(text);
@@ -705,7 +721,7 @@ export function CodingComposer({
               aria-activedescendant={
                 menu && current ? mentionOptionId(LIST_ID, active ?? 0) : undefined
               }
-              placeholder={composerPlaceholder(decision)}
+              placeholder={composerPlaceholder(state, decision)}
               submitMode={landing ? "none" : "enter"}
               disabled={!canEdit}
               minRows={1}
@@ -816,7 +832,7 @@ export function CodingComposer({
             />
           </div>
           <div className="unsloth-composer-left" ref={pillRowRef} data-pill-compact={pillCompact}>
-            <button
+            {decision?.kind !== "goal_draft" && <button
               type="button"
               aria-label="Attach images"
               title={IMAGE_LIMITS}
@@ -825,7 +841,7 @@ export function CodingComposer({
               onClick={() => files.current?.click()}
             >
               <Paperclip className="size-4.5" aria-hidden="true" />
-            </button>
+            </button>}
             {busy && (
               <FollowUpMenu
                 delivery={followUps.delivery}

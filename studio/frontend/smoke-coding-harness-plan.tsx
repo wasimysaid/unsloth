@@ -158,7 +158,7 @@ const rows: CodingRow[] = [
   planRow("v2", plan(revised, "review_pending")),
 ];
 
-const planning = (status: NativePlan["status"]) =>
+export const planning = (status: NativePlan["status"]) =>
   runState(
     {
       rows:

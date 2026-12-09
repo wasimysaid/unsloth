@@ -51,6 +51,7 @@ const stubs: Record<string, unknown> = {
   "./panel-controller": { useCodingPanel: () => ({ shown: null, open: () => {} }) },
   "./file-changes": fileChanges,
   "./plan-card": { PlanCard: () => null },
+  "./goal-event-row": { GoalEventRow: () => null, GoalTag: () => null },
   "./plan-types": planTypes,
   "./reply-prose": replyProse,
 };
