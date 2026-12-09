@@ -73,6 +73,40 @@ test("Studio's reading of a command reaches the approval; without it nothing is 
   assert.equal(bare.kind === "command" && bare.alwaysAllow, null);
 });
 
+test("every shell launch asks as a command, and inspecting or stopping a session offers no Always allow", () => {
+  const policy = {
+    effect: "runs_tests" as const,
+    outside_project: false,
+    always_allow: "pytest",
+  };
+  const call = (input: Record<string, unknown>, sent?: typeof policy) =>
+    approval(
+      request({ tool: "shell", cwd: "/p", reason: "", input, ...(sent && { policy: sent }) }),
+    );
+  for (const input of [
+    { command: "pytest -q", timeout_seconds: 600, yield_time_ms: 30000 },
+    { action: "run", command: "pytest -q" },
+  ]) {
+    const launch = call(input, policy);
+    assert.equal(launch.kind === "command" && launch.command, "pytest -q");
+    assert.equal(launch.kind === "command" && launch.alwaysAllow, "pytest");
+    assert.deepEqual(labels(approvalOptions(launch, ask)), [
+      "Allow once",
+      "Always allow pytest",
+      "Deny",
+    ]);
+  }
+  for (const input of [
+    { action: "inspect", session_id: 3, yield_time_ms: 10000 },
+    { action: "terminate", session_id: 3 },
+  ]) {
+    const session = call(input);
+    assert.equal(session.kind, "tool");
+    assert.equal(session.effect, null);
+    assert.ok(!labels(approvalOptions(session, ask)).some((label) => label.startsWith("Always")));
+  }
+});
+
 test("a command offers Allow once, Always allow its prefix in Ask mode, and Deny", () => {
   const read = approval(
     shell("git status --short", {

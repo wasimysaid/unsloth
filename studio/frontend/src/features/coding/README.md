@@ -295,13 +295,15 @@ runs; a subagent's while the view lists it.
 A tool approval (`pending-approval.tsx`, logic in `approval.ts`) owns the composer
 input. Typing there and pressing Enter (or the send button) denies the call with the
 text, which reaches the model as the user's reason. The Studio backend adds
-`approval.policy {effect, outside_project, always_allow}` to a pending terminal
-command: the effect tag (Read-only, Runs tests, Writes, Deletes files) shows only
+`approval.policy {effect, outside_project, always_allow}` to a pending shell call
+that launches a command, whatever its other arguments: the effect tag (Read-only, Runs tests, Writes, Deletes files) shows only
 when Studio can tell. A deletion or a command outside the project is amber, selects
 Deny, and offers no grant; "can't be undone" shows only for a deletion or a write
 outside the project. "Always allow `<prefix>`" adds the backend's prefix to the
 project's allowlist (`POST /api/coding/command-allowlist`) and then allows the call.
 It is offered only in the Ask terminal mode, the only mode the allowlist changes.
+Inspecting or stopping a retained shell session launches nothing, so it asks as a
+plain tool call with its input, no effect tag and no grant.
 A file edit (`edit_file`, `write_file`, raised while "Ask before edits" is on) shows
 the file, its folder, `+/−` for a single replacement and a mini diff built from the
 tool input (no line numbers: Studio does not read the file), with Open in panel.

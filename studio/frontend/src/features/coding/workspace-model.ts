@@ -398,10 +398,12 @@ export function toApproval(request: NativeUserRequest): Approval | null {
     outsideProject: policy?.outside_project ?? null,
   };
   const input = details.input;
+  // Inspecting or stopping a retained shell session runs no command.
   if (
+    details.tool === "shell" &&
     isRecord(input) &&
     typeof input.command === "string" &&
-    Object.keys(input).length === 1
+    (input.action ?? "run") === "run"
   )
     return {
       ...base,

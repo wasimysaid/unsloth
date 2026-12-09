@@ -201,26 +201,10 @@ def _approval(*args, **kwargs):
     return {"user_requests": [_request(*args, **kwargs)]}
 
 
-@pytest.mark.asyncio
-async def test_a_shell_approval_in_the_view_carries_its_command_policy(coding_app):
+async def _stream(coding_app, states):
+    """The events route's view of `states`, sent as start, state and reset events."""
     app, headers = coding_app
-    states = [
-        _approval("shell", {"command": "rm -rf build"}),
-        _approval("shell", {"command": "git status"}),
-        _approval("shell", {"command": "cat notes.txt"}, cwd = "/work"),
-        _approval("edit_file", {"command": "git status"}),
-        _approval("shell", {"command": "git status", "timeout": 5}),
-        _approval("shell", {"command": None}),
-        _approval("shell", None),
-        _approval("shell", {"command": "git status"}, cwd = None),
-        {"user_requests": [{"id": "question", "questions": [], "source": {"kind": "main"}}]},
-        {"user_requests": []},
-        None,
-        {"user_requests": [_request("shell", {"command": "git status"}),
-                           _request("shell", {"command": "rm -rf build"},
-                                    source = {"kind": "child", "handle": "agent-1", "attempt": 1})]},
-    ]
-    events = [{"type": kind, "state": state} for kind, state in zip(["start", "state", "reset"] * 4, states)]
+    events = [{"type": kind, "state": state} for kind, state in zip(["start", "state", "reset"] * len(states), states)]
     items = [{"subscription": "view", "position": n, "event": event} for n, event in enumerate(events)]
     items.append({"subscription": "view", "position": len(items), "event": {"type": "closed"}})
 
@@ -243,18 +227,71 @@ async def test_a_shell_approval_in_the_view_carries_its_command_policy(coding_ap
     async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
         response = await client.get("/api/coding/conversations/saved/events")
     observed = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
-    policies = [[item.get("approval", {}).get("policy") for item in (event.get("state") or {}).get("user_requests", [])]
-                for event in observed[:-1]]
-    deletes = {"effect": "deletes", "outside_project": False, "always_allow": None}
-    git_status = {"effect": "read_only", "outside_project": False, "always_allow": "git status"}
-    assert policies == [
-        [deletes], [git_status], [{"effect": "read_only", "outside_project": False, "always_allow": "cat"}],
-        *[[None]] * 5, [None], [], [],
-        [git_status, deletes],
-    ]
-    for sent, received in zip(events[3:-1], observed[3:-2]):
-        assert received == sent
     assert observed[-1] == {"type": "closed"}
+    return events, observed[:-1]
+
+
+def _policies(observed):
+    return [[item.get("approval", {}).get("policy") for item in (event.get("state") or {}).get("user_requests", [])]
+            for event in observed]
+
+
+DELETES = {"effect": "deletes", "outside_project": False, "always_allow": None}
+GIT_STATUS = {"effect": "read_only", "outside_project": False, "always_allow": "git status"}
+
+
+@pytest.mark.asyncio
+async def test_a_shell_approval_in_the_view_carries_its_command_policy(coding_app):
+    states = [
+        _approval("shell", {"command": "rm -rf build"}),
+        _approval("shell", {"command": "git status"}),
+        _approval("shell", {"command": "cat notes.txt"}, cwd = "/work"),
+        _approval("edit_file", {"command": "git status"}),
+        _approval("shell", {"command": None}),
+        _approval("shell", None),
+        _approval("shell", {"command": "git status"}, cwd = None),
+        {"user_requests": [{"id": "question", "questions": [], "source": {"kind": "main"}}]},
+        {"user_requests": []},
+        None,
+        {"user_requests": [_request("shell", {"command": "git status"}),
+                           _request("shell", {"command": "rm -rf build"},
+                                    source = {"kind": "child", "handle": "agent-1", "attempt": 1})]},
+    ]
+    events, observed = await _stream(coding_app, states)
+    assert _policies(observed) == [
+        [DELETES], [GIT_STATUS], [{"effect": "read_only", "outside_project": False, "always_allow": "cat"}],
+        *[[None]] * 4, [None], [], [],
+        [GIT_STATUS, DELETES],
+    ]
+    for sent, received in zip(events[3:-1], observed[3:-1]):
+        assert received == sent
+
+
+@pytest.mark.asyncio
+async def test_a_shell_launch_carries_its_command_policy_whatever_else_it_sets(coding_app):
+    states = [
+        _approval("shell", {"command": "git status", "timeout_seconds": 600, "yield_time_ms": 30000}),
+        _approval("shell", {"action": "run", "command": "rm -rf build", "timeout_seconds": 3600}),
+        _approval("shell", {"command": "cat ../secrets.txt", "yield_time_ms": 250}),
+    ]
+    _, observed = await _stream(coding_app, states)
+    assert _policies(observed) == [
+        [GIT_STATUS],
+        [DELETES],
+        [{"effect": "read_only", "outside_project": True, "always_allow": None}],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_inspecting_or_stopping_a_retained_shell_session_gets_no_command_policy(coding_app):
+    states = [
+        _approval("shell", {"action": "inspect", "session_id": 3, "yield_time_ms": 10000}),
+        _approval("shell", {"action": "terminate", "session_id": 3}),
+        _approval("shell", {"action": "inspect", "session_id": 3, "command": "git status"}),
+    ]
+    events, observed = await _stream(coding_app, states)
+    assert _policies(observed) == [[None]] * 3
+    assert observed == events
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")

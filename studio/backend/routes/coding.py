@@ -1241,11 +1241,13 @@ def _attach_command_policy(event) -> None:
     for user_request in requests if isinstance(requests, list) else ():
         try:
             approval = user_request["approval"]
-            command, cwd = approval["input"]["command"], approval["cwd"]
-            shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
-        except (KeyError, TypeError):
+            tool, call, cwd = approval["tool"], approval["input"], approval["cwd"]
+            # Only a run launches its command; inspect and terminate act on a retained session.
+            launch = tool == "shell" and call.get("action", "run") == "run"
+            command = call["command"]
+        except (AttributeError, KeyError, TypeError):
             continue
-        if shell and isinstance(command, str) and isinstance(cwd, str):
+        if launch and isinstance(command, str) and isinstance(cwd, str):
             approval["policy"] = classify(command, cwd)
 
 
