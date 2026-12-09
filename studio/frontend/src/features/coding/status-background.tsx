@@ -4,7 +4,13 @@
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Globe, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { duration } from "./format";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun } from "./run-session";
@@ -87,18 +93,14 @@ function Elapsed({ since }: { since: number }) {
 
 function Row({
   terminal,
-  stopping,
-  onStop,
   finished,
+  children,
 }: {
   terminal: BackgroundTerminal;
-  stopping: boolean;
-  onStop: () => void;
   /** In the turn-finished card, which says it outlived the turn. */
   finished: boolean;
+  children: ReactNode;
 }) {
-  const panel = useCodingPanel();
-  const { url, startedAt } = terminal;
   return (
     <li
       data-testid="coding-background-terminal"
@@ -114,31 +116,61 @@ function Row({
       >
         {terminal.command}
       </span>
-      <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-        {finished ? (
-          "still running"
-        ) : url ? (
-          address(url)
-        ) : startedAt !== null ? (
+      {children}
+    </li>
+  );
+}
+
+const QUIET = "shrink-0 text-[12.5px] text-muted-foreground tabular-nums";
+
+/** While the agent works: where each command serves, and the page in the panel. */
+function WorkingRow({ terminal }: { terminal: BackgroundTerminal }) {
+  const panel = useCodingPanel();
+  const { url, startedAt } = terminal;
+  return (
+    <Row terminal={terminal} finished={false}>
+      {url ? (
+        <>
+          <span className={QUIET}>{address(url)}</span>
+          <button
+            type="button"
+            aria-label={`Open ${address(url)} in the side panel browser`}
+            className={cn(
+              "ml-auto grid size-7 shrink-0 place-items-center rounded-full text-chat-icon-fg hover:bg-accent hover:text-foreground",
+              FOCUS,
+            )}
+            onClick={() => panel.open({ kind: "browser", url })}
+          >
+            <Globe className="size-3.5" strokeWidth={1.75} aria-hidden={true} />
+          </button>
+        </>
+      ) : startedAt !== null ? (
+        <span className={QUIET}>
           <Elapsed since={startedAt} />
-        ) : null}
-      </span>
-      <span className="flex-1" />
-      {url && (
-        <button
-          type="button"
-          aria-label={`Open ${address(url)} in the side panel browser`}
-          className={cn(
-            "grid size-7 shrink-0 place-items-center rounded-full text-chat-icon-fg hover:bg-accent hover:text-foreground",
-            FOCUS,
-          )}
-          onClick={() => panel.open({ kind: "browser", url })}
-        >
-          <Globe className="size-3.5" strokeWidth={1.75} aria-hidden={true} />
-        </button>
-      )}
+        </span>
+      ) : null}
+    </Row>
+  );
+}
+
+/** After the turn: what outlived it, and the way to stop it. */
+function FinishedRow({
+  terminal,
+  stopping,
+  onStop,
+}: {
+  terminal: BackgroundTerminal;
+  stopping: boolean;
+  onStop: () => void;
+}) {
+  return (
+    <Row terminal={terminal} finished={true}>
+      <span className={QUIET}>still running</span>
       {stopping ? (
-        <span role="status" className="grid size-7 shrink-0 place-items-center">
+        <span
+          role="status"
+          className="ml-auto grid size-6.5 shrink-0 place-items-center"
+        >
           <LoaderCircle
             className="size-3.5 animate-spin text-muted-foreground"
             strokeWidth={2}
@@ -151,7 +183,7 @@ function Row({
           type="button"
           aria-label={`Stop ${terminal.command}`}
           className={cn(
-            "h-6.5 shrink-0 rounded-full px-2.5 text-[12.5px] font-medium text-chat-icon-fg hover:bg-accent hover:text-foreground",
+            "ml-auto h-6.5 shrink-0 rounded-full px-2.5 text-[12.5px] font-medium text-chat-icon-fg hover:bg-accent hover:text-foreground",
             FOCUS,
           )}
           onClick={onStop}
@@ -159,27 +191,20 @@ function Row({
           Stop
         </button>
       )}
-    </li>
+    </Row>
   );
 }
 
-/** One row per running command; nothing when none runs. */
-export function BackgroundRows({
-  background,
-  finished,
-}: {
-  background: BackgroundView;
-  finished: boolean;
-}) {
+/** The turn-finished card's rows: one per command still running. */
+export function StillRunningRows({ background }: { background: BackgroundView }) {
   return background.terminals.length > 0 ? (
-    <ul aria-label={finished ? "Still running" : undefined}>
+    <ul aria-label="Still running">
       {background.terminals.map((terminal) => (
-        <Row
+        <FinishedRow
           key={terminal.launchId}
           terminal={terminal}
           stopping={background.stopping.includes(terminal.launchId)}
           onStop={() => background.onStop(terminal)}
-          finished={finished}
         />
       ))}
     </ul>
@@ -187,14 +212,18 @@ export function BackgroundRows({
 }
 
 export function BackgroundSection({
-  background,
-}: { background: BackgroundView }) {
-  return background.terminals.length > 0 ? (
+  terminals,
+}: { terminals: readonly BackgroundTerminal[] }) {
+  return terminals.length > 0 ? (
     <section aria-label="Background" className="pt-2.5 pr-2 pb-2 pl-3.5">
       <h3 className="mb-0.5 flex h-5 items-center text-[12px] font-medium text-muted-foreground">
         Background
       </h3>
-      <BackgroundRows background={background} finished={false} />
+      <ul>
+        {terminals.map((terminal) => (
+          <WorkingRow key={terminal.launchId} terminal={terminal} />
+        ))}
+      </ul>
     </section>
   ) : null;
 }

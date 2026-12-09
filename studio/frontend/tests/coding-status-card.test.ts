@@ -407,31 +407,39 @@ const terminals = (stopping: string[] = []): BackgroundModule.BackgroundView => 
   onStop() {},
 });
 
-test("Background lists each running command with Stop, and a globe only where it serves a page", () => {
-  const html = render(runState({}, running), { background: terminals() });
-  assert.match(html, /<h3[^>]*>Background<\/h3>/);
-  const rows = html.match(/<li data-testid="coding-background-terminal".*?<\/li>/g) ?? [];
-  assert.equal(rows.length, 2, "a finished command leaves the section");
-  assert.match(rows[0], /pnpm dev.*localhost:5173.*aria-label="Open localhost:5173 in the side panel browser".*aria-label="Stop pnpm dev"/);
-  assert.match(rows[1], /pnpm test --watch<\/span>.*1m 12s.*aria-label="Stop pnpm test --watch"/);
-  assert.doesNotMatch(rows[1], /side panel browser/);
-  assert.doesNotMatch(render(runState({}, running), { background: { ...terminals(), terminals: [] } }), /Background/);
-});
-
-test("a command being stopped says so in place of its Stop button", () => {
-  const html = render(runState({}, running), { background: terminals(["vite"]) });
-  assert.match(html, /role="status".*?Stopping pnpm dev/);
-  assert.doesNotMatch(html, /aria-label="Stop pnpm dev"/);
-  assert.match(html, /aria-label="Stop pnpm test --watch"/);
-});
-
-test("a finished turn lists commands that outlived it as still running", () => {
-  const finished = runState(
+const finishedTurn = () =>
+  runState(
     { completion: { request_id: "r1", stop_reason: "end", error: null } },
     { requests: [{ id: "r1", status: "completed", submission_key: null }] },
   );
-  const html = render(finished, { background: terminals() });
+const rowsOf = (html: string) =>
+  html.match(/<li data-testid="coding-background-terminal".*?<\/li>/g) ?? [];
+
+test("while the agent works, Background shows where each command serves and opens it, with no Stop", () => {
+  const html = render(runState({}, running), { background: terminals() });
+  assert.match(html, /<h3[^>]*>Background<\/h3>/);
+  const rows = rowsOf(html);
+  assert.equal(rows.length, 2, "a finished command leaves the section");
+  assert.match(rows[0], /pnpm dev.*localhost:5173.*aria-label="Open localhost:5173 in the side panel browser"/);
+  assert.match(rows[1], /pnpm test --watch<\/span>.*1m 12s/, "no address: how long it has run");
+  assert.doesNotMatch(rows[1], /<button/);
+  assert.doesNotMatch(html, /Stop pnpm/);
+  assert.doesNotMatch(render(runState({}, running), { background: { ...terminals(), terminals: [] } }), /Background/);
+});
+
+test("a finished turn lists commands that outlived it as still running, each with Stop and no globe", () => {
+  const html = render(finishedTurn(), { background: terminals() });
   assert.match(html, /Turn finished/);
-  assert.match(html, /pnpm dev<\/span>[^]*?still running[^]*?aria-label="Stop pnpm dev"/);
-  assert.doesNotMatch(html, />Background</);
+  const rows = rowsOf(html);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /pnpm dev<\/span>.*still running.*aria-label="Stop pnpm dev"/);
+  assert.match(rows[1], /pnpm test --watch<\/span>.*still running.*aria-label="Stop pnpm test --watch"/);
+  assert.doesNotMatch(html, /side panel browser|localhost:5173|>Background</);
+});
+
+test("a command being stopped says so in place of its Stop button", () => {
+  const html = render(finishedTurn(), { background: terminals(["vite"]) });
+  assert.match(html, /role="status".*?Stopping pnpm dev/);
+  assert.doesNotMatch(html, /aria-label="Stop pnpm dev"/);
+  assert.match(html, /aria-label="Stop pnpm test --watch"/);
 });

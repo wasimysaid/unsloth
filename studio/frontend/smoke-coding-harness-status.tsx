@@ -472,18 +472,6 @@ export const statusSections: SmokeSection[] = [
     ),
   },
   {
-    id: "status-card-background-stopping",
-    title: "Card · stopping a background command",
-    width: 340,
-    render: () => (
-      <Card
-        state={working}
-        pinned={true}
-        background={background([devServer, watcher], ["vite"])}
-      />
-    ),
-  },
-  {
     id: "status-card-finished-background",
     title: "Card · turn finished, a command still running",
     width: 340,
@@ -493,6 +481,19 @@ export const statusSections: SmokeSection[] = [
         children={finishedAgents}
         pinned={true}
         background={background([devServer])}
+      />
+    ),
+  },
+  {
+    id: "status-card-finished-stopping",
+    title: "Card · turn finished, stopping a command",
+    width: 340,
+    render: () => (
+      <Card
+        state={finished}
+        children={finishedAgents}
+        pinned={true}
+        background={background([devServer, watcher], ["vite"])}
       />
     ),
   },

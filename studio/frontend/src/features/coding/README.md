@@ -906,13 +906,14 @@ harness does not report stay hidden. Selectors: `coding-status-pill` and
 Background lists the commands the model left running (`shell` runs that yielded),
 from `GET /api/coding/conversations/{id}/terminals`. The harness pushes nothing, so
 `background-terminals.ts` reads the list every 2 seconds only while the card is
-open and a run is active or a command still runs (`keepPolling`). Each row shows
-the command's first line, then the local address its output printed (the backend
-reads each running command's last 4 KiB, `core/coding_terminals.py`), else how long
-it has run. The globe opens that address in the panel's Browser tab. Stop
-(`POST .../terminals/{launch_id}/stop`) shows a spinner until the harness confirms
-the processes are gone, then the row leaves; a refusal raises a toast. Finished
-commands leave the list. After a turn the same rows read "still running".
+open and a run is active or a command still runs (`keepPolling`). Finished
+commands leave the list. While the agent works each row shows the command's first
+line, then the local address its output printed (the backend reads each running
+command's last 4 KiB, `core/coding_terminals.py`) with a globe that opens it in the
+panel's Browser tab, else how long it has run. After a turn the rows read "still
+running" with Stop (`POST .../terminals/{launch_id}/stop`), which shows a spinner
+until the harness confirms the processes are gone, then the row leaves; a refusal
+raises a toast.
 
 ## Navigation, landing and Stop authority (interaction refresh)
 

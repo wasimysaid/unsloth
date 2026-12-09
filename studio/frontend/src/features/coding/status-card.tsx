@@ -35,9 +35,9 @@ import { duration, shortAge, tokenCount } from "./format";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
 import {
-  BackgroundRows,
   BackgroundSection,
   type BackgroundView,
+  StillRunningRows,
   useBackgroundTerminals,
 } from "./status-background";
 import { agentIcon, agentLine } from "./subagent";
@@ -1104,7 +1104,7 @@ function FinishedCard({
               )}
             </SummaryRow>
           ) : null}
-          {background && <BackgroundRows background={background} finished />}
+          {background && <StillRunningRows background={background} />}
         </div>
       ) : null}
     </>
@@ -1174,7 +1174,9 @@ export function StatusCardView({
         <BranchSection git={view.git} onCollapse={collapse} />
         {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
         {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
-        {background && <BackgroundSection background={background} />}
+        {background && (
+          <BackgroundSection terminals={background.terminals} />
+        )}
         {view.context && (
           <ContextFooter
             context={view.context}
