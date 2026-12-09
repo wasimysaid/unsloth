@@ -319,7 +319,7 @@ export function projectTranscript(
       const child = toolChild(row);
       if (child && agentLaunch(row))
         launched.add(`child:${child.handle}:${child.attempt}`);
-      add({ kind: "tool", key: readingRowKey(row), row, child }, agentLaunch(row));
+      add({ kind: "tool", key: readingRowKey(row), row, child }, agentLaunch(row) && child !== null);
       continue;
     }
     flush();

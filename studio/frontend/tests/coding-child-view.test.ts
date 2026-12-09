@@ -722,3 +722,30 @@ test("closing an active tab aborts its read and late detail cannot replace its n
     [1],
   );
 });
+
+test("message and stop act on exactly the attempt shown, in its own conversation", async () => {
+  const sent: unknown[] = [];
+  const never = () => new Promise<never>(() => {});
+  const view = createChildView("conversation", {
+    readEntries: never,
+    readPublicEntry: never,
+    readChild: never,
+    async messageChild(id, child, text) {
+      sent.push(["message", id, child, text]);
+    },
+    async stopChild(id, child) {
+      sent.push(["stop", id, child]);
+    },
+  });
+  await view.message({ handle: "agent-1", attempt: 2 }, "Check the fixture.");
+  await view.stop({ handle: "agent-1", attempt: 2 });
+  assert.deepEqual(sent, [
+    [
+      "message",
+      "conversation",
+      { handle: "agent-1", attempt: 2 },
+      "Check the fixture.",
+    ],
+    ["stop", "conversation", { handle: "agent-1", attempt: 2 }],
+  ]);
+});

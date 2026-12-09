@@ -71,6 +71,20 @@ export const sameChild = (a: ChildIdentity, b: ChildIdentity) =>
   a.handle === b.handle && a.attempt === b.attempt;
 export const terminalChild = (child: ChildIdentity & { status: ChildStatus }) =>
   !["queued", "running"].includes(child.status);
+/** A saved launch's attempt, as its row presents it; never shown as live. */
+export const launchedAttempt = (
+  run: ChildPresentation & { attempt: number },
+): ChildAttempt => ({
+  handle: run.agent_id,
+  attempt: run.attempt,
+  status: run.status,
+  completion_pending: false,
+  cut: null,
+  description: run.description,
+  profile: run.agent,
+  model: run.model,
+  presentation: run,
+});
 export const childDescription = (child: ChildAttempt) =>
   child.description ||
   child.presentation?.description ||
