@@ -791,7 +791,11 @@ Rows keep `data-conversation-id`, `aria-current`, `aria-busy` and the cwd title.
 F2 or **Rename** in the right-click menu renames a row in place (Enter saves, Esc
 cancels). The menu shows only what applies: **Copy branch name** with a known
 branch, **Open folder** where the host can open a file manager for this user,
-and **Delete chat…** only once chats can be deleted. The first header carries
+and **Delete chat…**. Deleting refuses while the chat works, releases its native
+owner and hides it from this account's list; native history keeps its saved turns,
+because Mimir has no delete. When the chat runs in a task worktree the dialog
+offers to remove it through the Git plugin; uncommitted work needs a second,
+explicit discard. The first header carries
 **Display options** and **New conversation**; the list reads history again when
 the window regains focus. Clicking the **Coding** row while already on the route
 also starts a new conversation, which is the way in from the icon rail.
