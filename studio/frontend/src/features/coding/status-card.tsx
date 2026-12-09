@@ -55,6 +55,7 @@ import {
   type TurnTiming,
   type WaitReason,
   deriveWorkspace,
+  panelTabId,
   toApproval,
 } from "./workspace-model";
 
@@ -1286,6 +1287,13 @@ export function StatusCard({
   const pinned = useStatusCardPrefs((prefs) => prefs.pinned);
   const setPinned = useStatusCardPrefs((prefs) => prefs.setPinned);
   const [peek, setPeek] = useState(false);
+  // A card over the transcript gives way when one of its actions opens the panel.
+  const shown = panel.shown && panelTabId(panel.shown);
+  const [shownTab, setShownTab] = useState(shown);
+  if (shownTab !== shown) {
+    setShownTab(shown);
+    if (shown) setPeek(false);
+  }
   const open = roomy ? pinned : peek;
   const background = useBackgroundTerminals(
     run,
