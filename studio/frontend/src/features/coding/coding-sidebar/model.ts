@@ -137,12 +137,14 @@ const chatNeeds: Record<WaitReason["kind"], string> = {
   question: "Has a question",
   plan: "Plan ready for review",
   goal_blocked: "Goal blocked",
+  goal_paused: "Goal paused",
 };
 const subagentNeeds: Record<WaitReason["kind"], string> = {
   approval: "needs approval",
   question: "has a question",
   plan: "has a plan for review",
   goal_blocked: "is blocked",
+  goal_paused: "is paused",
 };
 
 /** A subagent's wait in a few words, for its own row. */

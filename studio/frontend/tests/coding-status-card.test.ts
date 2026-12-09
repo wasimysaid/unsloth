@@ -14,6 +14,7 @@ import type {
 } from "../src/features/coding/run-session.ts";
 import type { NativeGoal, NativeState } from "../src/features/coding/run-types.ts";
 import * as format from "../src/features/coding/format.ts";
+import * as goalModule from "../src/features/coding/goal.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
 import type * as BackgroundModule from "../src/features/coding/status-background.tsx";
 import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
@@ -61,6 +62,7 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     "zustand/middleware": { persist: (store: unknown) => store },
     "./approval": approvalModule,
     "./format": format,
+    "./goal": goalModule,
     "./panel-controller": panelStub,
     "./status-background": background,
     "./subagent": subagent,
@@ -392,6 +394,19 @@ test("the expanded card lists tasks and agents with their state and live activit
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
   assert.match(html, /Explore.*All 12 passed/, "a finished agent shows how it ended");
+});
+
+test("a goal the harness paused at its turn limit waits on the person and says why", () => {
+  const goal = {
+    id: "g1", revision: 2, objective: "Resume downloads", done_when: [], phase: "paused" as const,
+    cause: "round_limit", reason: null, review_gap: null, rounds: 50, max_rounds: 50,
+    started_at: "2026-12-01T10:00:00Z", completion: null, alternative: null, accepted_alternatives: [],
+  };
+  const pill = render(runState({}, { goal }), { pinned: false });
+  assert.match(pill, /data-status="waiting"/);
+  assert.match(pill, /Turn limit reached/);
+  assert.match(render(runState({}, { goal }), { pinned: true }), /coding-status-request[^]*Turn limit reached/);
+  assert.doesNotMatch(render(runState({}, { goal: { ...goal, cause: "user_paused" } }), { pinned: false }), /data-status="waiting"/);
 });
 
 const terminals = (stopping: string[] = []): BackgroundModule.BackgroundView => ({

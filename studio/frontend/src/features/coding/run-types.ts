@@ -29,7 +29,12 @@ import type {
 import type { CodingConversation } from "./types.ts";
 
 export type RequestStatus =
-  "queued" | "running" | "completed" | "cancelled" | "failed" | "interrupted";
+  | "queued"
+  | "running"
+  | "completed"
+  | "cancelled"
+  | "failed"
+  | "interrupted";
 export interface NativeRequest {
   id: string;
   status: RequestStatus;
@@ -140,21 +145,31 @@ export interface NativeTodoList {
   next_step: string | null;
   clipped: boolean;
 }
-/** A conversation this Mimir process has open, as its `summaries` stream reports it. */
+/** A conversation this Mimir process has open, as the backend's summary stream
+ * passes it on: only what the chat list reads, wait kinds it does not know left out. */
 export interface ConversationSummary {
   conversation_id: string;
   /** RFC 3339 time of the newest saved entry, or null. */
   updated_at: string | null;
   /** A request runs or waits in the queue. */
   running: boolean;
-  /** What needs the person: `approval` and `question` carry `request_id`. */
-  waiting: { kind: string; source: UserRequestSource; request_id?: string }[];
-  todos: { completed: number; total: number; in_progress: string | null } | null;
+  /** What needs the person: `approval` and `question` carry `request_id`.
+   * `goal_paused` is a goal the harness paused for the person, never one they paused. */
+  waiting: {
+    kind:
+      | "approval"
+      | "question"
+      | "plan_review"
+      | "goal_blocked"
+      | "goal_paused";
+    source: UserRequestSource;
+    request_id: string | null;
+  }[];
+  todos: { in_progress: string | null } | null;
   /** Queued and running attempts only. */
   children: {
     handle: string;
     attempt: number;
-    status: string;
     label: string | null;
     profile: string | null;
     activity: string | null;
@@ -325,7 +340,10 @@ export interface RunApi {
     target: AnswerTarget,
     answers: NativeAnswer[],
   ): Promise<AnswerTarget & { conversation_id: string; accepted: boolean }>;
-  permissions?(id: string, change?: PermissionChange): Promise<PermissionsReply>;
+  permissions?(
+    id: string,
+    change?: PermissionChange,
+  ): Promise<PermissionsReply>;
   commands?(id: string): Promise<CommandCatalog>;
   command?(
     id: string,

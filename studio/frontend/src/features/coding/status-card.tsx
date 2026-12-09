@@ -32,6 +32,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
 import { duration, shortAge, tokenCount } from "./format";
+import { pausedGoalLabel } from "./goal";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
 import {
@@ -138,6 +139,16 @@ function requestCopy(
         detail: view.goal?.status === "blocked" ? view.goal.reason : null,
         mono: false,
       };
+    case "goal_paused": {
+      const goal = view.goal?.status === "paused" ? view.goal : null;
+      const label = pausedGoalLabel(goal?.stop ?? "other");
+      return {
+        action: label,
+        title: label,
+        detail: goal?.reason ?? null,
+        mono: false,
+      };
+    }
   }
 }
 
@@ -856,7 +867,8 @@ function WaitingCard({
                     FOCUS,
                   )}
                   onClick={() => {
-                    if ("requestId" in reason) run?.showRequest(reason.requestId);
+                    if ("requestId" in reason)
+                      run?.showRequest(reason.requestId);
                     focusComposer();
                   }}
                 >
@@ -1065,7 +1077,10 @@ function FinishedCard({
               onClick={openGoal}
             >
               Goal verified
-              <span className="text-muted-foreground"> · reviewer accepted</span>
+              <span className="text-muted-foreground">
+                {" "}
+                · reviewer accepted
+              </span>
             </SummaryRow>
           )}
           {todos?.items.length ? (
@@ -1179,9 +1194,7 @@ export function StatusCardView({
         <BranchSection git={view.git} onCollapse={collapse} />
         {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
         {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
-        {background && (
-          <BackgroundSection terminals={background.terminals} />
-        )}
+        {background && <BackgroundSection terminals={background.terminals} />}
         {view.context && (
           <ContextFooter
             context={view.context}

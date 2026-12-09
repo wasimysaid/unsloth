@@ -24,6 +24,7 @@ import type {
   CodingListedConversation,
 } from "@/features/coding/types";
 import { IconButton, StatusIcon, type StatusKind } from "@/features/coding/ui";
+import type { ConversationSummary } from "@/features/coding/run-types";
 import type { Subagent } from "@/features/coding/workspace-model";
 import { Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -211,7 +212,6 @@ const summaryActivity = applySummaryEvent(
           {
             handle: "agent-7f23",
             attempt: 1,
-            status: "running",
             label: "pytest export/test_gguf.py",
             profile: "test-runner",
             activity: null,
@@ -223,7 +223,7 @@ const summaryActivity = applySummaryEvent(
         updated_at: iso(minutes(4)),
         running: true,
         waiting: [],
-        todos: { completed: 1, total: 3, in_progress: "Profiling the merge" },
+        todos: { in_progress: "Profiling the merge" },
         children: [],
       },
       {
@@ -242,7 +242,7 @@ const summaryActivity = applySummaryEvent(
         todos: null,
         children: [],
       },
-    ],
+    ] satisfies ConversationSummary[],
   },
 );
 

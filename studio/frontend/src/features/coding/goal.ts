@@ -66,6 +66,14 @@ const pauseLabels: Record<GoalStop, string> = {
   turn_limit: "Turn limit reached",
 };
 
+/** What a paused goal is called where it is named on its own: the strip, the status card. */
+export const pausedGoalLabel = (stop: GoalStop) =>
+  stop === "turn_limit"
+    ? "Turn limit reached"
+    : stop === "interrupted"
+      ? "Goal interrupted"
+      : "Goal paused";
+
 export type GoalStripIcon =
   | "running"
   | "paused"
@@ -111,12 +119,7 @@ export function goalStripModel(
       return {
         tone: "neutral",
         icon: "paused",
-        label:
-          goal.stop === "turn_limit"
-            ? "Turn limit reached"
-            : goal.stop === "interrupted"
-              ? "Goal interrupted"
-              : "Goal paused",
+        label: pausedGoalLabel(goal.stop),
         body: goal.reason ?? goal.objective,
         progress,
         count: live || null,

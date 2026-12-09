@@ -3,10 +3,73 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 # A watcher this far behind gets the whole board instead of every change it missed.
 BACKLOG = 256
+
+_WAIT_KINDS = ("approval", "question", "plan_review", "goal_blocked", "goal_paused")
+
+
+class _Wire(BaseModel):
+    model_config = ConfigDict(strict = True)
+
+
+class _Main(_Wire):
+    kind: Literal["main"]
+
+
+class _Child(_Wire):
+    kind: Literal["child"]
+    handle: str = Field(min_length = 1)
+    attempt: int = Field(ge = 1)
+
+
+class _Wait(_Wire):
+    kind: Literal[_WAIT_KINDS]
+    source: Annotated[_Main | _Child, Field(discriminator = "kind")]
+    request_id: str | None = None
+
+    @model_validator(mode = "after")
+    def _answerable(self):
+        if self.kind in ("approval", "question") and not self.request_id:
+            raise ValueError("an approval or question names its request")
+        return self
+
+
+class _Todos(_Wire):
+    in_progress: str | None
+
+
+class _Attempt(_Wire):
+    handle: str = Field(min_length = 1)
+    attempt: int = Field(ge = 1)
+    label: str | None
+    profile: str | None
+    activity: str | None
+
+
+class _Summary(_Wire):
+    """The fields the chat list reads; the wire's others are left out."""
+    conversation_id: str = Field(min_length = 1)
+    updated_at: str | None
+    running: bool
+    waiting: list[_Wait]
+    todos: _Todos | None
+    children: list[_Attempt]
+
+
+def _summary(value: Any) -> dict[str, Any] | None:
+    """A known summary, its waits of unknown kinds left out; None when it is unreadable."""
+    if not isinstance(value, dict) or not isinstance(value.get("waiting"), list):
+        return None
+    known = [wait for wait in value["waiting"] if not isinstance(wait, dict) or wait.get("kind") in _WAIT_KINDS]
+    try:
+        return _Summary.model_validate({**value, "waiting": known}).model_dump()
+    except ValidationError:
+        return None
 
 
 class SummaryBoard:
@@ -31,10 +94,11 @@ class SummaryBoard:
         if not isinstance(event, dict):
             return
         if event.get("type") == "summary":
-            summary = event.get("summary")
-            if not (isinstance(summary, dict) and isinstance(summary.get("conversation_id"), str)):
+            summary = _summary(event.get("summary"))
+            if summary is None:
                 return
             self._summaries[summary["conversation_id"]] = summary
+            event = {"type": "summary", "summary": summary}
         elif event.get("type") == "summary_closed" and isinstance(event.get("conversation_id"), str):
             self._summaries.pop(event["conversation_id"], None)
         else:

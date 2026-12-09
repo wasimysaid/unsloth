@@ -17,8 +17,40 @@ from .test_coding import RuntimeDouble, coding_app  # noqa: F401
 
 
 def summary(conversation_id, **fields):
-    return {"conversation_id": conversation_id, "cwd": "/project", "updated_at": "2026-12-09T10:00:00+00:00",
-            "running": False, "waiting": [], "todos": None, "goal_phase": None, "children": [], **fields}
+    return {"conversation_id": conversation_id, "updated_at": "2026-12-09T10:00:00+00:00",
+            "running": False, "waiting": [], "todos": None, "children": [], **fields}
+
+
+def test_a_summary_keeps_only_what_the_chat_list_reads_and_skips_wait_kinds_it_does_not_know():
+    board = SummaryBoard()
+    queue = board.watch()
+    child = {"kind": "child", "handle": "agent-7f23", "attempt": 1}
+    board.apply({"type": "summary", "summary": {
+        **summary("a"), "cwd": "/project", "goal_phase": "paused", "running": True,
+        "waiting": [
+            {"kind": "approval", "source": child, "request_id": "u1"},
+            {"kind": "goal_paused", "source": {"kind": "main"}, "cause": "round_limit", "reason": None},
+            {"kind": "something_new", "source": {"kind": "main"}},
+        ],
+        "todos": {"completed": 1, "total": 3, "in_progress": "Writing tests"},
+        "children": [{"handle": "agent-7f23", "attempt": 1, "status": "running", "label": "Check the export",
+                      "profile": "general-purpose", "activity": "starting"}],
+    }})
+    for unreadable in (
+        {"kind": "approval", "source": child},
+        {"kind": "plan_review", "from": "main"},
+        {"kind": "question", "source": {"kind": "child", "handle": "agent-7f23"}, "request_id": "u2"},
+        "approval",
+    ):
+        board.apply({"type": "summary", "summary": summary("b", waiting = [unreadable])})
+    assert drain(queue)[1:] == [{"type": "summary", "summary": summary(
+        "a", running = True,
+        waiting = [{"kind": "approval", "source": child, "request_id": "u1"},
+                   {"kind": "goal_paused", "source": {"kind": "main"}, "request_id": None}],
+        todos = {"in_progress": "Writing tests"},
+        children = [{"handle": "agent-7f23", "attempt": 1, "label": "Check the export",
+                     "profile": "general-purpose", "activity": "starting"}],
+    )}]
 
 
 def drain(queue):

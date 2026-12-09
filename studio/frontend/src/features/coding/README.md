@@ -881,7 +881,9 @@ process needs attention and offers **Restart Mimir**. Stable selectors:
 model. Collapsed it is a 34px pill whose segments each act: the branch with its
 line totals opens Changes, the running-agents count opens Agents and shows them on
 hover, the tasks count and the chevron pin the card open. Waiting and a blocked goal
-turn the pill amber and name the request; a finished turn shows a green check.
+turn the pill amber and name the request; a goal the harness paused (its turn limit,
+a question for the person, a restart) waits on the person too, one they paused does
+not; a finished turn shows a green check.
 Pinned open (remembered per browser) it is a 300px card: branch with file count,
 line totals, worktree and Review; the agent's task list (native `state.todos`, the
 model's own `update_status` list: progress it reports, not verified work, shown with
@@ -994,10 +996,12 @@ the open run and also carries the list's requests to open a subagent or the Agen
 view in the panel. Every other chat the Mimir process has open reports through one
 stream, `GET /api/coding/summaries` (`summaries.ts`): the backend subscribes to the
 plugin's `summaries` once per process, keeps the latest summary per conversation
-(`core/coding_summaries.py`) and sends each browser a `reset` with all of them,
-then each `summary` and `summary_closed`, as `view` events. `summaryActivity` maps
-one to the same `ChatActivity`: its waits (approval, question, plan review, blocked
-goal, with the subagent that asks), running, the task in progress, its running
+(`core/coding_summaries.py`, which keeps only the fields the list reads, skips wait
+kinds it does not know and drops a summary it cannot read) and sends each browser a
+`reset` with all of them, then each `summary` and `summary_closed`, as `view` events.
+`summaryActivity` maps one to the same `ChatActivity`: its waits (approval, question,
+plan review, blocked goal, a goal the harness paused, with the subagent that asks),
+running, the task in progress, its running
 subagents, and, once its work stops, its `updated_at` as the end of its turn, so it
 reads unread when that is after the chat was last seen. The open chat's own report
 wins. While the stream is down no other chat shows a status, and it reconnects with

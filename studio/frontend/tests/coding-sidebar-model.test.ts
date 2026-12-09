@@ -707,7 +707,6 @@ test("chats that are not open take their status from the summary stream", () => 
             {
               handle: "agent-1",
               attempt: 1,
-              status: "running",
               label: "Check the export",
               profile: "test-runner",
               activity: "Read: export.py",
@@ -717,7 +716,7 @@ test("chats that are not open take their status from the summary stream", () => 
         summary("works", {
           updated_at: "1970-01-01T00:00:03Z",
           running: true,
-          todos: { completed: 1, total: 3, in_progress: "Writing tests" },
+          todos: { in_progress: "Writing tests" },
         }),
         summary("ended"),
         summary("seen", { updated_at: "1970-01-01T00:00:00.500Z" }),
@@ -766,24 +765,49 @@ test("a summary replaces that chat's, a closed one drops it, and a reset starts 
   assert.deepEqual(applySummaryEvent(known, { type: "reset", summaries: [] }), {});
 });
 
-test("a paused goal is not shown as a need until the open chat shows it too", () => {
+test("a goal the harness paused needs the person in the list and in the open chat alike; one they paused does not", () => {
   const known = applySummaryEvent(
     {},
     {
       type: "summary",
       summary: summary("a", {
         waiting: [
-          { kind: "plan_review", source: { kind: "main" } },
-          { kind: "goal_paused", source: { kind: "main" } },
-          { kind: "goal_blocked", source: { kind: "main" } },
+          { kind: "plan_review", source: { kind: "main" }, request_id: null },
+          { kind: "goal_paused", source: { kind: "main" }, request_id: null },
+          { kind: "goal_blocked", source: { kind: "main" }, request_id: null },
         ],
       }),
     },
   );
   assert.deepEqual(
     known.a.waits.map((wait) => wait.kind),
-    ["plan", "goal_blocked"],
+    ["plan", "goal_paused", "goal_blocked"],
   );
+  const paused = (cause: string) =>
+    deriveWorkspace({
+      conversationId: "open",
+      run: runState({}, {
+        goal: {
+          id: "g", revision: 1, objective: "Ship it", done_when: [], phase: "paused", cause,
+          reason: null, review_gap: null, rounds: 50, max_rounds: 50, started_at: "1970-01-01T00:00:00Z",
+          completion: null, alternative: null, accepted_alternatives: [],
+        },
+      }),
+      children: [],
+      git: null,
+      finishedUnread: false,
+    }).status;
+  assert.deepEqual(paused("round_limit"), { kind: "waiting", reasons: [{ kind: "goal_paused", from: "main" }] });
+  assert.deepEqual(paused("user_input"), { kind: "waiting", reasons: [{ kind: "goal_paused", from: "main" }] });
+  assert.equal(paused("user_paused").kind, "idle");
+  assert.equal(paused("manual").kind, "idle");
+  const turnLimit = applySummaryEvent({}, {
+    type: "summary",
+    summary: summary("b", { waiting: [{ kind: "goal_paused", source: { kind: "main" }, request_id: null }] }),
+  });
+  const row = find(sections([chat("b", null)], { activity: turnLimit }), "b");
+  assert.equal(row.status.kind, "waiting");
+  assert.deepEqual(row.secondLine, { kind: "needs_you", text: "Goal paused" });
 });
 
 test("the open chat orders by the time its own state carries", () => {

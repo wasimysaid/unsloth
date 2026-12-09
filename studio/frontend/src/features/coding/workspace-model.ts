@@ -46,7 +46,7 @@ const requestOrigin = (source: UserRequestSource): RequestOrigin =>
 /** Approvals and questions name the pending request they wait on. */
 export type WaitReason =
   | { kind: "approval" | "question"; from: RequestOrigin; requestId: string }
-  | { kind: "plan" | "goal_blocked"; from: RequestOrigin };
+  | { kind: "plan" | "goal_blocked" | "goal_paused"; from: RequestOrigin };
 
 /** Waiting beats running, and running beats finished-unread. */
 export type ChatStatus =
@@ -152,14 +152,18 @@ export function toUpdatedAt(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-const summaryWaitKind: Partial<Record<string, WaitReason["kind"]>> = {
+const summaryWaitKind: Record<
+  ConversationSummary["waiting"][number]["kind"],
+  WaitReason["kind"]
+> = {
   approval: "approval",
   question: "question",
   plan_review: "plan",
   goal_blocked: "goal_blocked",
+  goal_paused: "goal_paused",
 };
 
-/** In the summary's order; a kind the list does not show is left out. */
+/** In the summary's order. */
 export function summaryWaitReasons(
   waiting: ConversationSummary["waiting"],
 ): WaitReason[] {
@@ -167,8 +171,10 @@ export function summaryWaitReasons(
     const kind = summaryWaitKind[wait.kind];
     const from = requestOrigin(wait.source);
     if (kind === "approval" || kind === "question")
-      return wait.request_id ? [{ kind, from, requestId: wait.request_id }] : [];
-    return kind ? [{ kind, from }] : [];
+      return wait.request_id
+        ? [{ kind, from, requestId: wait.request_id }]
+        : [];
+    return [{ kind, from }];
   });
 }
 
@@ -306,6 +312,11 @@ export function toGoal(goal: NativeGoal | null | undefined): Goal | null {
       };
   }
 }
+
+/** The harness paused it for the person (a turn limit, a question, a restart);
+ * a goal the person paused waits on no one. */
+const goalWaitsOnYou = (goal: Goal | null) =>
+  goal?.status === "paused" && goal.stop !== "you";
 
 /** Goal actions the user can take right now. Others are not shown. */
 export function goalActions(state: CodingRunState): GoalAction[] {
@@ -838,6 +849,7 @@ function waitReasons(state: CodingRunState, goal: Goal | null): WaitReason[] {
     reasons.push({ kind: "plan", from: "main" });
   if (goal?.status === "blocked")
     reasons.push({ kind: "goal_blocked", from: "main" });
+  if (goalWaitsOnYou(goal)) reasons.push({ kind: "goal_paused", from: "main" });
   return reasons;
 }
 

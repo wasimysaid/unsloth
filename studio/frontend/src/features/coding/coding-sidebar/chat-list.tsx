@@ -81,6 +81,7 @@ const shortNeed: Record<WaitReason["kind"], string> = {
   question: "answer",
   plan: "review",
   goal_blocked: "blocked",
+  goal_paused: "paused",
 };
 
 const FOCUS =
