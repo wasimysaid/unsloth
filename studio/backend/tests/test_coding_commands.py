@@ -74,10 +74,11 @@ async def test_slash_prompt_bypass_and_invalid_commands_never_reach_native_execu
 
 
 @pytest.mark.asyncio
-async def test_terminal_permissions_are_generation_fenced_and_skip_command_receipts(coding_app, monkeypatch):
+async def test_permissions_are_generation_fenced_and_send_only_the_given_changes(coding_app, monkeypatch):
     app, headers = coding_app
-    path = "/api/coding/conversations/exact-id/terminal-permissions"
+    path = "/api/coding/conversations/exact-id/permissions"
     calls = []
+    current = {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False}
 
     class Runtime(RuntimeDouble):
         async def command(self, method, params, *, expected_generation = None):
@@ -85,29 +86,34 @@ async def test_terminal_permissions_are_generation_fenced_and_skip_command_recei
             if expected_generation != 1:
                 raise CodingRuntimeError("runtime_changed", "Reopen this conversation.")
             calls.append(params)
-            return {"conversation_id": "exact-id", "mode": params.get("mode")}
+            current.update({key: value for key, value in params.items() if key != "conversation_id"})
+            return {"conversation_id": "exact-id", **current}
 
+    changes = [{"terminal": "ask"}, {"edits": "ask"}, {"allow_edits_until_goal_ends": True},
+               {"terminal": "full", "edits": "allow", "allow_edits_until_goal_ends": False}]
     app.state.coding_runtime = Runtime()
     async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
         read = await client.get(path)
-        assert read.json() == {"conversation_id": "exact-id", "mode": None}
+        assert read.json() == {"conversation_id": "exact-id", "terminal": "auto", "edits": "allow",
+                               "allow_edits_until_goal_ends": False}
         assert read.headers["cache-control"] == "no-store"
         assert (await client.get(path, headers = {"X-Mimir-Runtime-Generation": "2"})).status_code == 409
-        for mode in ("ask", "auto", "off", "full"):
-            changed = await client.put(path, json = {"mode": mode})
-            assert changed.json() == {"conversation_id": "exact-id", "mode": mode}
-        for invalid in ({}, {"mode": None}, {"mode": "unknown"}, {"mode": "full", "force": True}):
+        assert (await client.put(path, json = {"edits": "ask"}, headers = {"X-Mimir-Runtime-Generation": "2"})).status_code == 409
+        for change in changes:
+            changed = await client.put(path, json = change)
+            assert changed.json() == {"conversation_id": "exact-id", **current}
+        assert current == {"terminal": "full", "edits": "allow", "allow_edits_until_goal_ends": False}
+        for invalid in ({}, {"terminal": None}, {"edits": "ask", "terminal": None}, {"terminal": "unknown"},
+                        {"edits": "deny"}, {"allow_edits_until_goal_ends": "true"}, {"mode": "ask"},
+                        {"terminal": "full", "force": True}):
             assert (await client.put(path, json = invalid)).status_code == 422
         from auth import policy, storage
 
         monkeypatch.delenv("UNSLOTH_STUDIO_ALLOW_API_FULL_ACCESS", raising = False)
         key, _ = storage.create_api_key("unsloth", name = "coding-test")
-        denied = await client.put(path, json = {"mode": "full"}, headers = {"Authorization": "Bearer " + key})
+        denied = await client.put(path, json = {"terminal": "full"}, headers = {"Authorization": "Bearer " + key})
         assert denied.status_code == 400 and "API keys" in denied.json()["detail"]
         monkeypatch.setattr(policy, "full_access_permitted", lambda: False)
-        denied = await client.put(path, json = {"mode": "full"})
+        denied = await client.put(path, json = {"terminal": "full", "edits": "ask"})
         assert denied.status_code == 400 and "owner" in denied.json()["detail"]
-    assert calls == [
-        {"conversation_id": "exact-id"},
-        *({"conversation_id": "exact-id", "mode": m} for m in ("ask", "auto", "off", "full")),
-    ]
+    assert calls == [{"conversation_id": "exact-id"}, *({"conversation_id": "exact-id", **change} for change in changes)]
