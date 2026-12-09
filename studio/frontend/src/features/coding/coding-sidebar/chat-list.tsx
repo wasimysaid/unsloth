@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { shortAge, shortDuration } from "../format";
+import { useElapsed } from "../subagent-card";
 import { agentLine, agentTitle } from "../subagent";
 import { DiffCount, StatusIcon, type StatusKind } from "../ui";
 import type { WaitReason } from "../workspace-model";
@@ -515,10 +516,11 @@ function SubagentRowView({
 }) {
   const { subagent, nested } = row;
   const waiting = subagent.status === "waiting";
-  const elapsed =
-    subagent.status === "running" && subagent.elapsedMs !== null
-      ? shortDuration(subagent.elapsedMs)
-      : null;
+  const running = useElapsed(
+    subagent.status === "running" ? subagent.elapsedMs : null,
+    true,
+  );
+  const elapsed = running === null ? null : shortDuration(running);
   const trailing =
     density === "compact" && waiting
       ? subagent.wait

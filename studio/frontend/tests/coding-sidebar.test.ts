@@ -59,6 +59,7 @@ const stubs = {
   },
   "../format": format,
   "../subagent": subagent,
+  "../subagent-card": { useElapsed: (reported: number | null) => reported },
   "../ui": {
     StatusIcon: ({ kind, label }: Props) =>
       h("span", { role: "img", "aria-label": label, "data-status": kind }),
