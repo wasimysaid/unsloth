@@ -402,7 +402,7 @@ def _local_serving(request: Request, incarnation: str | None = None):
         if (serving is not None and not serving.closing and secrets.compare_digest(token.encode(), serving.key.encode())
                 and (incarnation is None or incarnation == serving.incarnation)):
             return serving
-    raise HTTPException(403, "This operation requires the current native serving incarnation.")
+    raise HTTPException(403, "The local model session for this request has ended.")
 
 
 class LocalModelLoad(BaseModel):
@@ -868,7 +868,7 @@ class SummaryModelTarget(BaseModel):
     def valid_target(self):
         for value in (self.provider, self.model):
             if value != value.strip() or "\0" in value or len(value.encode("utf-8")) > 1024:
-                raise ValueError("Invalid summary model identity.")
+                raise ValueError("Choose a valid summary model.")
         if self.provider == "studio-local":
             raise ValueError("Use the active model for on-device summaries.")
         return self
