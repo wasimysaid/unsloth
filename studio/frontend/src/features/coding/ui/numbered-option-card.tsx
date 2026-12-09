@@ -114,8 +114,9 @@ export function NumberedOptionCard({
       if (!action) return;
       event.preventDefault();
       event.stopPropagation();
-      if (action.kind === "select") setSelected(action.index);
-      else onChoose(options[action.index], action.via);
+      // The selection follows every pick, so Enter confirms the option a digit picked.
+      setSelected(action.index);
+      if (action.kind === "choose") onChoose(options[action.index], action.via);
     };
     scope.addEventListener("keydown", onKey, true);
     return () => scope.removeEventListener("keydown", onKey, true);
@@ -176,7 +177,10 @@ export function NumberedOptionCard({
                   option.detail ? `${details}-${index}` : undefined
                 }
                 aria-pressed={option.checked}
-                onClick={() => onChoose(option, "pointer")}
+                onClick={() => {
+                  setSelected(index);
+                  onChoose(option, "pointer");
+                }}
                 className="flex min-h-10 min-w-0 flex-1 items-center gap-2.75 rounded-md pr-2.5 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span
