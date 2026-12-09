@@ -4,6 +4,7 @@
 import { Bot } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import type { ChildView } from "./child-view";
+import { duration } from "./format";
 import type { CodingPanelController, PanelView } from "./panel-controller";
 import { PanelEmpty } from "./panel-empty";
 import { StatusIcon, type StatusKind } from "./ui";
@@ -16,11 +17,6 @@ const icons: Record<SubagentStatus, StatusKind> = {
   failed: "idle",
   unknown: "idle",
 };
-
-const elapsed = (ms: number) =>
-  ms < 60_000
-    ? `${Math.round(ms / 1000)}s`
-    : `${Math.floor(ms / 60_000)}m ${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}s`;
 
 function AgentList({
   view,
@@ -62,7 +58,7 @@ function AgentList({
             </span>
             {agent.elapsedMs !== null && (
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {elapsed(agent.elapsedMs)}
+                {duration(agent.elapsedMs)}
               </span>
             )}
           </button>

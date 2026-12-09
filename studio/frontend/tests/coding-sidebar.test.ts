@@ -12,6 +12,7 @@ import type * as CodingSidebarModule from "../src/features/coding/coding-sidebar
 import { createChatGitCache } from "../src/features/coding/coding-sidebar/git-cache.ts";
 import * as live from "../src/features/coding/coding-sidebar/live.ts";
 import * as model from "../src/features/coding/coding-sidebar/model.ts";
+import * as format from "../src/features/coding/format.ts";
 import type {
   CodingChatGit,
   CodingListedConversation,
@@ -55,6 +56,7 @@ const stubs = {
     ContextMenuItem: ({ children }: Props) =>
       h("div", { role: "menuitem" }, children),
   },
+  "../format": format,
   "../ui": {
     StatusIcon: ({ kind, label }: Props) =>
       h("span", { role: "img", "aria-label": label, "data-status": kind }),

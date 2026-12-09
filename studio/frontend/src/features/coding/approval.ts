@@ -97,15 +97,43 @@ export function approvalOptions(
   };
 }
 
-export function approvalTitle(approval: Approval): string {
-  if (approval.kind === "tool") return `Allow ${approval.tool}?`;
-  if (approval.kind === "edit") return `Edit ${fileName(approval.path)}?`;
-  const deletes = approval.effect === "deletes";
-  if (approval.outsideProject === true)
-    return deletes
-      ? "Delete files outside the project?"
-      : "Run this command outside the project?";
-  return deletes ? "Delete files?" : "Run this command?";
+/** One wording per request: the status pill's action, the Waiting row and the card's question. */
+interface ApprovalWording {
+  action: string;
+  row: string;
+  question: string;
+}
+
+export function approvalWording(approval: Approval): ApprovalWording {
+  switch (approval.kind) {
+    case "command": {
+      const outside =
+        approval.outsideProject === true ? " outside the project" : "";
+      return approval.effect === "deletes"
+        ? {
+            action: "Approve a command",
+            row: `Delete files${outside}`,
+            question: `Delete files${outside}?`,
+          }
+        : {
+            action: "Approve a command",
+            row: `Run a command${outside}`,
+            question: `Run this command${outside}?`,
+          };
+    }
+    case "edit":
+      return {
+        action: "Approve an edit",
+        row: "Edit a file",
+        question: `Edit ${fileName(approval.path)}?`,
+      };
+    case "tool":
+      return {
+        action: "Approve a tool call",
+        row: `Use ${approval.tool}`,
+        question: `Use ${approval.tool}?`,
+      };
+  }
 }
 
 /** The line under a command: where it runs, and what makes it risky. */

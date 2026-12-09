@@ -5,6 +5,7 @@ import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
+import * as approvalModule from "../src/features/coding/approval.ts";
 import type { ChildAttempt } from "../src/features/coding/child-types.ts";
 import type { CodingCommand } from "../src/features/coding/command-types.ts";
 import type {
@@ -15,6 +16,7 @@ import type {
   CodingRow,
   NativeState,
 } from "../src/features/coding/run-types.ts";
+import * as format from "../src/features/coding/format.ts";
 import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
@@ -27,7 +29,7 @@ const tag =
   ({ children, ...props }: Record<string, unknown>) =>
     React.createElement(name, props, children as React.ReactNode);
 
-const { StatusCardView, duration } = loadWithStubs<typeof StatusCardModule>(
+const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
   new URL("../src/features/coding/status-card.tsx", import.meta.url),
   {
     react: React,
@@ -43,6 +45,8 @@ const { StatusCardView, duration } = loadWithStubs<typeof StatusCardModule>(
     "lucide-react": new Proxy({}, { get: () => () => null }),
     zustand: { create: () => () => () => ({}) },
     "zustand/middleware": { persist: (store: unknown) => store },
+    "./approval": approvalModule,
+    "./format": format,
     "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
     "./ui": {
       DiffCount: ({
@@ -293,11 +297,4 @@ test("the expanded card lists tasks and agents with their state", () => {
   );
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
-});
-
-test("durations read as the design writes them", () => {
-  assert.deepEqual(
-    [38_000, 72_000, 120_000, 552_000, 720_000, 3_900_000].map(duration),
-    ["38s", "1m 12s", "2m", "9m 12s", "12m", "1h 5m"],
-  );
 });

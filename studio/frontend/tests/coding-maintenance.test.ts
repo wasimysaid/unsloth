@@ -108,7 +108,6 @@ const composer = loadWithStubs<typeof Composer>(
     "./inline-mention": { InlineMention: "inline-mention" },
     "./mention-menu": mentionMenu,
     "@/hooks/use-composer-pill-fit": { useComposerPillFit: () => ({}) },
-    "./terminal-permission-pill": { TerminalPermissionPill: () => null },
     ...followUpControls,
     "./composer-decisions": { ComposerDecisionHost: () => null, decisionOwnsInput: () => false },
       "./composer-toolbar": { composerToolbarChips: [] },

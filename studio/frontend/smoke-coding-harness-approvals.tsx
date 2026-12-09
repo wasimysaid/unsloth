@@ -6,6 +6,7 @@
 
 import { childKey } from "@/features/coding/child-types";
 import { createChildView } from "@/features/coding/child-view";
+import { ComposerFooter } from "@/features/coding/composer-footer";
 import {
   ComposerDecisionHost,
   decisionOwnsInput,
@@ -353,23 +354,28 @@ export const approvalSections: SmokeSection[] = [
     ),
   },
   {
-    id: "permissions-pill",
-    title: "Permissions pill: asking before edits, then commands only",
+    id: "permissions-footer",
+    title: "Composer footer permissions: asking before edits, then commands only",
     width: 420,
     render: () => (
-      <div className="flex items-center gap-3">
-        <TerminalPermissionMenu
-          mode="auto"
-          edits="ask"
-          onChange={() => {}}
-          onEditsChange={() => {}}
-        />
-        <TerminalPermissionMenu
-          mode="auto"
-          edits="allow"
-          onChange={() => {}}
-          onEditsChange={() => {}}
-        />
+      <div>
+        {(["ask", "allow"] as const).map((edits) => (
+          <ComposerFooter
+            key={edits}
+            cwd="/home/me/unsloth-studio"
+            draftPermissions={
+              <TerminalPermissionMenu
+                mode="auto"
+                edits={edits}
+                onChange={() => {}}
+                onEditsChange={() => {}}
+              />
+            }
+            conversationId={null}
+            state={null}
+            run={null}
+          />
+        ))}
       </div>
     ),
   },
