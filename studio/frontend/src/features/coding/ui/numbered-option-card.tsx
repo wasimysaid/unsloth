@@ -152,7 +152,7 @@ export function NumberedOptionCard({
               key={option.id}
               data-selected={isSelected || undefined}
               className={cn(
-                "flex min-h-10 min-w-0 items-center rounded-xl font-heading",
+                "flex min-h-10 min-w-0 items-center rounded-md font-heading",
                 isSelected ? "bg-secondary" : "hover:bg-secondary/60",
               )}
             >
@@ -161,7 +161,7 @@ export function NumberedOptionCard({
                 aria-keyshortcuts={String(index + 1)}
                 aria-pressed={option.checked}
                 onClick={() => onChoose(option, "pointer")}
-                className="flex min-h-10 min-w-0 flex-1 items-center gap-2.75 rounded-xl pr-2.5 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-10 min-w-0 flex-1 items-center gap-2.75 rounded-md pr-2.5 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span
                   aria-hidden="true"

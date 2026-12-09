@@ -155,7 +155,7 @@ function ApprovalDecision({
         headingRef={heading}
         icon={
           name ? (
-            <span className="grid size-5 place-items-center rounded-md bg-secondary">
+            <span className="grid size-5 place-items-center rounded-[6px] bg-secondary [&>svg]:size-3.5">
               <Bot strokeWidth={1.75} />
             </span>
           ) : destructive ? (
@@ -170,10 +170,18 @@ function ApprovalDecision({
         title={<ApprovalTitle approval={approval} name={name} />}
         subtitle={
           approval.kind === "edit" ? (
-            <EditMeta
-              approval={approval}
-              onOpen={() => panel.open({ kind: "file", path: approval.path })}
-            />
+            <button
+              type="button"
+              onClick={() => panel.open({ kind: "file", path: approval.path })}
+              className="flex h-6.5 items-center gap-1.5 rounded-full bg-secondary px-2.5 font-medium text-foreground hover:bg-chat-icon-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <PanelRight
+                aria-hidden="true"
+                className="size-3.5"
+                strokeWidth={1.75}
+              />
+              Open in panel
+            </button>
           ) : subagent ? (
             <button
               type="button"
@@ -193,7 +201,13 @@ function ApprovalDecision({
         }
         pager={null}
         label={approval.kind === "edit" ? "Edit approval" : "Command approval"}
-        body={<ApprovalBody approval={approval} destructive={destructive} />}
+        body={
+          <ApprovalBody
+            approval={approval}
+            destructive={destructive}
+            project={state.native?.info.cwd ?? null}
+          />
+        }
         options={options}
         defaultSelected={selected}
         disabled={disabled}
@@ -269,49 +283,35 @@ function ApprovalTitle({
         <span className="font-semibold">{name}</span> wants to run a command
       </>
     );
-  if (approval.kind === "edit")
+  if (approval.kind === "edit") {
+    const counts = editCounts(approval.change, editLines(approval.change));
+    const folder = fileFolder(approval.path);
     return (
-      <>
-        Edit{" "}
-        <span className="font-mono text-ui-12p5">
-          {fileName(approval.path)}
+      <span className="flex min-w-0 items-center gap-2">
+        <span>
+          Edit{" "}
+          <span className="font-mono text-ui-12p5">
+            {fileName(approval.path)}
+          </span>
+          ?
         </span>
-        ?
-      </>
+        {folder && (
+          <span className="truncate text-ui-12 font-normal text-muted-foreground">
+            {folder}
+          </span>
+        )}
+        <DiffCount added={counts.added} removed={counts.removed} />
+      </span>
     );
+  }
   return approvalTitle(approval);
-}
-
-function EditMeta({
-  approval,
-  onOpen,
-}: { approval: Approval & { kind: "edit" }; onOpen: () => void }) {
-  const counts = editCounts(approval.change, editLines(approval.change));
-  const folder = fileFolder(approval.path);
-  return (
-    <span className="flex items-center gap-2">
-      {folder && <span className="max-w-48 truncate">{folder}</span>}
-      <DiffCount added={counts.added} removed={counts.removed} />
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex h-6.5 items-center gap-1.5 rounded-full bg-secondary px-2.5 font-medium text-foreground hover:bg-chat-icon-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <PanelRight
-          aria-hidden="true"
-          className="size-3.5"
-          strokeWidth={1.75}
-        />
-        Open in panel
-      </button>
-    </span>
-  );
 }
 
 function ApprovalBody({
   approval,
   destructive,
-}: { approval: Approval; destructive: boolean }) {
+  project,
+}: { approval: Approval; destructive: boolean; project: string | null }) {
   const reason = approval.reason && (
     <p className="mx-1.5 mt-0.5 mb-1 font-sans text-ui-13p5 leading-5 break-words text-nav-fg">
       {approval.reason}
@@ -330,7 +330,7 @@ function ApprovalBody({
             aria-label="Proposed action"
             dir="ltr"
             tabIndex={0}
-            className="mx-1.5 max-h-32 overflow-auto rounded-xl bg-panel-input-surface px-3 py-2.5 font-mono text-ui-12 break-all whitespace-pre-wrap"
+            className="mx-1.5 max-h-32 overflow-auto rounded-md bg-panel-input-surface px-3 py-2.5 font-mono text-ui-12 break-all whitespace-pre-wrap"
           >
             {JSON.stringify(approval.input, null, 2)}
           </pre>
@@ -343,7 +343,7 @@ function ApprovalBody({
     <>
       <div
         className={cn(
-          "mx-1.5 flex items-start gap-2.5 rounded-xl px-3 py-2.5",
+          "mx-1.5 flex items-start gap-2.5 rounded-md px-3 py-2.5",
           destructive
             ? "bg-coding-amber-tint-strong"
             : "bg-panel-input-surface",
@@ -366,7 +366,7 @@ function ApprovalBody({
               destructive ? "text-coding-amber-text" : "text-muted-foreground",
             )}
           >
-            {commandWhere(approval)}
+            {commandWhere(approval, project)}
           </span>
         </div>
         {tag && (
@@ -405,7 +405,7 @@ function MiniDiff({ approval }: { approval: Approval & { kind: "edit" } }) {
       }
       tabIndex={0}
       dir="ltr"
-      className="mx-1.5 max-h-60 overflow-auto rounded-xl bg-coding-panel py-1.5 font-mono text-ui-11p5 leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="mx-1.5 max-h-60 overflow-auto rounded-md bg-coding-panel py-1.5 font-mono text-ui-11p5 leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {rows.map((line, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: diff rows have no identity beyond their position

@@ -109,10 +109,15 @@ export function approvalTitle(approval: Approval): string {
 }
 
 /** The line under a command: where it runs, and what makes it risky. */
-export function commandWhere(approval: Approval): string {
+export function commandWhere(
+  approval: Approval,
+  project: string | null,
+): string {
   const parts = [`in ${approval.cwd}`];
   if (approval.outsideProject === true)
-    parts.push(`outside ${projectName(approval.cwd)}`);
+    parts.push(
+      project ? `outside ${projectName(project)}` : "outside the project",
+    );
   // Only a deletion, or a write outside the project, is beyond this project's undo.
   if (
     approval.effect === "deletes" ||

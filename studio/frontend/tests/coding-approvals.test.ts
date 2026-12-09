@@ -115,7 +115,7 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
   assert.equal(result.selected, 1);
   assert.equal(approvalTitle(rm), "Delete files outside the project?");
   assert.equal(
-    commandWhere(rm),
+    commandWhere(rm, "/home/me/code/studio"),
     "in /home/me/code/studio · outside studio · can't be undone",
   );
   // Reading outside the project is amber, but nothing says it can't be undone.
@@ -128,7 +128,10 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
   );
   assert.equal(approvalOptions(look, ask).selected, 1);
   assert.equal(approvalTitle(look), "Run this command outside the project?");
-  assert.equal(commandWhere(look), "in /home/me/code/studio · outside studio");
+  assert.equal(
+    commandWhere(look, null),
+    "in /home/me/code/studio · outside the project",
+  );
   // A deletion inside the project still offers no grant, even if a prefix were sent.
   const inside = approval(
     shell("rm x", {
@@ -311,7 +314,7 @@ function decide(
           allowEditsUntilGoalEnds: false,
         },
       },
-      native: { goal: goal ? { phase: "active" } : null },
+      native: { info: { cwd: "/home/me/code/studio" }, goal: goal ? { phase: "active" } : null },
     };
     renderToStaticMarkup(
       React.createElement(PendingApproval, {
