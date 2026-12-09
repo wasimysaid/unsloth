@@ -488,8 +488,11 @@ Stable browser evidence selectors: `coding-disconnect-banner`,
 Picking `/goal` in the command menu opens the goal draft in the composer
 (`goal-draft.tsx`): a `goal` chip and the objective, a "Done when" field (one check
 per line), a Reviewer indicator, a turn limit menu (`30 turns max` by default, or no
-limit) and `Start goal ↵`. The reviewer is not a switch: every goal ends with a
-review. Escape, the chip's × or Backspace in an empty objective closes the draft.
+limit) and `Start goal ↵`; the attach button steps aside. The reviewer is not a
+switch: every goal ends with a review. Escape, or Backspace in an empty objective,
+returns to the ordinary composer, keeping a new goal's typed objective as prompt
+text. While a goal runs the prompt reads "Steer the goal or queue a message…"; while
+it is blocked, "Tell the agent how to continue; sending resumes the goal…".
 Edit goal and New goal open the same draft; an edit starts from the current terms
 unless the harness only sent their start, and replaces all of them. A typed
 `/goal <objective>` still runs the harness command.
