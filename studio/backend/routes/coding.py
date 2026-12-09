@@ -694,9 +694,11 @@ async def project_file(request: Request,
 @router.get("/conversations")
 async def conversations(request: Request, cursor: str | None = Query(default = None, max_length = 16384)):
     page = await _command(request, "list", {"cursor": cursor})
-    metas = await asyncio.to_thread(coding_chats.read, current_account_id())
+    account = current_account_id()
+    metas, deleted = await asyncio.gather(asyncio.to_thread(coding_chats.read, account),
+                                          asyncio.to_thread(coding_chats.deleted, account))
     return {"conversations": [{**_conversation_info(info), "meta": metas.get(info["id"], coding_chats.DEFAULT_META)}
-                              for info in page["sessions"]],
+                              for info in page["sessions"] if info["id"] not in deleted],
             "next_cursor": page.get("next_cursor")}
 
 
@@ -757,7 +759,56 @@ async def git_summary(request: Request, conversation_id: str = ApiPath(min_lengt
         changes = await _git_workspace(runtime, conversation_id, {"op": "changes", "comparison": comparison, "offset": 0})
     except (CodingRuntimeError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return {"branch": branch, "additions": _count(changes.get("additions")), "deletions": _count(changes.get("deletions"))}
+    return {"branch": branch, "additions": _count(changes.get("additions")), "deletions": _count(changes.get("deletions")),
+            "worktree": bool(workspace.get("base") and workspace.get("id"))}
+
+
+class ChatDeletion(BaseModel):
+    model_config = ConfigDict(extra = "forbid", strict = True)
+    remove_worktree: bool = False
+    discard: bool = False
+
+
+def _busy(state: dict) -> bool:
+    return bool(state.get("active_request")) or any(
+        request.get("status") in ("queued", "running") for request in state.get("requests") or [])
+
+
+@router.delete("/conversations/{conversation_id}")
+async def delete_conversation(request: Request, body: ChatDeletion,
+                              conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
+    """Releases the chat, removes its task worktree when asked, and drops it from this account's list."""
+    try:
+        runtime = await _runtime(request)
+        try:
+            state = await runtime.command("state", {"conversation_id": conversation_id})
+        except CodingRuntimeError as exc:
+            if exc.code != "not_found":
+                raise
+            state = None
+        if body.remove_worktree and state is None:
+            # Git is reached through the chat's own session.
+            state = await runtime.command("open", {"conversation_id": conversation_id})
+        if state is not None and _busy(state):
+            raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
+        if body.remove_worktree:
+            try:
+                workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
+                if not (workspace.get("base") and workspace.get("id")):
+                    raise HTTPException(409, "This chat has no worktree to remove.")
+                removed = await _git_workspace(runtime, conversation_id,
+                                               {"op": "remove", "id": workspace["id"], "discard": body.discard})
+            except (ValueError, KeyError, TypeError) as exc:
+                raise HTTPException(502, "Studio could not read this chat's worktree.") from exc
+            if removed.get("ok") is not True:
+                raise HTTPException(409, {"code": str(removed.get("code") or "failed"),
+                                          "message": str(removed.get("message") or "The worktree could not be removed.")})
+        if state is not None:
+            await runtime.command("close", {"conversation_id": conversation_id})
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
+    await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
+    return {"deleted": True}
 
 
 def _chat_workspaces() -> Path:

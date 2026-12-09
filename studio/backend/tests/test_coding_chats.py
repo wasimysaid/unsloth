@@ -215,10 +215,10 @@ INSPECT = {"checkout": "/w", "branch": "fix/cache", "head": "a", "base": "b", "i
 async def test_git_summary_reads_branch_and_line_counts(chats_app):
     app, owner, _ = chats_app
     summary, tails = await git_summary(app, owner, [INSPECT, {"files": [], "total": 2, "additions": 42, "deletions": 8}])
-    assert summary == {"branch": "fix/cache", "additions": 42, "deletions": 8}
+    assert summary == {"branch": "fix/cache", "additions": 42, "deletions": 8, "worktree": True}
     assert tails[1] == {"op": "changes", "comparison": "task", "offset": 0}
     summary, tails = await git_summary(app, owner, [{**INSPECT, "base": None}, {"files": [], "total": 0}])
-    assert summary == {"branch": "fix/cache", "additions": None, "deletions": None}
+    assert summary == {"branch": "fix/cache", "additions": None, "deletions": None, "worktree": False}
     assert tails[1]["comparison"] == "uncommitted"
 
 
@@ -235,3 +235,92 @@ async def test_git_summary_is_null_when_git_cannot_be_read(chats_app):
                     [INSPECT, CodingRuntimeError("failed", "Git failed.")]):
         summary, _ = await git_summary(app, owner, list(replies))
         assert summary is None, replies
+
+
+class DeletableChats(RuntimeDouble):
+    """A chat that is hosted (or not), with a task worktree whose removal answers `removal`."""
+
+    def __init__(self, *, hosted = True, busy = False, worktree = True, removal = None):
+        self.hosted, self.busy, self.worktree = hosted, busy, worktree
+        self.removal = removal or {"ok": True, "checkout": "/w"}
+        self.calls = []
+
+    async def command(self, method, params, *, expected_generation = None):
+        from core.coding_runtime import CodingRuntimeError
+
+        if method == "list":
+            return {"sessions": [{"id": conversation_id, "cwd": "/project", "title": "Native", "live": False}
+                                 for conversation_id in ("first", "second")], "next_cursor": None}
+        if method == "command":
+            tail = json.loads(params["tail"])
+            self.calls.append(tail["op"] if tail["op"] != "remove" else ("remove", tail["id"], tail["discard"]))
+            result = {**INSPECT, "base": "b" if self.worktree else None} if tail["op"] == "inspect" else self.removal
+            return {"conversation_id": params["conversation_id"], "operation_id": params["operation_id"],
+                    "outcome": "display", "text": json.dumps(result)}
+        self.calls.append(method)
+        if method == "state" and not self.hosted:
+            raise CodingRuntimeError("not_found", "Not open.")
+        if method in ("state", "open"):
+            self.hosted = True
+            return {"active_request": "r1" if self.busy else None, "requests": []}
+        return {"closed": True}
+
+
+async def delete_chat(app, headers, runtime, body):
+    app.state.coding_runtime = runtime
+    async with client(app, headers) as chats:
+        response = await chats.request("DELETE", f"{LIST}/first", json = body)
+        listed = [row["id"] for row in (await chats.get(LIST)).json()["conversations"]]
+    return response, listed
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_chat_releases_it_and_drops_it_from_this_account_only(chats_app):
+    app, owner, managed = chats_app
+    runtime = DeletableChats()
+    response, listed = await delete_chat(app, owner, runtime, {})
+    assert response.status_code == 200 and listed == ["second"]
+    assert runtime.calls == ["state", "close"], "no worktree is touched unless asked"
+    async with client(app, managed) as managed_chats:
+        assert [row["id"] for row in (await managed_chats.get(LIST)).json()["conversations"]] == ["first", "second"]
+
+    unopened = DeletableChats(hosted = False)
+    response, _ = await delete_chat(app, managed, unopened, {})
+    assert response.status_code == 200 and unopened.calls == ["state"], "an unopened chat has nothing to release"
+
+
+@pytest.mark.asyncio
+async def test_deleting_with_its_worktree_removes_it_through_git_first(chats_app):
+    app, owner, _ = chats_app
+    runtime = DeletableChats(hosted = False)
+    response, listed = await delete_chat(app, owner, runtime, {"remove_worktree": True})
+    assert response.status_code == 200 and listed == ["second"]
+    assert runtime.calls == ["state", "open", "inspect", ("remove", "cache", False), "close"]
+
+
+@pytest.mark.asyncio
+async def test_uncommitted_work_is_kept_until_the_user_discards_it(chats_app):
+    app, owner, _ = chats_app
+    refusal = {"ok": False, "code": "uncommitted_changes", "message": "The worktree has uncommitted changes."}
+    runtime = DeletableChats(removal = refusal)
+    response, listed = await delete_chat(app, owner, runtime, {"remove_worktree": True})
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "uncommitted_changes"
+    assert listed == ["first", "second"] and "close" not in runtime.calls
+
+    discarding = DeletableChats()
+    response, listed = await delete_chat(app, owner, discarding, {"remove_worktree": True, "discard": True})
+    assert response.status_code == 200 and listed == ["second"]
+    assert ("remove", "cache", True) in discarding.calls
+
+
+@pytest.mark.asyncio
+async def test_a_working_chat_or_one_without_a_worktree_is_not_deleted(chats_app):
+    app, owner, _ = chats_app
+    for runtime, body in ((DeletableChats(busy = True), {}),
+                          (DeletableChats(worktree = False), {"remove_worktree": True})):
+        response, listed = await delete_chat(app, owner, runtime, body)
+        assert response.status_code == 409 and isinstance(response.json()["detail"], str)
+        assert listed == ["first", "second"] and "close" not in runtime.calls
+    for body in ({"remove_worktree": "yes"}, {"purge": True}):
+        response, _ = await delete_chat(app, owner, DeletableChats(), body)
+        assert response.status_code == 422
