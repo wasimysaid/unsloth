@@ -39,6 +39,7 @@ import { projectFilesApi } from "./project-files-api";
 import type { CodingRun } from "./run-session";
 import type { CodingConversation } from "./types";
 import {
+  type GitChangeTotals,
   type PanelTab,
   type PanelTabKind,
   panelTabId,
@@ -144,12 +145,17 @@ export function CodingWorkspace({
     [conversation],
   );
   const [workspace, setWorkspace] = useState<GitWorkspace | null>(null);
-  const [changedFiles, setChangedFiles] = useState<number | null>(null);
+  const [changes, setChanges] = useState<GitChangeTotals | null>(null);
   const taskBase = workspace?.base;
   const updateChangeCount = useCallback(
     (count: number, comparison: GitComparison) => {
+      // Line totals of another file count are stale until the next read.
       if (comparison === (taskBase ? "task" : "uncommitted"))
-        setChangedFiles(count);
+        setChanges((prior) =>
+          prior?.total === count
+            ? prior
+            : { total: count, additions: null, deletions: null },
+        );
     },
     [taskBase],
   );
@@ -163,11 +169,11 @@ export function CodingWorkspace({
       const info = await git.inspect();
       if (!current) return;
       setWorkspace(info);
-      const changes = await git.changes(info.base ? "task" : "uncommitted");
-      if (current) setChangedFiles(changes.total);
+      const listing = await git.changes(info.base ? "task" : "uncommitted");
+      if (current) setChanges(listing);
     }
     void inspect().catch(() => {
-      if (current) setChangedFiles(null);
+      if (current) setChanges(null);
     });
     return () => {
       current = false;
@@ -310,7 +316,7 @@ export function CodingWorkspace({
     },
     shown: visible ? shownTab : null,
     hasProject: Boolean(files),
-    git: toGitSummary(workspace, changedFiles),
+    git: toGitSummary(workspace, changes),
     refreshGit,
   };
 

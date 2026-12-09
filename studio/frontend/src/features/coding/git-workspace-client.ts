@@ -9,7 +9,11 @@ export interface GitWorkspace {
   branch: string | null;
   head: string | null;
   base: string | null;
+  /** The branch a plugin worktree was created from. */
+  base_branch: string | null;
   id: string | null;
+  /** Any checkout other than the repository's main worktree. */
+  linked_worktree: boolean;
 }
 
 export type GitComparison = "uncommitted" | "task";
@@ -25,11 +29,17 @@ export interface GitFile {
     | "modified"
     | "type_changed"
     | "untracked";
+  /** Null for a binary file or one Git could not count. */
+  additions: number | null;
+  deletions: number | null;
 }
 
 export interface GitChanges {
   files: GitFile[];
   total: number;
+  /** Totals for the whole listing; null when Git did not count every file. */
+  additions: number | null;
+  deletions: number | null;
   next_offset: number | null;
   base: string;
 }
@@ -56,9 +66,14 @@ function checkedWorkspace(workspace: GitWorkspace): GitWorkspace {
     !workspace ||
     typeof workspace.checkout !== "string" ||
     !workspace.checkout ||
-    [workspace.branch, workspace.head, workspace.base, workspace.id].some(
-      (value) => value !== null && typeof value !== "string",
-    )
+    typeof workspace.linked_worktree !== "boolean" ||
+    [
+      workspace.branch,
+      workspace.head,
+      workspace.base,
+      workspace.base_branch,
+      workspace.id,
+    ].some((value) => value !== null && typeof value !== "string")
   ) {
     throw new Error("Mimir returned an invalid Git checkout.");
   }
