@@ -28,7 +28,7 @@ import { useCodingPanel } from "./panel-controller";
 import { ProjectPicker, recentProjects } from "./project-picker";
 import type { CodingRun } from "./run-session";
 import { chatName } from "./session";
-import { TerminalPermissionMenu } from "./terminal-permission-pill";
+import { TerminalPermissionMenu, TerminalPluginOutdated } from "./terminal-permission-pill";
 import { RuntimeNotice } from "./runtime-notice";
 import {
   codingMaintenance as maintenance,
@@ -259,7 +259,9 @@ export function CodingPage() {
                     ? null
                     : {
                         provider: state.selection?.provider,
-                        terminalPermissions: project && (runtime.status?.terminal_permissions_available || state.terminalMode !== "auto") ? (
+                        terminalPermissions: project && runtime.status?.terminal_permissions === "plugin_outdated" ? (
+                          <TerminalPluginOutdated />
+                        ) : project && (runtime.status?.terminal_permissions === "available" || state.terminalMode !== "auto") ? (
                           <TerminalPermissionMenu
                             key={project}
                             mode={state.terminalMode}

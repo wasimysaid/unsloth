@@ -34,7 +34,7 @@ Every route below is under `/api/coding` and needs a signed-in Studio account. `
 
 ### Runtime
 
-- `GET /runtime` reads the process state without starting Mimir. It adds `terminal_permissions_available` once Studio has checked the terminal plugin.
+- `GET /runtime` reads the process state without starting Mimir. It adds `terminal_permissions` (`available`, `plugin_outdated` or `unavailable`) once Studio has checked the terminal plugin.
 - `POST /runtime/restart` restarts Mimir for every hosted conversation. The body must be `{"scope":"all_hosted_conversations"}`.
 
 ### Projects and files
@@ -238,7 +238,7 @@ Every other case runs the command in the OS sandbox with the checkout as its roo
 - `edits` is `ask` or `allow`. With `ask`, every `edit_file` and `write_file` call raises a tool approval. The default is `allow`.
 - `allow_edits_until_goal_ends` set to true lets edits through until the active goal ends. It fails when no goal is active.
 
-Before a conversation exists, the composer reads `terminal_permissions_available` from `GET /runtime` to decide whether to show the picker.
+Before a conversation exists, the composer reads `terminal_permissions` from `GET /runtime` to decide whether to show the picker. With `plugin_outdated` (the package is installed but older than 0.4.0 or not compatible with this Mimir), the picker's place reads "Terminal plugin needs updating", on the landing and in a chat.
 
 ## Operator notes
 

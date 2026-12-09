@@ -492,6 +492,7 @@ export function CodingSurface({
           conversationId={conversationId}
           state={state}
           run={run}
+          terminalPluginOutdated={runtimeStatus?.terminal_permissions === "plugin_outdated"}
         />
       }
       questionFocus={
