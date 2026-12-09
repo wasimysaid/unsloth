@@ -9,8 +9,8 @@ import {
 } from "react";
 import type { ChildIdentity } from "./child-types";
 import type { ChildView } from "./child-view";
-import type { GitComparison, GitWorkspace } from "./git-workspace-client";
-import type { ProjectFiles } from "./project-files";
+import type { GitChanges, GitWorkspace } from "./git-workspace-client";
+import type { ProjectFiles, ReadState } from "./project-files";
 import type { CodingRun } from "./run-session";
 import type { CodingConversation } from "./types";
 import type { GitSummary, PanelTab, PanelTabKind } from "./workspace-model";
@@ -65,8 +65,10 @@ export interface PanelHost {
   children: ChildView | null;
   git: {
     workspace: GitWorkspace;
+    /** The default comparison's listing, read again with `panel.refreshGit()`. */
+    changes: ReadState<GitChanges>;
+    /** Moves on each settled turn and each refresh. */
     refreshKey: number;
-    onChangeCount: (count: number, comparison: GitComparison) => void;
   } | null;
   panel: CodingPanelController;
   recent: readonly RecentTab[];

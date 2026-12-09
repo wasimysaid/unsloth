@@ -20,7 +20,7 @@ import {
 } from "react";
 import { childKey, sameChild, terminalChild } from "./child-types";
 import {
-  type GitComparison,
+  type GitChanges,
   type GitWorkspace,
   gitWorkspace,
 } from "./git-workspace-api";
@@ -34,7 +34,7 @@ import {
 } from "./panel-controller";
 import { useCodingPanelPrefs } from "./panel-prefs";
 import { panelViews } from "./panel-views";
-import { createProjectFiles } from "./project-files";
+import { type ReadState, createProjectFiles } from "./project-files";
 import { projectFilesApi } from "./project-files-api";
 import type { CodingRun } from "./run-session";
 import type { CodingConversation } from "./types";
@@ -144,15 +144,9 @@ export function CodingWorkspace({
     [conversation],
   );
   const [workspace, setWorkspace] = useState<GitWorkspace | null>(null);
-  const [changedFiles, setChangedFiles] = useState<number | null>(null);
-  const taskBase = workspace?.base;
-  const updateChangeCount = useCallback(
-    (count: number, comparison: GitComparison) => {
-      if (comparison === (taskBase ? "task" : "uncommitted"))
-        setChangedFiles(count);
-    },
-    [taskBase],
-  );
+  const [changes, setChanges] = useState<ReadState<GitChanges>>({
+    phase: "loading",
+  });
   const [refreshKey, setRefreshKey] = useState(0);
   const refreshGit = useCallback(() => setRefreshKey((key) => key + 1), []);
   useEffect(() => {
@@ -163,11 +157,18 @@ export function CodingWorkspace({
       const info = await git.inspect();
       if (!current) return;
       setWorkspace(info);
-      const changes = await git.changes(info.base ? "task" : "uncommitted");
-      if (current) setChangedFiles(changes.total);
+      const next = await git.changes(info.base ? "task" : "uncommitted");
+      if (current) setChanges({ phase: "ready", value: next });
     }
-    void inspect().catch(() => {
-      if (current) setChangedFiles(null);
+    void inspect().catch((reason) => {
+      if (current)
+        setChanges({
+          phase: "failed",
+          message:
+            reason instanceof Error
+              ? reason.message
+              : "Couldn’t read Git changes.",
+        });
     });
     return () => {
       current = false;
@@ -310,7 +311,10 @@ export function CodingWorkspace({
     },
     shown: visible ? shownTab : null,
     hasProject: Boolean(files),
-    git: toGitSummary(workspace, changedFiles),
+    git: toGitSummary(
+      workspace,
+      changes.phase === "ready" ? changes.value : null,
+    ),
     refreshGit,
   };
 
@@ -323,7 +327,7 @@ export function CodingWorkspace({
     files,
     children: view,
     git: workspace
-      ? { workspace, refreshKey, onChangeCount: updateChangeCount }
+      ? { workspace, changes, refreshKey }
       : null,
     panel,
     recent,

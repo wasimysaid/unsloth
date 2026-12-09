@@ -9,7 +9,11 @@ export interface GitWorkspace {
   branch: string | null;
   head: string | null;
   base: string | null;
+  /** The branch a plugin worktree was created from, when recorded. */
+  base_branch: string | null;
   id: string | null;
+  /** Any checkout other than the repository's main worktree. */
+  linked_worktree: boolean;
 }
 
 export type GitComparison = "uncommitted" | "task";
@@ -25,11 +29,17 @@ export interface GitFile {
     | "modified"
     | "type_changed"
     | "untracked";
+  /** Null for a binary file or one Git could not count. */
+  additions: number | null;
+  deletions: number | null;
 }
 
 export interface GitChanges {
   files: GitFile[];
   total: number;
+  /** Totals for the whole listing; null when Git could not count them. */
+  additions: number | null;
+  deletions: number | null;
   next_offset: number | null;
   base: string;
 }
@@ -39,15 +49,21 @@ export type GitPatch = { path: string; base: string } & (
   | { kind: "binary" | "too_large" | "unchanged" | "refresh_required" }
 );
 
-export interface GitComment {
-  path: string;
-  old_path?: string;
-  untracked?: boolean;
-  revision: string;
-  start_line: number;
-  end_line: number;
-  excerpt: string;
-  comment: string;
+export interface GitCapabilities {
+  commit: boolean;
+  amend: boolean;
+  push: boolean;
+  pull_request: boolean;
+}
+
+/** A write action's result. `message` is a plain sentence for the user. */
+export type GitResult<T = object> =
+  | ({ ok: true } & T)
+  | { ok: false; code: string; message: string };
+
+export interface CommitMessage {
+  title: string;
+  body: string;
 }
 
 const COMMAND = "git-workspace";
@@ -56,9 +72,14 @@ function checkedWorkspace(workspace: GitWorkspace): GitWorkspace {
     !workspace ||
     typeof workspace.checkout !== "string" ||
     !workspace.checkout ||
-    [workspace.branch, workspace.head, workspace.base, workspace.id].some(
-      (value) => value !== null && typeof value !== "string",
-    )
+    [
+      workspace.branch,
+      workspace.head,
+      workspace.base,
+      workspace.base_branch,
+      workspace.id,
+    ].some((value) => value !== null && typeof value !== "string") ||
+    typeof workspace.linked_worktree !== "boolean"
   ) {
     throw new Error("Mimir returned an invalid Git checkout.");
   }
@@ -72,7 +93,7 @@ export function createGitWorkspaceClient(
   async function dispatch<T>(tail: string): Promise<T> {
     if (new TextEncoder().encode(tail).byteLength > 16 * 1024) {
       throw new Error(
-        "Review feedback is too long. Add fewer comments or select shorter lines.",
+        "This request is too long for Git. Shorten the commit message.",
       );
     }
     const key = createNavigationNonce();
@@ -133,11 +154,31 @@ export function createGitWorkspaceClient(
         old_path: file.old_path,
         untracked: file.status === "untracked",
       }),
-    feedback: (comparison: GitComparison, comments: GitComment[]) =>
-      read<{ text: string; stale_count: number }>({
-        op: "feedback",
-        comparison,
-        comments,
-      }),
+    capabilities: () =>
+      dispatch<GitResult<GitCapabilities>>(
+        JSON.stringify({ op: "capabilities" }),
+      ),
+    commit: (message: CommitMessage) =>
+      dispatch<GitResult<{ branch: string; head: string }>>(
+        JSON.stringify({ op: "commit", ...message }),
+      ),
+    amend: (message: CommitMessage) =>
+      dispatch<GitResult<{ branch: string; head: string }>>(
+        JSON.stringify({ op: "amend", ...message }),
+      ),
+    push: () =>
+      dispatch<GitResult<{ branch: string; remote: string }>>(
+        JSON.stringify({ op: "push" }),
+      ),
+    pullRequest: (message: CommitMessage) =>
+      dispatch<GitResult<{ url: string | null; base: string }>>(
+        JSON.stringify({ op: "pull_request", ...message }),
+      ),
+    remove: (id: string, discard = false) =>
+      dispatch<GitResult<{ checkout: string }>>(
+        JSON.stringify({ op: "remove", id, discard }),
+      ),
   };
 }
+
+export type GitWorkspaceClient = ReturnType<typeof createGitWorkspaceClient>;
