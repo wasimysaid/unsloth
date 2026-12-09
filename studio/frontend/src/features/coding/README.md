@@ -1090,12 +1090,13 @@ branch, **Open folder** where the host can open a file manager for this user,
 and **Delete chat…**. The dialog reads "Delete this chat?" and, when the chat runs
 in a task worktree, offers to remove it through the Git plugin; uncommitted work
 needs a second, explicit discard. Deleting refuses while the chat works. Otherwise
-the backend removes the worktree, resets the chat's terminal permissions to the
-defaults (so the terminal plugin drops its stored entry), closes the chat and asks
-the harness to delete its history (`delete`). The row leaves only when that
-succeeds; a chat already gone counts as deleted. A chat another window or app
-still has open is refused (`busy`): the dialog says "This chat is open elsewhere"
-with Close only. The first header carries
+the backend removes the worktree when asked, closes the chat and asks the harness
+to delete its history (`delete`). The row leaves only when that succeeds; a chat
+already gone counts as deleted. A chat another window or app still has open is
+refused (`busy`): the dialog says "This chat is open elsewhere" with Close only.
+The harness answers `busy` only to the delete itself, and Git is reached only
+through the open chat, so a worktree removal asked for in the same delete has
+already happened by then; nothing else changes before the harness accepts. The first header carries
 **Display options** and **New conversation**; the list reads history again when
 the window regains focus. Clicking the **Coding** row while already on the route
 also starts a new conversation, which is the way in from the icon rail.

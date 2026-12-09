@@ -291,11 +291,8 @@ async def delete_chat(app, headers, runtime, body):
     return response, listed
 
 
-RESET = ("studio.sandbox-terminal:permissions", {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False})
-
-
 @pytest.mark.asyncio
-async def test_deleting_a_chat_resets_its_permissions_closes_it_and_deletes_its_history(chats_app):
+async def test_deleting_a_chat_closes_it_and_deletes_its_history(chats_app):
     app, owner, managed = chats_app
     async with client(app, owner) as chats:
         await chats.patch(meta("first"), json = {"pinned": True})
@@ -303,7 +300,7 @@ async def test_deleting_a_chat_resets_its_permissions_closes_it_and_deletes_its_
     response, listed = await delete_chat(app, owner, runtime, {})
     assert response.status_code == 200 and response.json() == {"ok": True}
     assert listed == ["second"]
-    assert runtime.calls == ["state", RESET, "close", "delete"], "no worktree is touched unless asked"
+    assert runtime.calls == ["state", "close", "delete"], "nothing but the delete changes the chat unless asked"
     async with client(app, managed) as managed_chats:
         assert [row["id"] for row in (await managed_chats.get(LIST)).json()["conversations"]] == ["second"]
     runtime.gone = False
@@ -334,6 +331,7 @@ async def test_a_chat_open_in_another_process_is_not_deleted_and_says_so(chats_a
     assert response.json()["ok"] is False and response.json()["code"] == "busy"
     assert "Close it there" in response.json()["message"]
     assert listed == ["first", "second"]
+    assert runtime.calls == ["state", "close", "delete"], "the refused chat keeps its settings"
 
 
 @pytest.mark.asyncio
@@ -342,7 +340,7 @@ async def test_deleting_with_its_worktree_removes_it_through_git_before_the_hist
     runtime = DeletableChats(hosted = False)
     response, listed = await delete_chat(app, owner, runtime, {"remove_worktree": True})
     assert response.status_code == 200 and listed == ["second"]
-    assert runtime.calls == ["state", "open", "inspect", ("remove", "cache", False), RESET, "close", "delete"]
+    assert runtime.calls == ["state", "open", "inspect", ("remove", "cache", False), "close", "delete"]
 
 
 @pytest.mark.asyncio

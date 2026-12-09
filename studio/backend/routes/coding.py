@@ -6,7 +6,6 @@ import asyncio
 import anyio
 import base64
 import binascii
-import contextlib
 import json
 import os
 import subprocess
@@ -824,8 +823,10 @@ async def delete_conversation(request: Request, body: ChatDeletion,
                               conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
     """Removes the chat's task worktree when asked, then deletes the chat's saved history.
 
-    Git and the terminal plugin are reached through the chat's open session, so both
-    act before the session closes; Mimir deletes only a chat no process has open."""
+    Git is reached only through the chat's open session, Mimir deletes only a chat no
+    process has open, and nothing tells whether another process has it open short of
+    the delete itself. So the worktree removal, when asked, is the one step that cannot
+    wait for the delete's answer; every refusal that can come first does."""
     try:
         runtime = await _runtime(request)
         state = await _unless_missing(runtime.command("state", {"conversation_id": conversation_id}))
@@ -848,10 +849,6 @@ async def delete_conversation(request: Request, body: ChatDeletion,
                 return {"ok": False, "code": str(removed.get("code") or "failed"),
                         "message": str(removed.get("message") or "The worktree could not be removed.")}
         if state is not None:
-            # Back to the defaults, so the plugin drops its stored entry; a chat without it has none.
-            with contextlib.suppress(CodingRuntimeError):
-                await runtime.command("command", {"conversation_id": conversation_id, "operation_id": str(uuid.uuid4()),
-                                                  "name": _PERMISSIONS_COMMAND, "tail": json.dumps(_DEFAULT_PERMISSIONS)})
             await runtime.command("close", {"conversation_id": conversation_id})
         try:
             # An already deleted chat answers not_found, which is the outcome asked for.
@@ -1121,7 +1118,6 @@ class PermissionsReading(BaseModel):
 
 
 _UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
-_DEFAULT_PERMISSIONS = {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False}
 # Qualified, so another plugin's `permissions` command can neither take it over nor make it ambiguous.
 _PERMISSIONS_COMMAND = "studio.sandbox-terminal:permissions"
 
