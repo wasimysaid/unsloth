@@ -23,7 +23,7 @@ import {
   type PendingImageStore,
   pendingSubmissionStorageKey,
 } from "../src/features/coding/pending-submission.ts";
-import { offeredCommands } from "../src/features/coding/command-types.ts";
+import { START_COMMANDS, offeredCommands } from "../src/features/coding/command-types.ts";
 import { codingRunAdapter } from "../src/features/coding/run-runtime.ts";
 import { createCodingRun } from "../src/features/coding/run-session.ts";
 import type { RunApi } from "../src/features/coding/run-types.ts";
@@ -654,6 +654,12 @@ test("the harness's own commands lead in the design's order, then the rest as th
     1,
     "the registry's own build wins over the browser's",
   );
+  assert.deepEqual(
+    commandItems([...START_COMMANDS], "", false).map((item) => item.name),
+    ["goal", "plan"],
+    "a new chat offers what it can start with, in design order",
+  );
+  assert.deepEqual(commandItems([...START_COMMANDS], "pl", false).map((item) => item.name), ["plan"]);
 });
 
 test("the flat @ list puts prefix-matching agents and skills before files", () => {

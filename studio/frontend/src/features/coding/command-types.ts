@@ -97,6 +97,25 @@ export const LOCAL_COMMANDS: readonly CodingCommand[] = [
   },
 ];
 
+/** What a new chat can begin with before it exists: picking one on the landing
+ * starts the chat with it. The registry is per chat, so these are Studio's words. */
+export const START_COMMANDS: readonly CodingCommand[] = [
+  {
+    name: "goal",
+    aliases: [],
+    description: "Keep working until a review agrees the goal is done",
+    argument: null,
+    availability: "idle-only",
+  },
+  {
+    name: "plan",
+    aliases: [],
+    description: "Plan first; nothing changes until you approve the plan",
+    argument: "task",
+    availability: "idle-only",
+  },
+];
+
 /** The registry's commands, then the browser's own where the registry lacks them and they apply:
  * leaving plan mode only while planning. */
 export function offeredCommands(

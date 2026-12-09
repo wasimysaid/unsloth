@@ -705,6 +705,37 @@ test("a new chat is named at once by what was asked, until the harness titles it
   assert.equal(name("new-1"), "Add a reverse_words helper and test it", "the harness's title replaces it");
 });
 
+test("a goal written on the landing creates its chat, named by the objective, which starts it", async () => {
+  const session = createCodingSession(nativeApi(), { memory: null });
+  session.getSnapshot().draft.syncText("left in the prompt");
+  const values = { objective: "Make downloads resume\nafter a drop", doneWhen: "Range request", maxTurns: 30 };
+  assert.equal(await session.startGoal(values), true);
+  const state = session.getSnapshot();
+  assert.equal(state.active?.id, "native-new");
+  assert.deepEqual(state.carriedGoal, { values, start: true });
+  assert.equal(chatName(state, { id: "native-new", cwd: "/canonical" }), "Make downloads resume");
+  assert.equal(state.autoSend, false, "the prompt left on the landing stays a draft, not a message");
+  assert.equal(state.draft.getSnapshot().text, "left in the prompt");
+  session.clearCarriedGoal();
+  assert.equal(session.getSnapshot().carriedGoal, null);
+  await session.startGoal(values);
+  session.startNew();
+  assert.equal(session.getSnapshot().carriedGoal, null, "New never inherits a carried goal");
+});
+
+test("a goal whose chat's terminal permissions failed opens as a draft and does not start", async () => {
+  const session = createCodingSession(nativeApi(), {
+    memory: null,
+    setTerminalMode: async () => { throw new Error("permission refused"); },
+  });
+  session.selectProject("/p");
+  session.selectDraftTerminalMode("ask");
+  const values = { objective: "Ship it", doneWhen: "", maxTurns: null };
+  assert.equal(await session.startGoal(values), true);
+  assert.deepEqual(session.getSnapshot().carriedGoal, { values, start: false });
+  assert.match(session.getSnapshot().openingError!, /Your goal is still a draft/);
+});
+
 test("the current model can implement the plan in a fresh chat too, keeping its reasoning", async () => {
   const calls: unknown[][] = [];
   const session = createCodingSession(nativeApi({

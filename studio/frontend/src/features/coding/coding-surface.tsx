@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import type { GoalDraftValues } from "./goal";
 import { useExternalProvidersStore } from "@/features/chat";
 import { Button } from "@/components/ui/button";
 import {
@@ -228,6 +229,8 @@ export interface CodingLanding {
   /** Model chip for the first request. */
   modelPicker: React.ReactNode;
   onStart: () => void;
+  /** Start goal on the landing: creates the chat, which starts the goal. */
+  onStartGoal: (goal: GoalDraftValues) => void;
   starting: boolean;
   blocked: string | null;
 }
@@ -242,6 +245,8 @@ export function CodingSurface({
   landing,
   autoSend = false,
   onAutoSent,
+  carriedGoal = null,
+  onGoalCarried,
   onConfigured,
   onRun,
 }: {
@@ -258,6 +263,8 @@ export function CodingSurface({
   landing?: CodingLanding | null;
   autoSend?: boolean;
   onAutoSent?: () => void;
+  carriedGoal?: { values: GoalDraftValues; start: boolean } | null;
+  onGoalCarried?: () => void;
   /** A confirmed model change, remembered for the next new conversation. */
   onConfigured?: (configuration: CodingConfiguration) => void;
 }) {
@@ -474,6 +481,9 @@ export function CodingSurface({
       starting={Boolean(landing?.starting)}
       autoSend={autoSend && (!cwd || Boolean(state?.terminalPermissions))}
       onAutoSent={onAutoSent}
+      onStartGoal={isLanding ? landing?.onStartGoal : undefined}
+      carriedGoal={carriedGoal}
+      onGoalCarried={onGoalCarried}
       footer={
         <ComposerFooter
           cwd={cwd ?? null}

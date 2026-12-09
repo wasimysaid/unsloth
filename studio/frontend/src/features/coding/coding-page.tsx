@@ -243,6 +243,8 @@ export function CodingPage() {
                 draft={state.draft}
                 autoSend={state.autoSend}
                 onAutoSent={session.clearAutoSend}
+                carriedGoal={state.carriedGoal}
+                onGoalCarried={session.clearCarriedGoal}
                 onConfigured={(configuration) =>
                   session.selectModel({
                     provider: configuration.provider ?? undefined,
@@ -300,6 +302,7 @@ export function CodingPage() {
                           />
                         ),
                         onStart: () => void session.startConversation(),
+                        onStartGoal: (goal) => void session.startGoal(goal),
                         starting: creating,
                         blocked: landingBlocked,
                       }

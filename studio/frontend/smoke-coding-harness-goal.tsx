@@ -7,6 +7,8 @@
 import { ComposerDecisionHost } from "@/features/coding/composer-decisions";
 import { composerToolbarChips } from "@/features/coding/composer-toolbar";
 import { goalStrip } from "@/features/coding/goal-strip";
+import { CodingSurface } from "@/features/coding/coding-surface";
+import { createInputDraft } from "@/features/coding/input";
 import { CompletionList } from "@/features/coding/mention-list";
 import { CodingPanel } from "@/features/coding/panel-controller";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
@@ -330,7 +332,44 @@ const history: CodingRow[] = [
   event("e9", "verified", "10:52", { rounds: 6, done_when: met(4) }),
 ];
 
+const noRun = () => {};
+
+/** The real landing composer; tests/studio drive its menu and goal draft. */
+function Landing() {
+  const [draft] = useState(createInputDraft);
+  const [started, setStarted] = useState<string | null>(null);
+  return (
+    <div className="flex h-[440px] flex-col">
+      <CodingSurface
+        onRun={noRun}
+        conversationId={null}
+        runtimeStatus={null}
+        draft={draft}
+        landing={{
+          project: <span className="text-ui-12">unsloth</span>,
+          modelPicker: (
+            <span className="px-2.5 font-heading text-ui-13p5 font-medium">
+              Qwen3.6-35B-A3B
+            </span>
+          ),
+          onStart: () => {},
+          onStartGoal: (values) => setStarted(values.objective),
+          starting: false,
+          blocked: null,
+        }}
+      />
+      {started && <output data-testid="landing-goal-started">{started}</output>}
+    </div>
+  );
+}
+
 export const goalSections: SmokeSection[] = [
+  {
+    id: "goal-landing",
+    title: "New chat: the command menu and a goal started from it",
+    width: 640,
+    render: () => <Landing />,
+  },
   {
     id: "goal-command-menu",
     title: "Commands, with /goal chosen",

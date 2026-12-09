@@ -4,6 +4,7 @@
 import type { PermissionMode } from "../chat/stores/chat-runtime-store";
 import { parseCodingCommand } from "./command-types.ts";
 import { type CodingInputDraft, createInputDraft } from "./input.ts";
+import type { GoalDraftValues } from "./goal.ts";
 import { handoffBlockedReason, handoffContextError } from "./model-handoff.ts";
 import { codingPlanDecisionReason, type CodingRunState } from "./run-session.ts";
 import type { CodingMode, NativePlan } from "./plan-types.ts";
@@ -60,6 +61,9 @@ export interface CodingSessionState {
   terminalMode: PermissionMode;
   /** The just-created conversation sends the carried draft once it can. */
   autoSend: boolean;
+  /** The goal written on the landing. The just-created chat opens it as its goal
+   * draft and starts it once it can, unless the chat's terminal permissions failed. */
+  carriedGoal: { values: GoalDraftValues; start: boolean } | null;
   /** What each chat created here asked for, its name until the harness titles it. */
   provisionalTitles: Readonly<Record<string, string>>;
 }
@@ -133,6 +137,7 @@ export function createCodingSession(
     project: recall(memory, PROJECT_KEY, isProject),
     selection: recall(memory, MODEL_KEY, isSelection),
     autoSend: false,
+    carriedGoal: null,
     terminalMode: "auto",
     provisionalTitles: {},
   };
@@ -235,6 +240,7 @@ export function createCodingSession(
       openingGeneration: state.openingGeneration + 1,
       draft: createInputDraft(),
       autoSend: false,
+      carriedGoal: null,
       terminalMode: "auto",
       project,
     });
@@ -305,6 +311,7 @@ export function createCodingSession(
       firstMessage,
       missingIsNew = false,
       title,
+      goal = null,
     }: {
       terminalMode?: PermissionMode;
       firstMessage?: string;
@@ -312,6 +319,8 @@ export function createCodingSession(
       missingIsNew?: boolean;
       /** A created chat's provisional name; else the landing draft names it. */
       title?: string | null;
+      /** A created chat starts this goal; the landing's prompt stays a draft. */
+      goal?: GoalDraftValues | null;
     } = {},
   ): Promise<boolean> {
     // Uncertain creation is never blindly repeated. Inspect the shared catalog,
@@ -343,7 +352,7 @@ export function createCodingSession(
           await options.setTerminalMode(active, terminalMode);
         } catch (error) {
           // Creation succeeded. Keep the draft attached to its real conversation.
-          permissionError = `Your message is still a draft. Check terminal permissions before sending. ${errorText(error)}`;
+          permissionError = `Your ${goal ? "goal" : "message"} is still a draft. Check terminal permissions before sending. ${errorText(error)}`;
         }
       }
       current = null;
@@ -370,7 +379,8 @@ export function createCodingSession(
         openingGeneration: state.openingGeneration + 1,
         reopened: kind === "open",
         draft,
-        autoSend: !permissionError && Boolean(draft.getSnapshot().text.trim()),
+        autoSend: !goal && !permissionError && Boolean(draft.getSnapshot().text.trim()),
+        carriedGoal: goal && { values: goal, start: !permissionError },
         terminalMode: "auto",
         openingError: permissionError,
         ...(named
@@ -471,6 +481,20 @@ export function createCodingSession(
     );
   }
 
+  function create(
+    cwd: string | null,
+    extra: { goal?: GoalDraftValues; title?: string | null } = {},
+  ) {
+    return open(
+      () => api.createConversation(cwd, options.startingMode
+        ? { ...state.selection, mode: options.startingMode() }
+        : state.selection),
+      "create",
+      null,
+      { terminalMode: !state.active && state.project ? state.terminalMode : "auto", ...extra },
+    );
+  }
+
   return {
     getSnapshot: () => state,
     subscribe: (listener: () => void) => {
@@ -481,16 +505,13 @@ export function createCodingSession(
     },
     refreshConversations,
     /** Start with the chosen model, with or without a project. */
-    startConversation(cwd: string | null = state.project) {
-      return open(
-        () => api.createConversation(cwd, options.startingMode
-          ? { ...state.selection, mode: options.startingMode() }
-          : state.selection),
-        "create",
-        null,
-        { terminalMode: !state.active && state.project ? state.terminalMode : "auto" },
-      );
-    },
+    startConversation: (cwd: string | null = state.project) => create(cwd),
+    /** Start a chat that starts this goal, named by its objective. */
+    startGoal: (goal: GoalDraftValues) =>
+      create(state.project, {
+        goal,
+        title: goal.objective.trim().split("\n")[0] || null,
+      }),
     handoff: (source: CodingRunState, target: HandoffTarget, context: string) =>
       startHandoff(source, target, { kind: "brief", context }),
     implementPlanWithModel: (source: CodingRunState, plan: NativePlan, target: HandoffTarget) =>
@@ -535,6 +556,7 @@ export function createCodingSession(
       update({ selection: next });
     },
     clearAutoSend: () => update({ autoSend: false }),
+    clearCarriedGoal: () => update({ carriedGoal: null }),
     clearOpeningError: () => update({ openingError: null }),
     /** Rename (title null restores the native one), pin or archive a chat. */
     changeChat: (

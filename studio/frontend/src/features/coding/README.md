@@ -1001,6 +1001,16 @@ another; an uncertain create leaves the draft on the landing. A new composer who
 field is empty shows its draft's text; one that already has text is never
 overwritten.
 
+The landing's `/` menu offers `START_COMMANDS` (`/goal`, `/plan`), Studio's own
+words because the command registry belongs to a chat that does not exist yet.
+`/plan` stays command text, so Send creates the chat and sends it as the first
+message. `/goal` opens the goal draft on the landing (`LandingGoalDraft`, keyed by
+the landing's draft). Start goal calls `session.startGoal`, which creates the chat
+named by the objective and carries the goal (`carriedGoal`) instead of sending the
+prompt. The new chat's composer opens it as its own goal draft and starts it as
+soon as the chat admits a start. When the chat's terminal permissions failed, or a
+start is refused, the draft stays open with its values and the reason.
+
 `codingStopTarget(state)` is the only Stop gate. It targets the exact
 `active_request` this opened owner last reported, including while history is read,
 native recovery runs, or the event stream is lost, delayed or being rebuilt: cancel
