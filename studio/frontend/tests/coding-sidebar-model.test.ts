@@ -9,6 +9,10 @@ import {
 } from "../src/features/coding/coding-sidebar/activity.ts";
 import { createChatGitCache } from "../src/features/coding/coding-sidebar/git-cache.ts";
 import {
+  reportChat,
+  useLiveChats,
+} from "../src/features/coding/coding-sidebar/live.ts";
+import {
   type ChatRow,
   DEFAULT_DISPLAY,
   type DisplayPrefs,
@@ -610,4 +614,19 @@ test("branch summaries are read once per chat within a minute and again when its
   release();
   await settle();
   assert.deepEqual(reads.slice(3), ["b", "b"]);
+});
+
+test("the open chat's report reaches the list once per change and leaves with the chat", () => {
+  let changes = 0;
+  const stop = useLiveChats.subscribe(() => changes++);
+  const report = { activity: activity({ running: true }), git: null };
+  reportChat("a", report);
+  reportChat("a", { ...report, activity: activity({ running: true }) });
+  assert.equal(changes, 1, "an equal report changes nothing");
+  assert.equal(useLiveChats.getState().activity.a?.running, true);
+  reportChat("a", null);
+  reportChat("a", null);
+  assert.equal(changes, 2);
+  assert.equal(useLiveChats.getState().activity.a, undefined);
+  stop();
 });
