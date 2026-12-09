@@ -301,6 +301,12 @@ test("grouped by project: one group per folder, chats without one under Chats", 
     sections([chat("c", null)]).map((section) => section.kind),
     ["chats"],
   );
+  const named = (cwd: string) => {
+    const [section] = sections([chat("w", cwd)]);
+    return section.kind === "projects" ? section.projects[0].name : null;
+  };
+  assert.equal(named("C:\\work\\repo\\"), "repo");
+  assert.equal(named("/"), "/");
 });
 
 test("grouped by status: needs you, running, finished, idle, leaving out empty groups", () => {

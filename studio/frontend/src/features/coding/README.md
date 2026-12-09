@@ -3,7 +3,7 @@
 `/coding` is a page of Studio's shell: the same authenticated route gate, app
 sidebar and composer CSS as Chat, without importing ordinary chat execution, tool
 orchestration, model loading or transcript persistence. On this route the app
-sidebar's Recents lists the saved coding conversations instead of chats. The
+sidebar's chat sections give way to the Coding chat list (`coding-sidebar/`). The
 sidebar and the page are siblings in the shell, so they share one session
 (`shared-session.ts`) that lasts for the tab: leaving the route and coming back
 keeps the opened conversation.
@@ -757,15 +757,44 @@ capture, while stopping or reconciling an action, or after owner loss/a new runt
 incarnation, so a successor, stale generation or another conversation is never
 cancelled.
 
-## Saved conversation list
+## Chat list
 
-`coding-recents.tsx` draws the saved conversations in the app sidebar's Recents
-section with the chat row's own shape (one line, the title, and the project folder
-as a quiet trailing label), a page of rows at a time (`ProgressiveRows`). Rows keep
-`data-conversation-id`, `aria-current`, `aria-busy` and the cwd title. The Recents
-header carries **Refresh conversations** and **New conversation**, shown on hover
-or focus like chat's header actions; clicking the **Coding** row while already on
-the route also starts a new conversation, which is the way in from the icon rail.
+`coding-sidebar/` draws the saved conversations below the app sidebar's nav rows,
+which stay Studio's own. `model.ts` is the whole list as data, with no React:
+sections (Projects, then Chats with no folder; or Needs you, Running, Finished,
+Idle; or one Chats list), project groups by `cwd`, and chat rows with their
+`ChatStatus` from `workspace-model.ts`, a second line, and subagent rows. A need
+bubbles up: a waiting subagent turns its chat and its project amber. The second
+line shows the first match of the need, what it is doing, its branch and line
+counts, and its model, as the Display options allow; compact rows have one line.
+Pinned chats lead, then chats that need you when that switch is on, then last
+activity (native order until the list carries a time) or title. Running and
+waiting subagents hang under their chat on a thread under its status icon;
+finished ones fold into one "n finished" row that opens the Agents view.
+
+Studio keeps each account's marks per chat (`meta`: name, pin, archive, unread,
+last seen) beside native history. The session shows a change at once and undoes
+it with an error if the host refuses. Opening a chat marks it read and seen;
+leaving it, by opening another, New, or leaving the page, marks it seen. A chat
+is unread when marked so, or when a turn ended after it was last seen and it is
+not open.
+
+What a chat is doing (`ChatActivity`) arrives in one store (`live.ts`). Today only
+the open chat reports it: `bridge.tsx`, inside the side panel's provider, derives
+it from the open run and also carries the list's requests to open a subagent or
+the Agents view in the panel. Branches for other rows come from
+`GET .../git-summary`, read once per chat a minute while the row is on screen and
+again when its work stops. Display options and folded projects persist in
+`localStorage`.
+
+Rows keep `data-conversation-id`, `aria-current`, `aria-busy` and the cwd title.
+F2 or **Rename** in the right-click menu renames a row in place (Enter saves, Esc
+cancels). The menu shows only what applies: **Copy branch name** with a known
+branch, **Open folder** where the host can open a file manager for this user,
+and **Delete chat…** only once chats can be deleted. The first header carries
+**Display options** and **New conversation**; the list reads history again when
+the window regains focus. Clicking the **Coding** row while already on the route
+also starts a new conversation, which is the way in from the icon rail.
 
 ## Long-conversation reading (#253)
 

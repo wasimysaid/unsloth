@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { readCodingCatalog } from "./api";
+import { OpenChatBridge } from "./coding-sidebar/bridge";
 import { CodingWorkspace } from "./coding-workspace";
 import { CodingSurface } from "./coding-surface";
 import { CodingModelSelector } from "./coding-model-selector";
@@ -83,8 +84,10 @@ export function CodingPage() {
   }, [signalReady]);
   useEffect(() => {
     void session.refreshConversations();
+    return session.leave;
   }, []);
   const creating = state.pending?.operation === "create";
+  const run = opened?.key === conversationKey ? opened.run : null;
   const chooseFolder = (invoker: HTMLElement) => {
     folderInvoker.current = invoker;
     setFolderOpen(true);
@@ -108,8 +111,9 @@ export function CodingPage() {
           key={JSON.stringify([workspace, conversationKey])}
           project={workspace}
           conversation={state.active}
-          run={opened?.key === conversationKey ? opened.run : null}
+          run={run}
         >
+          <OpenChatBridge conversationId={state.active?.id ?? null} run={run} />
           <div
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-[var(--studio-content-top-inset,0px)]"
             data-testid="coding-shell"
