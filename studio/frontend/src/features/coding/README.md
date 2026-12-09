@@ -898,7 +898,10 @@ turn reads "Done · 9m" in the pill and "Turn finished 9m 12s" in the card, from
 `usage.execution.duration_ms`. While something waits
 it lists every pending request instead, and each row scrolls to and focuses the
 composer, which is the only place requests are answered. After a turn it folds into
-Review, Commit (both open Changes), goal, task and agent summaries. Values the
+Review, Commit (both open Changes), goal, task and agent summaries. A verified goal
+reads "Goal verified · reviewer accepted" (Mimir writes a completion only when the
+review accepts) and opens the goal's card under the strip; tasks unfold in place and
+agents open the Agents tab. Values the
 harness does not report stay hidden. Selectors: `coding-status-pill` and
 `coding-status-card` (both with `data-status`), `coding-status-agent`,
 `coding-status-request`, `coding-context-usage`, `coding-background-terminal`.

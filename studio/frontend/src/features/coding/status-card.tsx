@@ -155,6 +155,17 @@ function focusComposer() {
     ?.focus({ preventScroll: true });
 }
 
+/** The goal strip above the composer owns the goal's card; this opens it. */
+function openGoal() {
+  const toggle = document.querySelector<HTMLButtonElement>(
+    '[data-testid="coding-goal-toggle"]',
+  );
+  if (!toggle) return;
+  if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+  toggle.scrollIntoView({ block: "nearest" });
+  toggle.focus({ preventScroll: true });
+}
+
 // Shared bits
 
 const FOCUS =
@@ -922,35 +933,27 @@ function SummaryRow({
 }: {
   icon: ReactNode;
   children: ReactNode;
-  onClick: (() => void) | null;
+  onClick: () => void;
   label?: string;
 }) {
-  const body = (
-    <>
-      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {onClick && (
-        <ChevronRight
-          className="size-3.25 shrink-0 text-muted-foreground"
-          strokeWidth={2}
-          aria-hidden={true}
-        />
-      )}
-    </>
-  );
-  const row =
-    "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-[13px] text-nav-fg";
-  return onClick ? (
+  return (
     <button
       type="button"
       aria-label={label}
-      className={cn(row, "hover:bg-panel-input-surface", FOCUS)}
+      className={cn(
+        "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-[13px] text-nav-fg hover:bg-panel-input-surface",
+        FOCUS,
+      )}
       onClick={onClick}
     >
-      {body}
+      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <ChevronRight
+        className="size-3.25 shrink-0 text-muted-foreground"
+        strokeWidth={2}
+        aria-hidden={true}
+      />
     </button>
-  ) : (
-    <div className={row}>{body}</div>
   );
 }
 
@@ -1058,9 +1061,11 @@ function FinishedCard({
                   aria-hidden={true}
                 />
               }
-              onClick={null}
+              label="Goal verified, reviewer accepted. Show the goal"
+              onClick={openGoal}
             >
               Goal verified
+              <span className="text-muted-foreground"> · reviewer accepted</span>
             </SummaryRow>
           )}
           {todos?.items.length ? (

@@ -184,7 +184,7 @@ function Card({
 const goal = {
   id: "goal-1",
   objective: "Make downloads resume",
-  cause: "user",
+  cause: "started",
   review_gap: null,
   revision: 1,
   done_when: [],
@@ -205,6 +205,7 @@ const finished = runState(
     goal: {
       ...goal,
       phase: "complete",
+      cause: "review_accepted",
       reason: null,
       completion: {
         checklist: [{ requirement: "Tests pass", evidence: "12 passed" }],

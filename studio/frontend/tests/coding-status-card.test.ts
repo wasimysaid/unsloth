@@ -12,7 +12,7 @@ import type {
   CodingRun,
   CodingRunState,
 } from "../src/features/coding/run-session.ts";
-import type { NativeState } from "../src/features/coding/run-types.ts";
+import type { NativeGoal, NativeState } from "../src/features/coding/run-types.ts";
 import * as format from "../src/features/coding/format.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
 import type * as BackgroundModule from "../src/features/coding/status-background.tsx";
@@ -435,6 +435,26 @@ test("a finished turn lists commands that outlived it as still running, each wit
   assert.match(rows[0], /pnpm dev<\/span>.*still running.*aria-label="Stop pnpm dev"/);
   assert.match(rows[1], /pnpm test --watch<\/span>.*still running.*aria-label="Stop pnpm test --watch"/);
   assert.doesNotMatch(html, /side panel browser|localhost:5173|>Background</);
+});
+
+test("a finished turn with a verified goal says the reviewer accepted it and offers to show it", () => {
+  const goal = (completion: NativeGoal["completion"]) =>
+    render(
+      runState(
+        { completion: { request_id: "r1", stop_reason: "end", error: null } },
+        {
+          requests: [{ id: "r1", status: "completed", submission_key: null }],
+          goal: {
+            id: "g1", revision: 2, objective: "Resume downloads", done_when: [], phase: "complete",
+            cause: "review_accepted", reason: null, review_gap: null, rounds: 3, max_rounds: null,
+            started_at: "2026-12-01T10:00:00Z", completion, alternative: null, accepted_alternatives: [],
+          },
+        },
+      ),
+    );
+  const verified = goal({ checklist: [{ requirement: "Tests pass", evidence: "12 passed" }], limitations: null, completed_at: "2026-12-01T10:09:12Z" });
+  assert.match(verified, /<button[^>]*aria-label="Goal verified, reviewer accepted. Show the goal"[^>]*>.*Goal verified.* · reviewer accepted/);
+  assert.doesNotMatch(goal(null), /Goal verified|reviewer accepted/, "no review verdict reached Studio");
 });
 
 test("a command being stopped says so in place of its Stop button", () => {
