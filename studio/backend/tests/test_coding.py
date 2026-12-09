@@ -376,15 +376,20 @@ async def test_goal_commands_preserve_native_admission_identity_and_refusals(cod
             return {"conversation_id": params["conversation_id"], "request_id": "goal-request" if params["action"] in ("start", "resume") else None}
     app.state.coding_runtime = RecordingRuntime()
     async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
-        for action in ("start", "edit", "pause", "resume", "clear"):
-            body = {"revision": "exact-native-owner-goal-revision", "action": action}
-            if action in ("start", "edit"):
-                body["objective"] = "Native goal objective"
-            if action in ("start", "resume"):
-                body["duration_seconds"] = 1800
+        revision = {"revision": "exact-native-owner-goal-revision"}
+        for body in (
+            {"action": "start", "objective": "Native goal objective", "done_when": ["Tests pass", "Docs updated"], "max_rounds": 30},
+            {"action": "edit", "objective": "Native goal objective"},
+            {"action": "pause"},
+            {"action": "resume"},
+            {"action": "resume", "guidance": {"kind": "accept_alternative"}},
+            {"action": "resume", "guidance": {"kind": "text", "text": "Use the read-only token"}},
+            {"action": "clear"},
+        ):
+            body = {**revision, **body}
             result = await client.post("/api/coding/conversations/exact-conversation/goal", json = body)
             assert result.status_code == 200
-            assert result.json() == {"conversation_id": "exact-conversation", "request_id": "goal-request" if action in ("start", "resume") else None}
+            assert result.json() == {"conversation_id": "exact-conversation", "request_id": "goal-request" if body["action"] in ("start", "resume") else None}
             assert calls[-1] == ("change_goal", {"conversation_id": "exact-conversation", **body})
         for revision, message in (("stale-owner", "stale"), ("busy-owner", "unrelated")):
             result = await client.post("/api/coding/conversations/exact-conversation/goal", json = {"revision": revision, "action": "pause"})
@@ -397,8 +402,15 @@ async def test_goal_commands_preserve_native_admission_identity_and_refusals(cod
             {"revision": "r", "action": "start", "objective": " "},
             {"revision": "r", "action": "edit"},
             {"revision": "r", "action": "pause", "objective": "not allowed"},
-            {"revision": "r", "action": "resume", "duration_seconds": 5},
-            {"revision": "r", "action": "start", "objective": "work", "duration_seconds": True},
+            {"revision": "r", "action": "start", "objective": "work", "duration_seconds": 1800},
+            {"revision": "r", "action": "start", "objective": "work", "max_rounds": 0},
+            {"revision": "r", "action": "start", "objective": "work", "max_rounds": True},
+            {"revision": "r", "action": "start", "objective": "work", "done_when": [" "]},
+            {"revision": "r", "action": "start", "objective": "work", "done_when": ["x"] * 65},
+            {"revision": "r", "action": "resume", "max_rounds": 30},
+            {"revision": "r", "action": "pause", "guidance": {"kind": "accept_alternative"}},
+            {"revision": "r", "action": "resume", "guidance": {"kind": "text", "text": "  "}},
+            {"revision": "r", "action": "resume", "guidance": {"kind": "answer"}},
             {"revision": "r", "action": "clear", "force": True},
         ):
             result = await client.post("/api/coding/conversations/exact-conversation/goal", json = invalid)
