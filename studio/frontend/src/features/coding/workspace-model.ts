@@ -148,74 +148,109 @@ export interface GoalCheck {
 interface GoalBase {
   id: string;
   objective: string;
-  /** Not separate from the objective on the wire yet. */
-  doneWhen: string | null;
+  /** Only the start of a long objective or its evidence reached Studio. */
+  clipped: boolean;
+  /** Rounds started; the design calls them turns. */
   turn: number;
-  /** The harness limits a goal by time, not turns. */
   maxTurns: number | null;
   startedAt: string;
+  /** The done-when criteria, or the reviewer's checklist once verified. */
+  checks: GoalCheck[];
 }
+/** Why a goal is paused: by the user, by a lost owner, by its turn limit, or for another reason. */
+export type GoalStop = "you" | "interrupted" | "turn_limit" | "other";
 export type Goal = GoalBase &
   (
-    | { status: "running"; checks: GoalCheck[] | null }
-    | { status: "paused"; interrupted: boolean; checks: GoalCheck[] | null }
+    | { status: "running" }
+    | {
+        status: "paused";
+        stop: GoalStop;
+        /** What the agent needs, or the pause's detail. */
+        reason: string | null;
+        alternative: string | null;
+      }
     | {
         status: "blocked";
+        /** What the agent needs from the user. */
         reason: string | null;
-        /** A suggested fix the user can apply; not on the wire yet. */
-        suggestedFix: string | null;
-        checks: GoalCheck[] | null;
+        /** A way forward the agent can take once the user accepts it. */
+        alternative: string | null;
       }
-    | {
-        status: "verified";
-        checks: GoalCheck[];
-        limitations: string | null;
-        completedAt: string;
-      }
-    /** Native says complete but sent no reviewer verdict. */
+    | { status: "verified"; limitations: string | null; completedAt: string }
+    /** Complete, but no reviewer checklist reached Studio. */
     | { status: "unverified" }
   );
 
+/** A criterion is met once a review gave it evidence. While the goal runs,
+ * the first unmet one is the one being worked on. */
+function goalChecks(goal: NativeGoal, running: boolean): GoalCheck[] {
+  const active = running
+    ? goal.done_when.findIndex((criterion) => criterion.evidence === null)
+    : -1;
+  return goal.done_when.map((criterion, index) => ({
+    text: criterion.text,
+    evidence: criterion.evidence,
+    status:
+      criterion.evidence !== null
+        ? "met"
+        : index === active
+          ? "active"
+          : "pending",
+  }));
+}
+
+const stops: Record<string, GoalStop> = {
+  user_paused: "you",
+  manual: "you",
+  restart: "interrupted",
+  round_limit: "turn_limit",
+};
+
 export function toGoal(goal: NativeGoal | null | undefined): Goal | null {
   if (!goal || goal.phase === "cleared") return null;
+  // A restart leaves an active goal that waits for an explicit resume.
+  const running = goal.phase === "active" && goal.cause !== "restart";
   const base: GoalBase = {
     id: goal.id,
     objective: goal.objective,
-    doneWhen: null,
-    turn: goal.work_turns,
-    maxTurns: null,
+    clipped: goal.display_clipped === true,
+    turn: goal.rounds,
+    maxTurns: goal.max_rounds,
     startedAt: goal.started_at,
+    checks: goalChecks(goal, running),
   };
+  if (running) return { ...base, status: "running" };
   switch (goal.phase) {
     case "complete":
-      return goal.completion
-        ? {
-            ...base,
-            status: "verified",
-            checks: goal.completion.checklist.map((item) => ({
+      if (!goal.completion) return { ...base, status: "unverified" };
+      return {
+        ...base,
+        status: "verified",
+        checks: goal.done_when.length
+          ? base.checks
+          : goal.completion.checklist.map((item) => ({
               text: item.requirement,
               status: "met",
               evidence: item.evidence || null,
             })),
-            limitations: goal.completion.limitations,
-            completedAt: goal.completion.completed_at,
-          }
-        : { ...base, status: "unverified" };
+        limitations: goal.completion.limitations,
+        completedAt: goal.completion.completed_at,
+      };
     case "blocked":
       return {
         ...base,
         status: "blocked",
         reason: goal.reason,
-        suggestedFix: null,
-        checks: null,
+        alternative: goal.alternative,
       };
-    case "paused":
-      return { ...base, status: "paused", interrupted: false, checks: null };
-    case "active":
-      // A restart leaves an active goal that waits for an explicit resume.
-      return goal.cause === "restart"
-        ? { ...base, status: "paused", interrupted: true, checks: null }
-        : { ...base, status: "running", checks: null };
+    default:
+      return {
+        ...base,
+        status: "paused",
+        stop: stops[goal.cause] ?? "other",
+        reason: goal.reason,
+        alternative: goal.alternative,
+      };
   }
 }
 
@@ -363,10 +398,12 @@ export function toApproval(request: NativeUserRequest): Approval | null {
     outsideProject: policy?.outside_project ?? null,
   };
   const input = details.input;
+  // Inspecting or stopping a retained shell session runs no command.
   if (
+    details.tool === "shell" &&
     isRecord(input) &&
     typeof input.command === "string" &&
-    Object.keys(input).length === 1
+    (input.action ?? "run") === "run"
   )
     return {
       ...base,
@@ -403,7 +440,10 @@ export type ComposerDecision =
       queue: RequestQueue;
     }
   | { kind: "question"; form: OpenQuestionForm; queue: RequestQueue }
-  | { kind: "plan"; plan: Plan };
+  | { kind: "plan"; plan: Plan }
+  /** `goal` is the one an edit replaces. */
+  | { kind: "goal_draft"; action: "start" }
+  | { kind: "goal_draft"; action: "edit"; goal: Goal };
 
 /** Pending requests own the composer even before their forms are answerable.
  * It shows the one the user paged to, else the oldest. */
@@ -442,7 +482,46 @@ export function composerDecision(
   }
   const plan = toPlan(state);
   if (plan?.status === "ready") return { kind: "plan", plan };
+  const draft = state.goalDraft;
+  if (draft?.action === "start") return { kind: "goal_draft", action: "start" };
+  const goal = toGoal(state.native?.goal);
+  if (draft?.action === "edit" && goal)
+    return { kind: "goal_draft", action: "edit", goal };
   return null;
+}
+
+/** The goal the prompt speaks to: none while a decision or a pending request owns it. */
+function promptGoal(
+  state: CodingRunState,
+  decision: ComposerDecision | null,
+): Goal | null {
+  return decision || state.native?.user_requests.length
+    ? null
+    : toGoal(state.native?.goal);
+}
+
+/** Sending resumes a blocked goal with the text as guidance. */
+export function promptResumesGoal(
+  state: CodingRunState,
+  decision = composerDecision(state),
+): boolean {
+  return (
+    promptGoal(state, decision)?.status === "blocked" &&
+    goalActionDisabledReason(state, "resume") === null
+  );
+}
+
+/** What the prompt says typing does. */
+export function composerPlaceholder(
+  state: CodingRunState | null,
+  decision: ComposerDecision | null,
+): string {
+  if (decision?.kind === "plan") return "Or say what to change…";
+  if (state && promptResumesGoal(state, decision))
+    return "Tell the agent how to continue; sending resumes the goal…";
+  if (state && promptGoal(state, decision)?.status === "running")
+    return "Steer the goal or queue a message…";
+  return "Do anything…";
 }
 
 // Strips above the composer, in display order.
@@ -455,12 +534,11 @@ export type DockStrip =
 export function dockStrips(state: CodingRunState): DockStrip[] {
   const strips: DockStrip[] = [];
   const goal = toGoal(state.native?.goal);
-  // A goal change in flight shows before native confirms a goal.
+  // A goal being started shows before the harness reports it.
   if (
-    state.native?.goal ||
-    state.goalNotice ||
-    state.goalChanging ||
-    state.reconcilingGoal
+    goal ||
+    state.goalChanging === "start" ||
+    state.reconcilingGoal === "start"
   )
     strips.push({ kind: "goal", goal });
   const plan = toPlan(state);

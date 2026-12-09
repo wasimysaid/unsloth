@@ -593,7 +593,7 @@ export function CodingSurface({
                       <TranscriptBlocks
                         blocks={blocks}
                         currentPlan={state?.viewingEarlier ? null : state?.native?.plan}
-                        childView={run?.childView ?? null}
+                        run={run ?? null}
                         turnActions={
                           state?.native && !state.viewingEarlier ? (
                             <ReplyMenu state={state} />

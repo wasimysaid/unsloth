@@ -135,7 +135,7 @@ Both subagent controls fail with 409 when the attempt has finished, is writing i
 
 `GET /conversations/{id}/events` sends `event: view` frames. Each frame carries Mimir's view envelope, its `subscription` ID and Studio's `observation_epoch`. Positions compare only within one epoch. Studio adds two fields to the envelope:
 
-- A shell approval whose `input` holds only `command` gets `approval.policy`. See [Command policy](#command-policy).
+- A shell approval that launches a command (`action` absent or `run`) gets `approval.policy`, whatever else its `input` sets (`timeout_seconds`, `yield_time_ms`). The shell tool has no working-directory argument, so the outside-project check uses `approval.cwd`. Inspecting or terminating a retained session runs no command and gets no policy. See [Command policy](#command-policy).
 - A running request's `usage.execution` gets `elapsed_ms`, measured on the backend's clock.
 
 If Mimir stops, or the browser falls too far behind, the stream sends `event: disconnected` with `message`, `code` and `requires_reopen`. When `requires_reopen` is false, opening a new stream is enough. The stream sends a keepalive comment every 10 seconds and ends after a `closed` or `invalidated` event.

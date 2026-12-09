@@ -12,6 +12,8 @@ import type {
 import {
   type WorkspaceSources,
   chatStatus,
+  composerDecision,
+  composerPlaceholder,
   deriveWorkspace,
   goalActions,
   panelTabId,
@@ -83,7 +85,12 @@ const goal = (overrides: Partial<NativeGoal>): NativeGoal => ({
   cause: "user",
   reason: null,
   review_gap: null,
-  work_turns: 3,
+  revision: 1,
+  done_when: [],
+  rounds: 3,
+  max_rounds: null,
+  alternative: null,
+  accepted_alternatives: [],
   started_at: "2026-12-01T10:00:00Z",
   completion: null,
   ...overrides,
@@ -217,6 +224,41 @@ test("an answered approval leaves the composer empty rather than falling through
     ),
   });
   assert.equal(view.decision, null);
+});
+
+test("the prompt's placeholder follows a plan or a pending request before the goal", () => {
+  const placeholder = (state: ReturnType<typeof runState>) =>
+    composerPlaceholder(state, composerDecision(state));
+  const running = goal({ cause: "started" });
+  assert.equal(placeholder(runState()), "Do anything…");
+  assert.equal(
+    placeholder(runState({}, { goal: running })),
+    "Steer the goal or queue a message…",
+  );
+  assert.equal(
+    placeholder(runState({}, { goal: running, plan: plan("review_pending") })),
+    "Or say what to change…",
+  );
+  assert.equal(
+    placeholder(
+      runState(
+        { answerForms: [form(shellApproval)] },
+        { active_request: "r1", goal: running, user_requests: [shellApproval] },
+      ),
+    ),
+    "Do anything…",
+    "an approval owns the input",
+  );
+  assert.equal(
+    placeholder(
+      runState(
+        { answerForms: [form(shellApproval, "accepted")] },
+        { active_request: "r1", goal: running, user_requests: [shellApproval] },
+      ),
+    ),
+    "Do anything…",
+    "a request still pending after its answer is not the goal's turn",
+  );
 });
 
 test("a non-shell tool approval keeps its raw input", () => {
@@ -466,10 +508,9 @@ test("a blocked goal waits on the user with its reason and no invented fix", () 
   });
   assert.equal(view.goal?.status, "blocked");
   if (view.goal?.status === "blocked") {
-    assert.equal(view.goal.suggestedFix, null);
-    assert.equal(view.goal.checks, null, "live checks are not on the wire");
+    assert.equal(view.goal.alternative, null);
+    assert.deepEqual(view.goal.checks, [], "no criteria, no checks");
   }
-  assert.equal(view.goal?.doneWhen, null);
   assert.equal(view.goal?.maxTurns, null);
   assert.deepEqual(
     view.strips.map((strip) => strip.kind),
@@ -506,7 +547,10 @@ test("a goal is verified only with the reviewer's checklist", () => {
   const restarted = workspace({
     run: runState({}, { goal: goal({ cause: "restart" }) }),
   }).goal;
-  assert.equal(restarted?.status === "paused" && restarted.interrupted, true);
+  assert.equal(
+    restarted?.status === "paused" && restarted.stop,
+    "interrupted",
+  );
   const cleared = workspace({
     run: runState({}, { goal: goal({ phase: "cleared" }) }),
   });

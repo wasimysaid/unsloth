@@ -613,7 +613,7 @@ test("commands match names and aliases first; idle-only ones say why while busy"
     id: "command:review",
     name: "review",
     label: "/review",
-    description: "Review changes · <instructions>",
+    description: "Review changes",
     disabled: null,
   });
   assert.equal(

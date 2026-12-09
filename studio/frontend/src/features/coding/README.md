@@ -170,7 +170,8 @@ path, when the plan has one), then the title, the meta line, each section, and t
 numbered steps with file chips. A long plan previews to a viewport-bounded height
 with a fade and opens with **Show full plan**; the whole document is always in the
 DOM, and keyboard focus inside the fold opens it. The message that asked for the
-plan carries a `plan` tag (the user row before the plan's first record). A write
+plan carries a `plan` tag (the user row before the plan's first record); the
+message that started a goal carries a `goal` tag instead. A write
 that plan mode refused reads as "n writes held back, plan mode is read-only", with
 a lock, in the activity line instead of an edit and a failure. While the decision
 is shown the prompt reads "Or say what to change…".
@@ -294,13 +295,15 @@ runs; a subagent's while the view lists it.
 A tool approval (`pending-approval.tsx`, logic in `approval.ts`) owns the composer
 input. Typing there and pressing Enter (or the send button) denies the call with the
 text, which reaches the model as the user's reason. The Studio backend adds
-`approval.policy {effect, outside_project, always_allow}` to a pending terminal
-command: the effect tag (Read-only, Runs tests, Writes, Deletes files) shows only
+`approval.policy {effect, outside_project, always_allow}` to a pending shell call
+that launches a command, whatever its other arguments: the effect tag (Read-only, Runs tests, Writes, Deletes files) shows only
 when Studio can tell. A deletion or a command outside the project is amber, selects
 Deny, and offers no grant; "can't be undone" shows only for a deletion or a write
 outside the project. "Always allow `<prefix>`" adds the backend's prefix to the
 project's allowlist (`POST /api/coding/command-allowlist`) and then allows the call.
 It is offered only in the Ask terminal mode, the only mode the allowlist changes.
+Inspecting or stopping a retained shell session launches nothing, so it asks as a
+plain tool call with its input, no effect tag and no grant.
 A file edit (`edit_file`, `write_file`, raised while "Ask before edits" is on) shows
 the file, its folder, `+/−` for a single replacement and a mini diff built from the
 tool input (no line numbers: Studio does not read the file), with Open in panel.
@@ -349,7 +352,10 @@ time, and an open-in-panel affordance that reads **Open** on hover or focus. The
 whole row opens the agent in the side panel. A launch without an exact
 `(handle, attempt)` is an ordinary tool row with its output, and a lifecycle
 record whose launch is out of view shows its row alone. The panel's **Agents**
-tab lists the chat's attempts with the same rows (`panel-agents.tsx`).
+tab lists the chat's attempts with the same rows (`panel-agents.tsx`). Both lay
+the chat's pending requests over the attempts (`usePendingRequests` and
+`toSubagents`), so an agent whose approval is pending reads as waiting in the
+card, the tab, the status card, the sidebar and its own view alike.
 
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 <chat>" with the chat's current name, Stop, more actions), chips for status
@@ -547,36 +553,64 @@ Stable browser evidence selectors: `coding-disconnect-banner`,
 `coding-delivery-recovery`, `coding-submission-storage-error`, `coding-unsent-draft`,
 `coding-action-reconciliation`, and `coding-opening-reconciliation`.
 
-## Autonomous goals (#240)
+## Goals
 
-`GoalSummary` is a compact keyboard-operable disclosure above the transcript. The
-native goal objective, phase/cause/reason, independent review gap and accepted
-completion checklist remain separate from ordinary request status. Only a native
-`complete` goal with its independent completion evidence is labeled verified;
-ordinary turns, model claims and HTTP acknowledgments do not establish completion.
-The expanded content is bounded/scrollable and controls wrap on narrow screens.
+Picking `/goal` in the command menu opens the goal draft in the composer
+(`goal-draft.tsx`): a `goal` chip and the objective, a "Done when" field (one check
+per line), a Reviewer indicator, a turn limit menu (`30 turns max` by default, or no
+limit) and `Start goal ↵`; the attach button steps aside. The reviewer is not a
+switch: every goal ends with a review. Escape, or Backspace in an empty objective,
+returns to the ordinary composer, keeping a new goal's typed objective as prompt
+text. While a goal runs the prompt reads "Steer the goal or queue a message…"; while
+it is blocked, "Tell the agent how to continue; sending resumes the goal…". A shown
+decision or a pending request outranks both, and sending then does not resume the
+goal (`composerPlaceholder` and `promptResumesGoal` in `workspace-model.ts`).
+Edit goal and New goal open the same draft; an edit starts from the current terms
+unless the harness only sent their start, and replaces all of them. A typed
+`/goal <objective>` still runs the harness command.
 
-`POST /conversations/{id}/goal` forwards native `{revision, action, objective?,
-duration_seconds?}` to `change_goal`. The native owner projects admitted actions
-and explanations in `goal_controls` and atomically rejects stale admission identities.
-Studio does not infer busy support or weaken native guards to enable a button.
-Start/edit drafts capture their original revision and remain visibly stale after a
-state change; they cannot submit against a different incarnation. All goal actions
-are disabled during incomplete reconstruction or uncertain delivery. A fresh captured
-view reconciles uncertain commands without replay. Late replies cannot revive a
-detached/superseded watcher. Main-session Stop remains separately available while a
-goal command is pending and retains its existing awaited-cleanup semantics.
+While a goal exists, a 40px strip sits above the composer (`goal-strip.tsx`):
+running (spinner, objective, check progress, `1/4 · turn 3`, Pause), paused,
+interrupted or at its turn limit (Resume when the harness admits it), blocked (amber,
+what the agent needs, Resume) and verified (shield, objective, `n turns`). Its
+chevron opens the card under it (`goal-card.tsx`): a status line, the objective, the
+checks (met with the review's evidence line, the first unmet one active while the goal
+runs, the rest pending), the agent's alternative as a button when it offered one, and
+only the actions the harness admits right now. There are no disabled buttons; while a
+change is on its way the strip says so ("Pausing…"). Running and paused cards end with
+one line: a turn ending doesn't finish the goal, only the reviewer can close it. Once
+verified the card says what the review did (it read the transcript and judged each
+check; it ran nothing again), lists each check with its evidence in mono and the
+limitations, and offers Review changes (the Changes tab, when the chat has Git), New
+goal and Clear. Typing in the composer while a goal is blocked resumes it with that
+text as guidance; the alternative's button resumes by accepting it.
 
-Pause is not Stop, clear is not history deletion, and reopening never resumes work.
-A native `restart` cause is shown as interrupted requiring explicit resume.
-The `--workload goals` coding-route browser driver exercises this product path with
-deterministic external provider/reviewer replies, not a real-model workload claim.
+`toGoal` in the workspace model reads the harness goal: `done_when` becomes the checks,
+`rounds` and `max_rounds` the turn and its limit, `reason` what the agent needs, and
+`alternative` the offer. Only a `complete` goal with the reviewer's completion is
+verified; one without it reads "Goal ended". `goal.ts` derives what each phase shows
+(`goalStripModel`, `goalStatusLine`, `goalButtons`, the draft's `goalChangeFromDraft`).
+Reopening never resumes work, Pause is not Stop, and Clear does not delete history.
+
+Goal changes arrive as transcript rows (`kind:"goal"`, `goal_event`) with empty text.
+`goal-events.ts` writes each as one quiet line with its time (started, edited by you,
+paused, resumed, check met, blocked, alternative accepted, turn limit reached,
+verified, cleared), and marks the user's message that started a goal with a `goal`
+chip: the harness runs the objective as that message, next to the `started` row.
+
+`POST /conversations/{id}/goal` forwards `{revision, action, objective?, done_when?,
+max_rounds?, guidance?}` to `change_goal`; only start and edit take the terms and only
+resume takes guidance (`{kind:"accept_alternative"}` or `{kind:"text", text}`). The
+harness checks admission against the revision and refuses stale ones. A refused or lost
+change is never sent again; Studio reads a fresh view and shows a plain notice. Stop
+stays available while a goal change is pending. The `--workload goals` browser driver
+exercises this path with deterministic provider and reviewer replies.
 
 ## Native slash commands (#243)
 
 Typing `/` as the prompt's first token opens the effective native registry
-(contributed names and aliases, descriptions, argument hints, availability) above
-the composer. Tab or Enter completes `/name `; a fully typed name runs on Enter.
+(contributed names and aliases, descriptions, availability) above the composer:
+an icon, `/name` and its description per row, the chosen row filled. Tab or Enter completes `/name `; a fully typed name runs on Enter.
 Unsupported/terminal-only attempts never become model prompts; prompt HTTP also
 refuses slash input; native busy/admission guards remain final. There is no
 Commands dialog and no diagnostics dialog.

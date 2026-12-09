@@ -9,7 +9,6 @@ import { ComposerFooter } from "@/features/coding/composer-footer";
 import { composerToolbarChips } from "@/features/coding/composer-toolbar";
 import {
   ComposerDecisionHost,
-  composerPlaceholder,
   decisionOwnsInput,
 } from "@/features/coding/composer-decisions";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
@@ -23,6 +22,7 @@ import { TerminalPermissionMenu } from "@/features/coding/terminal-permission-pi
 import {
   type ComposerDecision,
   composerDecision,
+  composerPlaceholder,
 } from "@/features/coding/workspace-model";
 import { Paperclip, Square } from "lucide-react";
 import { useState } from "react";
@@ -124,26 +124,28 @@ function useFixtureRun(initial: CodingRunState) {
   return { state, run };
 }
 
-/** The composer shell as the Coding composer lays it out, with its input and action slots. */
+/** The composer shell as the Coding composer lays it out, with its input and action slots,
+ * or the plain prompt when nothing is decided. */
 export function Composer({ initial }: { initial: CodingRunState }) {
   const { state, run } = useFixtureRun(initial);
   const [input, setInput] = useState<HTMLElement | null>(null);
   const [action, setAction] = useState<HTMLElement | null>(null);
   const decision = composerDecision(state);
-  if (!decision) return <p>No decision</p>;
   return (
     <div
       className="unsloth-composer-surface"
       data-testid="coding-composer-surface"
     >
-      <ComposerDecisionHost<ComposerDecision["kind"]>
-        decision={decision}
-        state={state}
-        run={run}
-        slots={{ input, action }}
-        focusOnArrival={false}
-        onReleaseFocus={() => {}}
-      />
+      {decision && (
+        <ComposerDecisionHost<ComposerDecision["kind"]>
+          decision={decision}
+          state={state}
+          run={run}
+          slots={{ input, action }}
+          focusOnArrival={false}
+          onReleaseFocus={() => {}}
+        />
+      )}
       <div className="unsloth-composer-line" data-expanded="true">
         <div ref={setInput} className="contents" />
         {!decisionOwnsInput(decision) && (
@@ -151,7 +153,7 @@ export function Composer({ initial }: { initial: CodingRunState }) {
             <textarea
               rows={1}
               aria-label="Coding prompt"
-              placeholder={composerPlaceholder(decision)}
+              placeholder={composerPlaceholder(state, decision)}
               className="aui-composer-input unsloth-composer-input"
             />
           </div>

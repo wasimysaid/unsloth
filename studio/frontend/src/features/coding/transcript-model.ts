@@ -7,7 +7,8 @@ import {
   type NativePlan,
   samePlanContent,
 } from "./plan-types.ts";
-import type { CodingRow } from "./run-types.ts";
+import { linkGoalEvents } from "./goal-events.ts";
+import type { CodingRow, NativeGoal, NativeGoalEvent } from "./run-types.ts";
 import { pendingImageCount } from "./pending-submission.ts";
 
 /** The native window the rows belong to. Only the latest window has a live
@@ -83,8 +84,8 @@ export interface ActivitySummary {
   running: number;
 }
 export type TranscriptBlock =
-  /** `plan`: the message a plan answered. */
-  | { kind: "user"; key: string; row: CodingRow; mode?: "plan" }
+  /** `tag`: the message asked for a plan or started a goal. */
+  | { kind: "user"; key: string; row: CodingRow; tag?: "plan" | "goal" }
   | {
       kind: "prose";
       key: string;
@@ -108,6 +109,14 @@ export type TranscriptBlock =
       version: number | null;
     }
   | { kind: "notice"; key: string; row: CodingRow }
+  | {
+      kind: "goal";
+      key: string;
+      row: CodingRow;
+      event: NativeGoalEvent;
+      /** The goal as the previous goal change in view left it. */
+      before: NativeGoal | null;
+    }
   | { kind: "content_ref"; key: string; row: CodingRow }
   | { kind: "semantic"; key: string; row: CodingRow }
   | { kind: "child"; key: string; row: CodingRow; child: ChildIdentity }
@@ -275,6 +284,7 @@ function reusable(prior: TranscriptBlock | undefined, next: TranscriptBlock) {
       sameItems(prior.items, next.items)
     );
   if (prior.kind === "activity") return false;
+  if (next.kind === "goal" && prior.kind === "goal" && prior.before !== next.before) return false;
   if (next.kind === "plan")
     return (
       prior.kind === "plan" &&
@@ -284,7 +294,7 @@ function reusable(prior: TranscriptBlock | undefined, next: TranscriptBlock) {
       prior.version === next.version
     );
   if (next.kind === "user")
-    return prior.kind === "user" && prior.row === next.row && prior.mode === next.mode;
+    return prior.kind === "user" && prior.row === next.row && prior.tag === next.tag;
   return (
     prior.row === next.row &&
     (next.kind !== "prose" ||
@@ -408,7 +418,7 @@ export function projectTranscript(
       for (let index = blocks.length - 1; known === undefined && index >= 0; index--) {
         const block = blocks[index];
         if (block.kind !== "user") continue;
-        blocks[index] = { ...block, mode: "plan" };
+        blocks[index] = { ...block, tag: "plan" };
         break;
       }
       // A stable slot per plan revision: later lifecycle records never remount it.
@@ -422,6 +432,8 @@ export function projectTranscript(
         version: window.kind === "latest" && !window.older ? revision + 1 : null,
       });
       plans.set(row.plan.id, blocks.length - 1);
+    } else if (row.goal_event) {
+      blocks.push({ kind: "goal", key: readingRowKey(row), row, event: row.goal_event, before: null });
     } else if (row.kind === "user") {
       // Native-only inputs (such as delivered agent results) have no public text.
       if (!row.text?.trim() && !row.image_count && !row.clipped) continue;
@@ -441,6 +453,7 @@ export function projectTranscript(
     }
   }
   flush();
+  linkGoalEvents(blocks);
   // Saved prose may have no request ID. Its prompt still identifies the
   // owning turn even when a notice or content reference follows the reply.
   const active = latest ? window.activeRequest : null;

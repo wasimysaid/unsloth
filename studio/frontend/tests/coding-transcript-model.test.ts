@@ -820,10 +820,10 @@ test("the message that asked for a plan reads as a plan request, and revisions a
   const projection = createTranscriptProjection();
   // The request reads as a plain message until its plan arrives.
   const before = projection.project(rows.slice(0, 1), latestWindow(null));
-  assert.equal(before[0].kind === "user" && before[0].mode, undefined);
+  assert.equal(before[0].kind === "user" && before[0].tag, undefined);
   const blocks = projection.project(rows, latestWindow(null));
   assert.deepEqual(
-    blocks.map((block) => (block.kind === "user" ? block.mode ?? "message" : block.kind)),
+    blocks.map((block) => (block.kind === "user" ? block.tag ?? "message" : block.kind)),
     ["plan", "plan", "message", "plan"],
   );
   assert.deepEqual(

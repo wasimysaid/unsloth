@@ -249,22 +249,44 @@ class PlanSelection(BaseModel):
     decision: Literal["implement", "implement_fresh", "save_and_stop"]
 
 
+class AcceptAlternative(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    kind: Literal["accept_alternative"]
+
+
+class GoalGuidanceText(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    kind: Literal["text"]
+    text: str = Field(min_length = 1, max_length = 65536)
+
+    @model_validator(mode = "after")
+    def nonblank(self):
+        if not self.text.strip():
+            raise ValueError("Guidance text cannot be blank.")
+        return self
+
+
 class GoalChange(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     revision: str = Field(min_length = 1, max_length = 1024)
     action: Literal["start", "edit", "pause", "resume", "clear"]
     objective: str | None = Field(default = None, min_length = 1, max_length = 65536)
-    duration_seconds: int | None = Field(default = None, ge = 1800, le = 9007199254740991, strict = True)
+    done_when: list[Annotated[str, Field(min_length = 1, max_length = 4096)]] | None = Field(default = None, max_length = 64)
+    max_rounds: int | None = Field(default = None, ge = 1, le = 9007199254740991, strict = True)
+    guidance: Annotated[AcceptAlternative | GoalGuidanceText, Field(discriminator = "kind")] | None = None
 
     @model_validator(mode = "after")
     def valid_action_fields(self):
+        terms = {"objective", "done_when", "max_rounds"} & self.model_fields_set
         if self.action in ("start", "edit"):
             if not self.objective or not self.objective.strip():
                 raise ValueError("Start and edit require a non-empty goal objective.")
-        elif "objective" in self.model_fields_set:
-            raise ValueError("Only start and edit accept an objective.")
-        if self.action not in ("start", "resume") and "duration_seconds" in self.model_fields_set:
-            raise ValueError("Only start and resume accept a duration.")
+        elif terms:
+            raise ValueError("Only start and edit accept an objective, done-when checks or a turn limit.")
+        if any(not item.strip() for item in self.done_when or []):
+            raise ValueError("Done-when checks cannot be blank.")
+        if self.action != "resume" and "guidance" in self.model_fields_set:
+            raise ValueError("Only resume accepts guidance.")
         return self
 
 
@@ -1219,11 +1241,13 @@ def _attach_command_policy(event) -> None:
     for user_request in requests if isinstance(requests, list) else ():
         try:
             approval = user_request["approval"]
-            command, cwd = approval["input"]["command"], approval["cwd"]
-            shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
-        except (KeyError, TypeError):
+            tool, call, cwd = approval["tool"], approval["input"], approval["cwd"]
+            # Only a run launches its command; inspect and terminate act on a retained session.
+            launch = tool == "shell" and call.get("action", "run") == "run"
+            command = call["command"]
+        except (AttributeError, KeyError, TypeError):
             continue
-        if shell and isinstance(command, str) and isinstance(cwd, str):
+        if launch and isinstance(command, str) and isinstance(cwd, str):
             approval["policy"] = classify(command, cwd)
 
 
