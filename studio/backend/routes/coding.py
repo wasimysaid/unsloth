@@ -956,6 +956,18 @@ async def child_detail(conversation_id: str, request: Request,
     })
 
 
+def _attach_command_policy(event) -> None:
+    """Start, reset and state events carry the native state, whose shell approval the composer card describes."""
+    try:
+        approval = event["state"]["user_request"]["approval"]
+        command, cwd = approval["input"]["command"], approval["cwd"]
+        shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
+    except (KeyError, TypeError):
+        return
+    if shell and isinstance(command, str) and isinstance(cwd, str):
+        approval["policy"] = classify(command, cwd)
+
+
 @router.get("/conversations/{conversation_id}/events")
 async def conversation_events(conversation_id: str, request: Request,
                               generation: Generation):
@@ -976,6 +988,7 @@ async def conversation_events(conversation_id: str, request: Request,
             if isinstance(item, CodingRuntimeError):
                 yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code, "requires_reopen": item.requires_reopen}) + "\n\n"
                 return
+            _attach_command_policy(item.get("event"))
             # Positions are only comparable within the epoch this view was opened in.
             envelope = {**item, "observation_epoch": observation_epoch}
             yield "event: view\ndata: " + json.dumps(envelope, separators = (",", ":")) + "\n\n"
