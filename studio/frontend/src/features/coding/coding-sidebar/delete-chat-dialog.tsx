@@ -88,7 +88,7 @@ export function DeleteChatDialog({
         </DialogTitle>
         {step === "busy" ? (
           <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
-            It is open in another window or app. Close it there, then delete it.
+            Close it in the other window or app, then delete it.
           </DialogDescription>
         ) : discard ? (
           <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">

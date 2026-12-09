@@ -125,7 +125,7 @@ function Row({
       {owner && (
         <span
           title={owner}
-          className="min-w-0 max-w-[45%] truncate text-[12.5px] text-muted-foreground"
+          className="max-w-[45%] shrink-0 truncate text-[12.5px] text-muted-foreground"
         >
           {owner}
         </span>
