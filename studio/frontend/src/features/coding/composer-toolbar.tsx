@@ -2,6 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import type { ComponentType } from "react";
+import { planModeChip } from "./plan-mode-chip";
 import type { CodingRun, CodingRunState } from "./run-session";
 
 /** A chip in the composer toolbar, after attach and the terminal pill. It
@@ -11,4 +12,4 @@ export interface ToolbarChip {
   Chip: ComponentType<{ state: CodingRunState; run: CodingRun }>;
 }
 
-export const composerToolbarChips: readonly ToolbarChip[] = [];
+export const composerToolbarChips: readonly ToolbarChip[] = [planModeChip];
