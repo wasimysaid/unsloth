@@ -121,7 +121,7 @@ export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
   const page = useBrowserStore((state) =>
     state.tabs.find((candidate) => candidate.id === pageId),
   );
-  // The address last asked for, so the tab's own `url` is acted on once.
+  // The address the tab's `url` already stands for: a new `url` is a request to go there.
   const asked = useRef<string | null>(null);
 
   useEffect(() => {
@@ -152,6 +152,13 @@ export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
   );
 
   const address = pageAddress(page);
+  // The tab is labelled by where the page is now, after links, Back and redirects.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The page moving is the trigger.
+  useEffect(() => {
+    if (!active || !address || address === tab.url) return;
+    asked.current = address;
+    host.panel.open({ kind: "browser", url: address });
+  }, [active, address]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 px-1.5">
@@ -187,7 +194,7 @@ export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
         )}
         <AddressField
           address={address}
-          focus={active && !page}
+          focus={active && !tab.url}
           onSubmit={(url) => {
             go(url);
             host.panel.open({ kind: "browser", url });

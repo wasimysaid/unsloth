@@ -816,6 +816,23 @@ native tool/streaming work uses a deterministic HTTP provider; 1664-row long-his
 fixtures and delayed/disconnected browser transports are separately labelled.
 Neither is live-model acceptance or human implemented-UI review.
 
+## Side panel Browser tab
+
+The Browser tab shows one page through Studio's in-app browser, not an iframe
+of its own. `browser-page.tsx` keeps that page as a tab in the browser store
+under the `coding` key, which Chat's browser panel never lists, and forgets it
+when the tab closes or the route unmounts. In the desktop app it calls
+`holdNativePage`, so the same native page view Chat uses follows the tab's
+placeholder: it hides while the placeholder is hidden (another tab, a closed
+panel) and shows a snapshot while a menu or dialog covers it. In a web build
+the page goes through the backend fetch like Chat's, so local addresses do not
+load there. A local address opens only when a person asks for it (the address
+field, the go-to field, the status card), as typing it in Chat's browser does.
+The tab's `url` follows the page's address while the tab is on screen, and a
+new `url` from a caller (`open({kind: "browser", url})`) navigates. The tab is
+labelled `:port` for a local dev server. The module loads with the first
+Browser tab.
+
 ## Verification
 
 ```sh
