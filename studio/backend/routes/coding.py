@@ -851,7 +851,13 @@ def _chat_workspaces() -> Path:
     return studio_root() / "coding" / "chats"
 
 
+# Mimir names a session with no saved prompt this; the chat has no title yet.
+_UNTITLED = "Untitled session"
+
+
 def _conversation_info(info: dict) -> dict:
+    if info.get("title") == _UNTITLED:
+        info = {**info, "title": None}
     # Managed chat directories are durable native working directories, not user projects.
     if Path(info["cwd"]).parent.resolve() == _chat_workspaces().resolve():
         return {**info, "cwd": None}

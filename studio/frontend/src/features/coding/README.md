@@ -14,6 +14,15 @@ Opening a chat pushes it, so Back and Forward move between chats; a reload or a 
 link opens the chat it names, and a bare `/coding` keeps whatever chat is open. A chat
 the address names that no longer exists (404) leaves New conversation with no error.
 
+A chat's name is one rule, `chatName` in `session.ts`, for the header, the sidebar
+and the subagent view: the person's rename, else the harness's title, else what the
+chat was started with. A chat created here is named at once by its first prompt's
+first line, without a `/plan` or `/goal` command word (`promptTitle`); a chat seeded
+with a plan is named by the plan. Mimir lists a chat with no saved prompt as
+"Untitled session"; the backend passes that as no title, and the sidebar reads the
+list again once such a chat saves an entry, so the harness's title replaces the
+provisional one.
+
 Mimir’s production `studio.frontend` plugin owns Session Control attachments and
 saved public history. The browser keeps only an ephemeral Session View projection;
 there is no second scheduler, inference loop, provider configuration or transcript

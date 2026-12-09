@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handoffContext, MAX_HANDOFF_BYTES } from "../src/features/coding/model-handoff.ts";
 import { CodingHttpError } from "../src/features/coding/errors.ts";
-import { createCodingSession } from "../src/features/coding/session.ts";
+import { chatName, createCodingSession } from "../src/features/coding/session.ts";
 import type {
   CodingApi,
   CodingConversation,
@@ -677,6 +677,32 @@ test("another model implements only the current reviewed plan in a fresh Build c
   assert.equal(session.getSnapshot().active?.id, "build-session");
   assert.equal(session.getSnapshot().draft.getSnapshot().text, "Implement the following reviewed plan.\n\nAdd a parser and test it.");
   assert.equal(session.getSnapshot().autoSend, true);
+  const state = session.getSnapshot();
+  assert.equal(chatName(state, { id: "build-session", cwd: "/saved" }), "Parser", "named by the plan, not its seeding words");
+});
+
+test("a new chat is named at once by what was asked, until the harness titles it", async () => {
+  let listed: CodingListedConversation[] = [];
+  let made = 0;
+  const session = createCodingSession(nativeApi({
+    listConversations: async () => listed,
+    createConversation: async (cwd) => ({ id: `new-${++made}`, cwd }),
+  }), { memory: null });
+  const name = (id: string) => chatName(session.getSnapshot(), { id, cwd: "/p" });
+  for (const [prompt, expected] of [
+    ["Add a reverse_words helper\nand test it", "Add a reverse_words helper"],
+    ["/plan Add a reverse_words(text) helper", "Add a reverse_words(text) helper"],
+    ["/goal 30t Make every test in tests/ pass", "Make every test in tests/ pass"],
+    ["/init", null],
+  ] as const) {
+    session.startNew();
+    session.getSnapshot().draft.syncText(prompt);
+    await create(session, "/p");
+    assert.equal(name(`new-${made}`), expected, prompt);
+  }
+  listed = [{ id: "new-1", cwd: "/p", title: "Add a reverse_words helper and test it", meta: unmarked, updated_at: 1 }];
+  await session.refreshConversations();
+  assert.equal(name("new-1"), "Add a reverse_words helper and test it", "the harness's title replaces it");
 });
 
 test("the current model can implement the plan in a fresh chat too, keeping its reasoning", async () => {

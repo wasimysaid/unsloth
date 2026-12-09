@@ -7,6 +7,7 @@
 
 import type { ChildIdentity } from "../child-types.ts";
 import { projectName } from "../project-name.ts";
+import { chatName } from "../session.ts";
 import type {
   CodingChatGit,
   CodingChatMeta,
@@ -119,6 +120,8 @@ export interface SidebarInput {
   openId: string | null;
   prefs: DisplayPrefs;
   collapsed: ReadonlySet<string>;
+  /** Names of chats created here that the harness has not titled yet. */
+  provisionalTitles?: Readonly<Record<string, string>>;
 }
 
 /** Unread: marked so, or a turn ended after the user last looked and they are
@@ -234,7 +237,14 @@ function chatRow(
       });
   return {
     id,
-    title: meta.title || conversation.title || "Untitled chat",
+    title:
+      chatName(
+        {
+          conversations: input.conversations,
+          provisionalTitles: input.provisionalTitles ?? {},
+        },
+        conversation,
+      ) || "Untitled chat",
     cwd: conversation.cwd,
     open,
     status,
