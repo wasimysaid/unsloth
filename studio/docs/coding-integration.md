@@ -221,7 +221,8 @@ Every other case runs the command in the OS sandbox with the checkout as its roo
 - Each `writable` path is writable at the same path. Mimir records the shell's `cd` and `export` state there.
 - Studio's model folders are not mounted.
 - Stdin is `/dev/null`. Stdout and stderr belong to the command. Backend log lines never reach them.
-- In Plan mode the checkout is read-only, even under `full`. The `writable` paths stay writable.
+- In a linked worktree, the repository the worktree belongs to (its common Git directory, which holds the worktree's own Git directory) is mounted too, so Git works as in the repository's main checkout. The launcher mounts it only when the checkout's `.git` file names an entry `<repository>/worktrees/<name>` whose `gitdir` file names this checkout and whose `commondir` names a repository. Otherwise nothing extra is mounted and Git fails inside the sandbox.
+- In Plan mode the checkout is read-only, even under `full`, and so is a linked worktree's repository. The `writable` paths stay writable.
 
 ### Exit status and lifetime
 
@@ -264,7 +265,7 @@ Studio reads Git for a project chat through the `git-workspace` command. The cha
 
 ### What Git runs on the host
 
-The Git workspace plugin runs Git on the host, outside the sandbox. The agent's sandboxed commands can still write the checkout's Git settings: `.git/config`, `.git/hooks`, `.gitattributes` and nested repositories. Git starts programs those settings name, so this is what the agent can make Studio's Git calls run:
+The Git workspace plugin runs Git on the host, outside the sandbox. The agent's sandboxed commands can still write the checkout's Git settings: `.git/config`, `.git/hooks`, `.gitattributes` and nested repositories. In a worktree chat in Build mode the agent can write the settings of the repository the worktree belongs to, which every checkout of that repository uses, exactly as an agent in the main checkout can. Git starts programs those settings name, so this is what the agent can make Studio's Git calls run:
 
 - Reads, including the ones Studio makes without a click for the chat list, Changes and the commit box, never start the repository's filesystem monitor or its hooks, and never start diff drivers or text conversions. They do start the clean filters the repository's settings and attributes name, including those of a nested repository Git checks as a submodule. Turning filters off would show every filtered file, such as a Git LFS file, as changed.
 - Commit, amend, push, opening a pull request, starting a task in a worktree and removing one run Git with the repository's hooks, filters, credential helpers, SSH command and signing program, as a terminal would. Whatever the agent wrote there runs on the host when the person clicks.
