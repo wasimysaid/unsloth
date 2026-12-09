@@ -172,9 +172,13 @@ derive is null and its element is hidden.
   when it is missing. The revisions are the distinct plan text among the loaded
   rows' plan records up to the current text (lifecycle records repeat their
   revision), numbered back from that version. The cause of a revision is the
-  user's last message before it. "Decided along the way" is the user's answers to
-  the agent's questions from the message that started the plan to its latest
-  revision, as far as the rows are loaded.
+  user's last message before it. "Decided along the way" is each question the
+  agent asked from the message that started the plan to its latest revision, with
+  the chosen options' labels and any typed text (`answeredQuestions`, pairing the
+  answer row's `answers` with its `questions` by position), as far as the rows are
+  loaded. An answer saved before the harness kept its questions is left out there;
+  in the transcript it reads "Answered" with the answer, where an answer with its
+  questions reads each question followed by what was picked or typed.
 - Step progress comes only from `todoList(state)`, and only while each item's
   step is this plan's stage title, in order. Otherwise steps have no status and
   there is no progress bar.

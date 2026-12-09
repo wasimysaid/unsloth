@@ -143,7 +143,28 @@ const rows: CodingRow[] = [
     request_id: "first",
     at: at("10:11"),
     text: "q4_k_m",
-    answer: { request_id: "first", user_request_id: "quant", answers: [] },
+    answer: {
+      request_id: "first",
+      user_request_id: "quant",
+      answers: [
+        {
+          question_id: "quant",
+          selected_options: ["q4_k_m"],
+          freeform_text: null,
+        },
+      ],
+      questions: [
+        {
+          id: "quant",
+          prompt: "Which quantization should the export default to?",
+          allow_multiple: false,
+          options: [
+            { label: "q4_k_m", description: "Smaller" },
+            { label: "q8_0", description: "Closer to full precision" },
+          ],
+        },
+      ],
+    },
   },
   planRow("v1", plan(draft, "review_pending"), "10:12"),
   {

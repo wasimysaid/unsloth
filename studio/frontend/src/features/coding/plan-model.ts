@@ -10,6 +10,7 @@ import {
   mergePlanRecord,
   samePlanContent,
 } from "./plan-types.ts";
+import { type AnsweredQuestion, answeredQuestions } from "./question-flow.ts";
 import type { CodingRow } from "./run-types.ts";
 import type { TodoSnapshot, TodoStatus } from "./todos.ts";
 
@@ -258,8 +259,8 @@ export interface PlanRevision {
 
 export interface PlanHistory {
   revisions: PlanRevision[];
-  /** The user's answers to the agent's questions while it planned. */
-  decisions: string[];
+  /** The agent's questions the user answered while it planned. */
+  decisions: AnsweredQuestion[];
 }
 
 const approvedAt = (row: CodingRow) =>
@@ -277,8 +278,8 @@ export function planHistory(
   planId: string,
 ): PlanHistory | null {
   const revisions: PlanRevision[] = [];
-  const decisions: string[] = [];
-  let answers: string[] = [];
+  const decisions: AnsweredQuestion[] = [];
+  let answers: AnsweredQuestion[] = [];
   let feedback: { text: string; at: string | null } | null = null;
   for (const row of rows) {
     if (row.plan) {
@@ -303,7 +304,7 @@ export function planHistory(
       answers = [];
       feedback = null;
     } else if (row.answer) {
-      if (row.text?.trim()) answers.push(row.text.trim());
+      answers.push(...(answeredQuestions(row.answer) ?? []));
     } else if (row.kind === "user" && row.text?.trim()) {
       feedback = { text: row.text.trim(), at: row.at ?? null };
       if (!revisions.length) answers = [];

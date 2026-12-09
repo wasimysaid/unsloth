@@ -25,7 +25,11 @@ import {
   stageStatuses,
 } from "./plan-model.ts";
 import { type NativePlan, samePlanContent } from "./plan-types.ts";
-import { type OpenQuestionForm, openForm } from "./question-flow.ts";
+import {
+  type AnsweredQuestion,
+  type OpenQuestionForm,
+  openForm,
+} from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
   BackgroundTerminalEntry,
@@ -378,7 +382,7 @@ export interface Plan {
   /** The loaded revisions up to the current text, oldest first, numbered back from `version`. */
   revisions: (PlanRevision & { version: number })[];
   /** What the user decided while it was planned, as far as the rows are loaded. */
-  decisions: string[];
+  decisions: AnsweredQuestion[];
   /** When the user approved the current text; null when unknown. */
   approvedAt: string | null;
   native: NativePlan;

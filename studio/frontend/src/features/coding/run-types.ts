@@ -283,6 +283,8 @@ export interface CodingRow {
     request_id: string;
     user_request_id: string;
     answers: NativeAnswer[];
+    /** What was asked, paired with `answers` by position; null for answers saved before the harness kept them. */
+    questions?: NativeQuestion[] | null;
   };
   image_count?: number;
   tool?: {

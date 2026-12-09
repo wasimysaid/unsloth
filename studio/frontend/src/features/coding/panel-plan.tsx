@@ -13,7 +13,12 @@ import {
   Map as MapIcon,
   Minus,
 } from "lucide-react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { PanelView } from "./panel-controller";
 import { clockTime } from "./goal";
 import { PanelEmpty } from "./panel-empty";
@@ -118,7 +123,7 @@ function PlanView({ plan }: { plan: Plan }) {
       )}
       {decisions.length > 0 && (
         <PanelSection title="Decided along the way" className="pt-2.5 pb-4">
-          {decisions.map((answer, index) => (
+          {decisions.map((decision, index) => (
             <div
               // biome-ignore lint/suspicious/noArrayIndexKey: answers are positional in one plan.
               key={index}
@@ -130,10 +135,16 @@ function PlanView({ plan }: { plan: Plan }) {
                 strokeWidth={1.75}
               />
               <span className="min-w-0 break-words">
-                {answer}
-                <span className="text-muted-foreground">
-                  , your answer when asked
-                </span>
+                {decision.prompt}
+                {decision.choices.map((choice) => (
+                  <Fragment key={choice}>
+                    {" "}
+                    <code className="rounded-[4px] bg-secondary px-[5px] font-mono text-[11.5px]">
+                      {choice}
+                    </code>
+                  </Fragment>
+                ))}
+                {decision.text && ` ${decision.text}`}
               </span>
             </div>
           ))}
