@@ -230,8 +230,7 @@ export type Declined = {
 const DECLINED: [prefix: string, by: Declined["by"], hasReason: boolean][] = [
   ["Plan mode is read-only", "plan_mode", false],
   ["The user denied this tool call and said: ", "you", true],
-  // The reason after it is the approval's own line, not the person's.
-  ["Tool execution was not approved: ", "you", false],
+  ["The user denied this tool call.", "you", false],
   ["Tool execution denied: ", "plugin", true],
 ];
 export function declined(tool: NonNullable<CodingRow["tool"]>): Declined | null {

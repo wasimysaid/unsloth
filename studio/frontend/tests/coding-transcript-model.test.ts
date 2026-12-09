@@ -190,7 +190,7 @@ test("a call the person denied or a plugin refused reads as such, not as a failu
     (row.tool as NonNullable<CodingRow["tool"]>).output = output;
     return row;
   };
-  const plain = ended("a", "Tool execution was not approved: Run this command in the project's Studio sandbox.");
+  const plain = ended("a", "The user denied this tool call.");
   const said = ended("b", "The user denied this tool call and said: use the test fixture instead");
   const blocked = ended("c", "Tool execution denied: Writes outside the project are off.");
   const broken = ended("d", "exit status 2");

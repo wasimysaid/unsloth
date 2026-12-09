@@ -291,7 +291,7 @@ const denialRows: CodingRow[] = [
     "d4",
     "rm -rf build/cache",
     "failed",
-    "Tool execution was not approved: Run this command in the project's Studio sandbox.",
+    "The user denied this tool call.",
   ),
 ];
 
