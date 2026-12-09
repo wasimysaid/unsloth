@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Background commands: the served address, the list, a tail and Stop."""
+"""Background commands: the served address, the list and Stop."""
 from __future__ import annotations
 
 import httpx
@@ -88,7 +88,7 @@ async def test_an_unreadable_list_is_a_plain_gateway_error(coding_app):
 
 
 @pytest.mark.asyncio
-async def test_tail_and_stop_reach_exactly_one_launch(coding_app):
+async def test_stop_reaches_exactly_one_launch(coding_app):
     app, headers = coding_app
     calls = []
 
@@ -99,15 +99,11 @@ async def test_tail_and_stop_reach_exactly_one_launch(coding_app):
             calls.append((method, params))
             if params["launch_id"] == "unknown":
                 raise CodingRuntimeError("not_found", "Terminal launch was not found.")
-            if method == "terminal_tail":
-                return {"conversation_id": "c", "launch_id": params["launch_id"], "output": "ready\n"}
             return {"conversation_id": "c", "launch_id": params["launch_id"], "stopped": True}
 
     app.state.coding_runtime = Runtime()
     base = "/api/coding/conversations/c/terminals"
     async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
-        tail = await client.get(f"{base}/8dc8f5f5/tail")
-        assert tail.json() == {"conversation_id": "c", "launch_id": "8dc8f5f5", "output": "ready\n"}
         stop = await client.post(f"{base}/8dc8f5f5/stop")
         assert stop.json() == {"conversation_id": "c", "launch_id": "8dc8f5f5", "stopped": True}
         gone = await client.post(f"{base}/unknown/stop")
@@ -115,6 +111,5 @@ async def test_tail_and_stop_reach_exactly_one_launch(coding_app):
         stale = await client.post(f"{base}/8dc8f5f5/stop", headers = {"X-Mimir-Runtime-Generation": "2"})
         assert stale.status_code == 409
         assert (await client.post(f"{base}/{'x' * 129}/stop")).status_code == 422
-    assert calls == [("terminal_tail", {"conversation_id": "c", "launch_id": "8dc8f5f5"}),
-                     ("stop_terminal", {"conversation_id": "c", "launch_id": "8dc8f5f5"}),
+    assert calls == [("stop_terminal", {"conversation_id": "c", "launch_id": "8dc8f5f5"}),
                      ("stop_terminal", {"conversation_id": "c", "launch_id": "unknown"})]

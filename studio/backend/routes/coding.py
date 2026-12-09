@@ -1296,14 +1296,6 @@ async def background_terminals(conversation_id: NativeId, request: Request, resp
             "terminals": [{**row, "url": served} for row, served in zip(terminals, urls, strict = True)]}
 
 
-@router.get("/conversations/{conversation_id}/terminals/{launch_id}/tail")
-async def background_terminal_tail(conversation_id: NativeId, launch_id: NativeId, request: Request,
-                                   response: Response, generation: Generation):
-    response.headers["Cache-Control"] = "no-store"
-    return await _command(request, "terminal_tail", {"conversation_id": conversation_id, "launch_id": launch_id},
-                          generation = generation)
-
-
 @router.post("/conversations/{conversation_id}/terminals/{launch_id}/stop")
 async def stop_background_terminal(conversation_id: NativeId, launch_id: NativeId, request: Request,
                                    generation: Generation):

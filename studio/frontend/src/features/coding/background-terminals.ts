@@ -9,7 +9,7 @@ import {
 
 export const TERMINAL_POLL_MS = 2000;
 
-export interface BackgroundTerminals {
+interface BackgroundTerminals {
   /** Running commands; null until the first read since someone looked. */
   terminals: BackgroundTerminal[] | null;
   /** Commands whose Stop the harness has not confirmed yet. */
@@ -18,7 +18,7 @@ export interface BackgroundTerminals {
 
 /** The harness pushes nothing, so the list is read again while someone looks
  * at it and it can change: a run may start one, or one is still running. */
-export const keepPolling = (
+const keepPolling = (
   watched: boolean,
   runActive: boolean,
   terminals: readonly BackgroundTerminal[] | null,
