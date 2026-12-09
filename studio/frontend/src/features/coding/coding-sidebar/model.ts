@@ -210,7 +210,11 @@ function chatRow(
   const subagents: SubagentRow[] = [];
   let finishedSubagents = 0;
   for (const agent of input.prefs.subagents ? (activity?.subagents ?? []) : [])
-    if (agent.status === "done" || agent.status === "failed")
+    if (
+      agent.status === "done" ||
+      agent.status === "stopped" ||
+      agent.status === "failed"
+    )
       finishedSubagents++;
     else
       subagents.push({

@@ -74,6 +74,7 @@ export type SubagentStatus =
   | "running"
   | "waiting"
   | "done"
+  | "stopped"
   | "failed"
   | "unknown";
 export interface Subagent {
@@ -114,7 +115,9 @@ export function toSubagent(child: ChildAttempt): Subagent {
           : "running"
         : failedChild.has(child.status)
           ? "failed"
-          : "done",
+          : child.status === "stopped"
+            ? "stopped"
+            : "done",
     activity: child.activity || null,
     model: child.model ?? presentation?.model ?? null,
     tokens: presentation?.tokens ?? null,

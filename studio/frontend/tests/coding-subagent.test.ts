@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChildStatus } from "../src/features/coding/child-types.ts";
 import {
+  agentIcon,
   agentInput,
   agentLine,
   canDirect,
@@ -66,6 +67,29 @@ test("a row shows what the agent is doing before its task, and a failure over bo
     ),
     "Run the hub tests",
   );
+});
+
+test("a row's line is one line of plain text, whatever Markdown the agent wrote", () => {
+  assert.equal(
+    agentLine(
+      agent("completed", {
+        description: "Run the tests",
+        activity:
+          "**Test run result:** `python3 -m pytest -q tests`\n\n- *1 failed*, 2 passed in [tests](tests/)",
+      }),
+    ),
+    "Test run result: python3 -m pytest -q tests 1 failed, 2 passed in tests",
+  );
+  assert.equal(
+    agentLine(agent("running", { description: "## Read `textkit/__init__.py`" })),
+    "Read textkit/__init__.py",
+  );
+});
+
+test("a stopped agent ended without finishing its task, so it never shows a check", () => {
+  const stopped = agent("stopped", { activity: "Stopped" });
+  assert.equal(stopped.status, "stopped");
+  assert.notEqual(agentIcon[stopped.status], agentIcon.done);
 });
 
 test("an agent's own transcript names who each input came from", () => {

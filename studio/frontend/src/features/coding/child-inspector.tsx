@@ -28,7 +28,7 @@ import { duration, tokenCount } from "./format";
 import { HistoryEdge } from "./history-edge";
 import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
 import { type PanelView, useCodingPanel } from "./panel-controller";
-import { agentInput, canDirect, statusWords } from "./subagent";
+import { agentInput, agentLine, canDirect, statusWords } from "./subagent";
 import type { CodingRun } from "./run-session";
 import { chatName } from "./session";
 import { codingSession } from "./shared-session";
@@ -542,9 +542,7 @@ function SubagentView({
                   ))}
                 </span>
                 <span className="min-w-0 truncate">
-                  {agent.activity
-                    ? agent.activity[0].toUpperCase() + agent.activity.slice(1)
-                    : "Working…"}
+                  {agent.activity ? agentLine(agent) : "Working…"}
                 </span>
               </div>
             )}

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { shortAge } from "../format";
+import { agentLine } from "../subagent";
 import { DiffCount, StatusIcon, type StatusKind } from "../ui";
 import type { WaitReason } from "../workspace-model";
 import { type DeleteChat, DeleteChatDialog } from "./delete-chat-dialog";
@@ -552,7 +553,7 @@ function SubagentRowView({
         >
           {waiting
             ? subagentNeedText(subagent.wait)
-            : (subagent.activity ?? subagent.task)}
+            : agentLine(subagent)}
         </span>
       )}
       {trailing && (

@@ -995,7 +995,9 @@ function FinishedCard({
   const files = git?.changedFiles ?? null;
   const done =
     todos?.items.filter((item) => item.status === "completed").length ?? 0;
-  const finished = view.subagents.filter((agent) => agent.status === "done");
+  const finished = view.subagents.filter(
+    (agent) => agent.status === "done" || agent.status === "stopped",
+  );
   const failed = view.subagents.filter(
     (agent) => agent.status === "failed",
   ).length;
