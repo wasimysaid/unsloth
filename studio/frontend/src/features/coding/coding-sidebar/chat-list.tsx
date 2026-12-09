@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { shortAge, shortDuration } from "../format";
-import { agentLine } from "../subagent";
+import { agentLine, agentTitle } from "../subagent";
 import { DiffCount, StatusIcon, type StatusKind } from "../ui";
 import type { WaitReason } from "../workspace-model";
 import { type DeleteChat, DeleteChatDialog } from "./delete-chat-dialog";
@@ -542,7 +542,7 @@ function SubagentRowView({
           waiting ? "text-coding-amber-text" : "text-nav-fg",
         )}
       >
-        {subagent.name}
+        {density === "compact" ? agentTitle(subagent) : subagent.name}
       </span>
       {density === "comfortable" && (
         <span

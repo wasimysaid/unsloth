@@ -28,7 +28,13 @@ import { duration, tokenCount } from "./format";
 import { HistoryEdge } from "./history-edge";
 import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
 import { type PanelView, useCodingPanel } from "./panel-controller";
-import { agentInput, agentLine, canDirect, statusWords } from "./subagent";
+import {
+  agentInput,
+  agentLine,
+  agentTitle,
+  canDirect,
+  statusWords,
+} from "./subagent";
 import type { CodingRun } from "./run-session";
 import { useCodingTargets } from "./model-targets";
 import { chatName } from "./session";
@@ -46,7 +52,7 @@ import {
   createTranscriptReader,
 } from "./transcript-reader";
 import { Chip, IconButton, PillButton, StatusIcon } from "./ui";
-import { type Subagent, toSubagent, toSubagents } from "./workspace-model";
+import { type Subagent, toSubagents } from "./workspace-model";
 
 const failed = new Set(["failed", "deadline", "interrupted"]);
 const errorText = (reason: unknown) =>
@@ -380,7 +386,7 @@ function SubagentView({
     inspection?.error,
   ]);
   if (!state || !inspection || !child || !key) return null;
-  const [agent] = toSubagents([child], requests);
+  const [agent] = toSubagents([child], requests, state.attempts);
   const outcome = inspection.outcome;
   const live = !child.historical && !terminalChild(child);
   const status = outcome?.status ?? child.status;
@@ -431,7 +437,9 @@ function SubagentView({
             />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 className="truncate text-[15px] font-semibold">{agent.name}</h2>
+            <h2 className="truncate text-[15px] font-semibold">
+              {agentTitle(agent)}
+            </h2>
             <p className="truncate text-[12px] text-muted-foreground">
               {chatTitle ? `Subagent of ${chatTitle}` : "Subagent"}
             </p>
@@ -636,8 +644,8 @@ export const agentPanel: PanelView<"agent"> = {
       (other) =>
         other.handle === child.handle && other.attempt !== child.attempt,
     );
-    const { name } = toSubagent(child);
-    return name + (retried ? ` · Attempt ${child.attempt}` : "");
+    const [agent] = toSubagents([child], [], state?.attempts);
+    return agentTitle(agent) + (retried ? ` · Attempt ${child.attempt}` : "");
   },
   icon: (tab, host) => {
     const child = host.children

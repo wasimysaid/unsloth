@@ -41,7 +41,7 @@ import {
   StillRunningRows,
   useBackgroundTerminals,
 } from "./status-background";
-import { agentIcon, agentLine } from "./subagent";
+import { agentIcon, agentLine, agentTitle } from "./subagent";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
 import {
@@ -277,7 +277,7 @@ function AgentRows({
       key={agent.id}
       type="button"
       data-testid="coding-status-agent"
-      aria-label={`Open ${agent.name} in the side panel`}
+      aria-label={`Open ${agentTitle(agent)} in the side panel`}
       className={cn(
         "group/agent flex w-full min-w-0 items-center gap-2.25 text-left hover:bg-panel-input-surface",
         compact
@@ -814,7 +814,9 @@ function WaitingCard({
   reasons: readonly WaitReason[];
   onCollapse: () => void;
 }) {
-  const names = new Map(view.subagents.map((agent) => [agent.id, agent.name]));
+  const names = new Map(
+    view.subagents.map((agent) => [agent.id, agentTitle(agent)]),
+  );
   const shown =
     view.decision?.kind === "approval" || view.decision?.kind === "question"
       ? view.decision.form.target.user_request_id

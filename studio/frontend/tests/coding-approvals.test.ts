@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as approvalModule from "../src/features/coding/approval.ts";
 import * as childTypes from "../src/features/coding/child-types.ts";
+import * as subagentModule from "../src/features/coding/subagent.ts";
 import * as questionFlow from "../src/features/coding/question-flow.ts";
 import type * as ApprovalView from "../src/features/coding/pending-approval.tsx";
 import type {
@@ -342,6 +343,7 @@ const { PendingApproval } = loadWithStubs<typeof ApprovalView>(
     "./child-types": childTypes,
     "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
     "./project-files-api": { projectFilesApi: {} },
+    "./subagent": subagentModule,
     "./question-flow": questionFlow,
     "./ui": {
       DiffCount: () => null,

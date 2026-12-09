@@ -65,6 +65,7 @@ const subagent = (
   identity: { handle: id, attempt: 1 },
   name,
   task: `Task of ${id}`,
+  label: null,
   status,
   activity: null,
   model: null,

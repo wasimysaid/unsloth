@@ -20,9 +20,10 @@ const plainLine = (text: string) =>
     .trim();
 
 /** A row's second text: what the agent is doing or how it ended, else its task.
- * A restored attempt never observed live has no trustworthy activity. */
+ * One that shares its name leads with its task. A restored attempt never observed
+ * live has no trustworthy activity. */
 export function agentLine(
-  agent: Pick<Subagent, "status" | "task" | "activity">,
+  agent: Pick<Subagent, "status" | "task" | "activity" | "label">,
 ): string {
   const task = plainLine(agent.task);
   if (agent.status === "failed") return `Failed · ${task}`;
@@ -30,8 +31,14 @@ export function agentLine(
     agent.status === "unknown" || !agent.activity
       ? ""
       : plainLine(agent.activity);
-  return activity ? activity[0].toUpperCase() + activity.slice(1) : task;
+  const doing = activity && activity[0].toUpperCase() + activity.slice(1);
+  if (agent.label) return [plainLine(agent.label), doing].filter(Boolean).join(" · ");
+  return doing || task;
 }
+
+/** The name where there is no second line for the task: tabs, headers, who asked. */
+export const agentTitle = (agent: Pick<Subagent, "name" | "label">) =>
+  agent.label ? `${agent.name} · ${plainLine(agent.label)}` : agent.name;
 
 /** An input in an agent's own transcript: the person's message (framed by the
  * harness as theirs), a delegated task, or a later message from the parent. */

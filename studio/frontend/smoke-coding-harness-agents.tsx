@@ -279,6 +279,31 @@ export const agentSections: SmokeSection[] = [
     ),
   },
   {
+    id: "agents-card-same-profile",
+    title: "Transcript · two agents of one profile, told apart by their tasks",
+    width: 680,
+    render: () => (
+      <AgentsCardFixture
+        agents={[
+          runner(),
+          childAttempt("runner-2", {
+            ...runner(),
+            handle: "runner-2",
+            cut: cut("runner-2"),
+            description: "Run the CLI tests",
+            activity: "Running pytest tests/test_cli.py",
+            presentation: {
+              ...runner().presentation,
+              agent_id: "runner-2",
+              description: "Run the CLI tests",
+            } as ChildAttempt["presentation"],
+          }),
+          explore({ activity: null }),
+        ]}
+      />
+    ),
+  },
+  {
     id: "agents-card-mixed",
     title: "Transcript · one running with activity, one done (screen 02)",
     width: 680,

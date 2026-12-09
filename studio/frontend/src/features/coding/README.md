@@ -367,6 +367,15 @@ the chat's pending requests over the attempts (`usePendingRequests` and
 `toSubagents`), so an agent whose approval is pending reads as waiting in the
 card, the tab, the status card, the sidebar and its own view alike.
 
+One naming rule holds everywhere a subagent is named. The name is its profile
+formatted ("general-purpose" reads "General purpose"), never a raw id. When two or
+more subagents of the chat share that name (retries of one handle are one subagent),
+each carries the task its parent gave it as `label`: rows lead their second line with
+it ("Fix the parser · Read: core.py"), and places with no second line (panel tabs,
+whose tooltip is the full title, the subagent view's header, who asked in an approval,
+the status card's waiting rows, a compact sidebar row) read `agentTitle`
+("General purpose · Fix the parser").
+
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 <chat>" with the chat's current name, Stop, more actions), chips for status
 (Waiting on you while one of its requests is pending) with running time, model,

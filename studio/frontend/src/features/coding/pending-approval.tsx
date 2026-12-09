@@ -35,7 +35,12 @@ import { projectFilesApi } from "./project-files-api";
 import { questionLive, requestPager } from "./question-flow";
 import type { CodingRunState } from "./run-session";
 import { DiffCount, NumberedOptionCard } from "./ui";
-import { type Approval, approvalDestructive } from "./workspace-model";
+import { agentTitle } from "./subagent";
+import {
+  type Approval,
+  approvalDestructive,
+  toSubagents,
+} from "./workspace-model";
 
 /** Make invisible control and bidi characters visible in a command a person approves. */
 const visible = (command: string) =>
@@ -82,7 +87,7 @@ function ApprovalDecision({
             (approval.from as { subagentId: string }).subagentId,
         ) ?? null);
   const name = subagent
-    ? subagent.presentation?.agent || subagent.profile || "Subagent"
+    ? agentTitle(toSubagents([subagent], [], children.attempts)[0])
     : null;
   const question = form.question.questions[0];
   const reason = form.answers[0]?.freeform_text ?? "";

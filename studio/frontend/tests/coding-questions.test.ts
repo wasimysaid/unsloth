@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import * as subagentModule from "../src/features/coding/subagent.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -715,7 +716,7 @@ test("the composer presents only a host-confirmed approval with the complete eff
     { react: React, "react-dom": ReactDOM, "react/jsx-runtime": jsxRuntime,
       "@/components/ui/button": { Button: "button" }, "@/lib/utils": { cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") },
       "lucide-react": lucide, "./api": { alwaysAllowCommand: async () => {} }, "./approval": approvalModule,
-      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) }, "./project-files-api": { projectFilesApi: {} },
+      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) }, "./project-files-api": { projectFilesApi: {} }, "./subagent": subagentModule,
       "./question-flow": questionFlow, "./ui": { ...optionCard(), DiffCount: () => null },
       "./workspace-model": workspaceModel },
   );

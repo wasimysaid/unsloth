@@ -311,6 +311,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
     identity: { handle: id, attempt: 1 },
     name: `Agent ${id}`,
     task: `Task ${id}`,
+    label: null,
     status,
     activity,
     model: null,

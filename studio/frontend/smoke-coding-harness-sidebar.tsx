@@ -85,6 +85,7 @@ function agent(
     identity: { handle: id, attempt: 1 },
     name,
     task,
+    label: null,
     status,
     activity: null,
     model: null,

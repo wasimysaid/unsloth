@@ -8,9 +8,14 @@ import {
   agentIcon,
   agentInput,
   agentLine,
+  agentTitle,
   canDirect,
 } from "../src/features/coding/subagent.ts";
-import { toSubagent } from "../src/features/coding/workspace-model.ts";
+import {
+  summarySubagents,
+  toSubagent,
+  toSubagents,
+} from "../src/features/coding/workspace-model.ts";
 import { childAttempt } from "./helpers/coding-fixtures.ts";
 
 const agent = (status: ChildStatus, extra = {}) =>
@@ -113,4 +118,41 @@ test("an agent's own transcript names who each input came from", () => {
     text: "Look at workers too.",
     full: null,
   });
+});
+
+test("subagents of one profile are told apart by the task the parent gave each, never by a raw id", () => {
+  const attempts = [
+    childAttempt("a", { profile: "general-purpose", description: "Fix the parser", activity: "Read: core.py" }),
+    childAttempt("b", { profile: "general-purpose", description: "Update the README" }),
+    childAttempt("c", { profile: "explore", description: "Map the CLI" }),
+    childAttempt("c", { attempt: 2, profile: "explore", description: "Map the CLI" }),
+  ];
+  const agents = toSubagents(attempts, []);
+  assert.deepEqual(
+    agents.map((agent) => [agentTitle(agent), agentLine(agent)]),
+    [
+      ["General purpose · Fix the parser", "Fix the parser · Read: core.py"],
+      ["General purpose · Update the README", "Update the README"],
+      ["Explore", "Map the CLI"],
+      ["Explore", "Map the CLI"],
+    ],
+    "a retry of one subagent is not a second one",
+  );
+  // A view of one attempt is named against the whole chat.
+  assert.equal(
+    agentTitle(toSubagents([attempts[1]], [], attempts)[0]),
+    "General purpose · Update the README",
+  );
+  assert.equal(agentTitle(toSubagents([attempts[1]], [])[0]), "General purpose");
+  const listed = summarySubagents({
+    children: [
+      { handle: "a", attempt: 1, profile: "general-purpose", label: "Fix the parser", activity: null },
+      { handle: "b", attempt: 1, profile: "general-purpose", label: "Update the README", activity: null },
+    ],
+    waiting: [],
+  } as unknown as Parameters<typeof summarySubagents>[0]);
+  assert.deepEqual(listed.map(agentTitle), [
+    "General purpose · Fix the parser",
+    "General purpose · Update the README",
+  ]);
 });
