@@ -75,7 +75,7 @@ export function duration(ms: number): string {
     : `${minutes}m`;
 }
 
-export function tokenCount(tokens: number): string {
+function tokenCount(tokens: number): string {
   if (tokens < 1000) return String(tokens);
   if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}k`;
   return `${(tokens / 1_000_000).toFixed(1)}M`;

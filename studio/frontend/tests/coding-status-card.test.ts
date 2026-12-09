@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as jsxRuntime from "react/jsx-runtime";
+import type { ChildAttempt } from "../src/features/coding/child-types.ts";
+import type { CodingCommand } from "../src/features/coding/command-types.ts";
+import type {
+  CodingRun,
+  CodingRunState,
+} from "../src/features/coding/run-session.ts";
+import type {
+  CodingRow,
+  NativeState,
+} from "../src/features/coding/run-types.ts";
+import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
+import * as workspaceModel from "../src/features/coding/workspace-model.ts";
+import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
+import { loadWithStubs } from "./helpers/module-stubs.ts";
+
+const passthrough = ({ children }: { children?: React.ReactNode }) =>
+  React.createElement(React.Fragment, null, children);
+const tag =
+  (name: string) =>
+  ({ children, ...props }: Record<string, unknown>) =>
+    React.createElement(name, props, children as React.ReactNode);
+
+const { StatusCardView, duration } = loadWithStubs<typeof StatusCardModule>(
+  new URL("../src/features/coding/status-card.tsx", import.meta.url),
+  {
+    react: React,
+    "react/jsx-runtime": jsxRuntime,
+    "@/components/ui/hover-card": {
+      HoverCard: passthrough,
+      HoverCardTrigger: passthrough,
+      HoverCardContent: passthrough,
+    },
+    "@/lib/utils": {
+      cn: (...names: unknown[]) => names.filter(Boolean).join(" "),
+    },
+    "lucide-react": new Proxy({}, { get: () => () => null }),
+    zustand: { create: () => () => () => ({}) },
+    "zustand/middleware": { persist: (store: unknown) => store },
+    "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+    "./ui": {
+      DiffCount: ({
+        added,
+        removed,
+      }: { added: number | null; removed: number | null }) =>
+        `${added === null ? "" : `+${added}`} ${removed === null ? "" : `−${removed}`}`,
+      PillButton: tag("button"),
+      StatusIcon: ({ kind }: { kind: string }) =>
+        React.createElement("i", { "data-icon": kind }),
+    },
+    "./workspace-model": workspaceModel,
+  },
+);
+
+const tasks = (lines: string[]): CodingRow =>
+  ({
+    id: "tasks",
+    kind: "tool",
+    request_id: "r1",
+    tool: {
+      invocation_id: "i",
+      call_id: "c",
+      request_id: "r1",
+      name: "update_status",
+      title: "Update status",
+      status: "completed",
+      output: [`Status updated (${lines.length} items):`, ...lines].join("\n"),
+      clipped: false,
+      quiet: true,
+      row_group: null,
+    },
+  }) as CodingRow;
+
+const git = (totals: workspaceModel.GitChangeTotals | null) =>
+  workspaceModel.toGitSummary(
+    {
+      checkout: "/p",
+      branch: "feat/x",
+      head: "abc",
+      base: "def",
+      base_branch: "main",
+      id: "x",
+      linked_worktree: true,
+    },
+    totals,
+  );
+
+const executed: string[] = [];
+const run = {
+  executeCommand: async (name: string) => {
+    executed.push(name);
+  },
+} as unknown as CodingRun;
+
+function render(
+  state: CodingRunState,
+  options: {
+    pinned?: boolean;
+    children?: ChildAttempt[];
+    totals?: workspaceModel.GitChangeTotals | null;
+  } = {},
+) {
+  const view = workspaceModel.deriveWorkspace({
+    conversationId: "chat",
+    run: state,
+    children: options.children ?? [],
+    git: git(options.totals === undefined ? null : options.totals),
+    finishedUnread: false,
+  });
+  return renderToStaticMarkup(
+    React.createElement(StatusCardView, {
+      view,
+      state,
+      run,
+      pinned: options.pinned ?? true,
+      onPinnedChange() {},
+    }),
+  ).replace(/<!-- -->/g, "");
+}
+
+const running: Partial<NativeState> = {
+  active_request: "r1",
+  requests: [{ id: "r1", status: "running", submission_key: null }],
+};
+const usage = (used: number) => ({
+  usage: {
+    stale: false,
+    context_window: 1000,
+    prompt_tokens: {
+      used_prompt_tokens: used,
+      confirmed_prompt_tokens: used,
+      estimated_tail_tokens: 0,
+      provider_confirmed: true,
+    },
+  },
+});
+const compress: CodingCommand = {
+  name: "compress",
+  aliases: ["compact"],
+  description: "Compress context",
+  argument: null,
+  availability: "idle-only",
+};
+
+test("waiting on you names the request in the pill and lists every request in the card", () => {
+  const state = runState(
+    {},
+    {
+      ...running,
+      user_request: {
+        id: "ur-1",
+        approval: {
+          tool: "shell",
+          cwd: "/p",
+          reason: "Convert",
+          input: { command: "python convert.py" },
+        },
+        questions: [],
+      },
+      plan: {
+        id: "plan-1",
+        name: "Export to GGUF",
+        path: "/plans/p.md",
+        markdown: "# Export",
+        status: "review_pending",
+        revision: "rev",
+        clipped: false,
+        action_disabled_reason: null,
+      },
+    },
+  );
+  const pill = render(state, { pinned: false });
+  assert.match(pill, /Approve a command/);
+  assert.match(pill, /\+1/);
+  const card = render(state);
+  assert.match(card, /2 requests/);
+  assert.match(card, /Run a command.*python convert\.py.*Answer ↓/);
+  assert.match(card, /Review the plan.*Export to GGUF.*next/);
+  assert.doesNotMatch(
+    card,
+    /Allow|Deny|Approve</,
+    "approvals are answered only in the composer",
+  );
+});
+
+test("a finished turn folds into summaries with Review and Commit", () => {
+  const state = runState(
+    {
+      rows: [tasks(["1. [x] Find it", "2. [x] Fix it"])],
+      completion: { request_id: "r1", stop_reason: "end", error: null },
+    },
+    { requests: [{ id: "r1", status: "completed", submission_key: null }] },
+  );
+  const done = (handle: string, tokens: number) =>
+    childAttempt(handle, {
+      status: "completed",
+      presentation: {
+        agent_id: handle,
+        attempt: 1,
+        agent: "Explore",
+        description: "Look",
+        status: "completed",
+        tokens,
+      },
+    });
+  const html = render(state, {
+    children: [done("a", 30_000), done("b", 11_000)],
+    totals: { total: 6, additions: 184, deletions: 37 },
+  });
+  assert.match(html, /Turn finished/);
+  assert.match(html, /Review 6 files/);
+  assert.match(html, /Commit/);
+  assert.match(html, /2 of 2 tasks/);
+  assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished · 41k tokens/);
+  assert.match(
+    render(state, { pinned: false }),
+    /Done</,
+    "no duration is claimed without turn timing",
+  );
+});
+
+test("Compact shows only above 85% and only when the native command can run now", () => {
+  const high = (
+    overrides: Partial<CodingRunState>,
+    native: Partial<NativeState> = {},
+  ) => render(runState(overrides, { ...usage(900), ...native }));
+  assert.match(
+    high({ commands: [compress] }),
+    /Context .*90%.*900 \/ 1k.*Compact/,
+  );
+  assert.doesNotMatch(high({ commands: [] }), /Compact/);
+  assert.doesNotMatch(
+    high({ commands: [compress] }, running),
+    /Compact/,
+    "idle-only while a request runs",
+  );
+  assert.doesNotMatch(
+    high({ commands: [compress], commandBusy: true }),
+    /Compact/,
+  );
+  assert.doesNotMatch(
+    render(runState({ commands: [compress] }, usage(500))),
+    /Compact/,
+  );
+});
+
+test("unknown counts stay hidden instead of reading as zero", () => {
+  const html = render(runState({}, running), { totals: null });
+  assert.doesNotMatch(html, /files|Context|tok\/s/);
+  assert.match(html, /feat\/x/);
+  assert.match(html, /worktree/);
+  assert.match(
+    render(runState(), {
+      pinned: false,
+      totals: { total: 0, additions: 0, deletions: 0 },
+    }),
+    /clean/,
+  );
+});
+
+test("the expanded card lists tasks and agents with their state", () => {
+  const html = render(
+    runState(
+      { rows: [tasks(["1. [x] Find it", "2. [>] Fix it", "3. [ ] Test it"])] },
+      running,
+    ),
+    {
+      children: [
+        childAttempt("a", {
+          presentation: {
+            agent_id: "a",
+            attempt: 1,
+            agent: "Test runner",
+            description: "Run the tests",
+            status: "running",
+            phase: "1 failure so far",
+            elapsed_ms: 72_000,
+          },
+        }),
+      ],
+    },
+  );
+  assert.match(html, /1 of 3/);
+  assert.match(
+    html,
+    /data-icon="done".*Find it.*data-icon="running".*Fix it.*data-icon="idle".*Test it/,
+  );
+  assert.match(html, /1 running/);
+  assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
+});
+
+test("durations read as the design writes them", () => {
+  assert.deepEqual(
+    [38_000, 72_000, 120_000, 552_000, 720_000, 3_900_000].map(duration),
+    ["38s", "1m 12s", "2m", "9m 12s", "12m", "1h 5m"],
+  );
+});
