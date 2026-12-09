@@ -1056,6 +1056,8 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
             if method == "state":
                 return state
             if method == "decide_plan":
+                # As natively: the revision names the status, so saving changes it.
+                state["plan"] = {"id": "plan", "revision": "saved", "status": "saved_stopped"}
                 return {"conversation_id": "source", "plan_id": "plan", "decision": "save_and_stop", "request_id": None}
             assert method == "create"
             return {"info": {"id": "destination", "cwd": "/project", "runtime_generation": 7}}
@@ -1071,7 +1073,8 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
         assert calls == [("state", {"conversation_id": "source"}, 7),
                          ("create", {"cwd": "/project", "configuration": target}, 7),
                          ("decide_plan", {"conversation_id": "source", "plan_id": "plan", "revision": "rev",
-                                          "decision": "save_and_stop"}, 7)]
+                                          "decision": "save_and_stop"}, 7),
+                         ("state", {"conversation_id": "source"}, 7)]
         calls.clear()
         # A plan already saved is not saved again.
         state["plan"] = {"id": "plan", "revision": "rev", "status": "saved_stopped"}
@@ -1108,6 +1111,42 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
         response = await client.get("/api/coding/conversations/source/events")
         seen = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
         assert [event["state"]["plan"].get("implemented_in") for event in seen[:3]] == ["destination", None, None]
+
+
+@pytest.mark.asyncio
+async def test_a_plan_saved_by_its_handoff_names_the_chat_implementing_it(coding_app):
+    app, headers = coding_app
+    state = {"info": {"id": "source", "cwd": "/project"},
+             "plan": {"id": "plan", "revision": "review_pending:f", "status": "review_pending"}}
+
+    class PlanRuntime(RuntimeDouble):
+        observation_epoch = "epoch"
+
+        async def command(self, method, params, *, expected_generation=None):
+            if method == "decide_plan":
+                state["plan"] = {"id": "plan", "revision": "saved_stopped:f", "status": "saved_stopped"}
+                return {}
+            if method == "state":
+                return state
+            return {"info": {"id": "destination", "cwd": "/project", "runtime_generation": 7}}
+
+        async def subscribe(self, conversation, *, expected_generation = None):
+            queue = asyncio.Queue()
+            queue.put_nowait({"subscription": "view", "position": 0, "event": {"type": "state", "state": {"plan": dict(state["plan"])}}})
+            queue.put_nowait({"subscription": "view", "position": 1, "event": {"type": "closed"}})
+            return "view", queue
+
+        async def unsubscribe(self, subscription):
+            pass
+
+    app.state.coding_runtime = PlanRuntime()
+    source = {"conversation_id": "source", "runtime_generation": 7, "plan_id": "plan", "revision": "review_pending:f"}
+    body = {"cwd": "/project", "plan_source": source, "configuration": {"provider": "local", "model": "m", "mode": "build"}}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers) as client:
+        assert (await client.post("/api/coding/conversations", json=body)).status_code == 201
+        response = await client.get("/api/coding/conversations/source/events")
+    seen = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
+    assert seen[0]["state"]["plan"]["implemented_in"] == "destination", "the source shows where its plan is implemented"
 
 
 @pytest.mark.asyncio

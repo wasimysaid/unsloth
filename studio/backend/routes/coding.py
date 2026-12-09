@@ -1010,16 +1010,22 @@ async def create_conversation(body: ProjectSelection, request: Request):
 
 async def _hand_off_plan(request: Request, source: ReviewedPlanSource, status: str, implementer: str) -> None:
     """The source chat's plan stops waiting for a decision: it is saved there and implemented in `implementer`."""
+    revision = source.revision
     if status == "review_pending":
         try:
             await _command(request, "decide_plan", {
                 "conversation_id": source.conversation_id, "plan_id": source.plan_id,
                 "revision": source.revision, "decision": "save_and_stop",
             }, generation = source.runtime_generation)
+            # Saving gives the plan a new revision; the handoff names the saved one.
+            saved = (await _command(request, "state", {"conversation_id": source.conversation_id},
+                                    generation = source.runtime_generation)).get("plan") or {}
+            if saved.get("id") == source.plan_id and saved.get("status") == "saved_stopped":
+                revision = saved["revision"]
         except HTTPException:
             # The fresh chat exists and is the answer to this request; the source plan just keeps waiting.
             logger.warning("Saving the handed-off plan in %s failed", source.conversation_id, exc_info = True)
-    handoff = {"plan_id": source.plan_id, "revision": source.revision, "conversation_id": implementer}
+    handoff = {"plan_id": source.plan_id, "revision": revision, "conversation_id": implementer}
     await asyncio.to_thread(coding_chats.update, current_account_id(), source.conversation_id,
                             {"plan_handoff": handoff})
 
