@@ -21,6 +21,7 @@ import { trimEntryPage, trimSavedEntries } from "./entry-window.ts";
 import { applyTextDelta, type TextDelta } from "./live-rows.ts";
 import { createViewNotifications } from "./view-notifications.ts";
 import { codingRowSize } from "./file-changes.ts";
+import { goalActionDisabledReason, goalWaiting } from "./goal.ts";
 import type { CodingImage, CodingInput, CodingInputExtras, FollowUpDelivery } from "./input.ts";
 import { type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection.ts";
 import { type PendingCommand, pendingCommandStore } from "./pending-command.ts";
@@ -1883,6 +1884,20 @@ export function createCodingRun(
       if (!text.trim()) return false;
       const command = parseCodingCommand(text);
       if (command) return executeCommand(command.name, command.tail);
+      // A blocked goal takes the user's own words as guidance when it resumes.
+      const revision = state.native?.goal_controls?.revision;
+      if (
+        goalWaiting(state.native?.goal) &&
+        revision &&
+        !delivery &&
+        !extras.images?.length &&
+        goalActionDisabledReason(state, "resume") === null
+      ) {
+        const guidance = { kind: "text" as const, text: text.trim() };
+        if (!(await this.changeGoal({ revision, action: "resume", guidance })))
+          throw new Error(state.goalNotice ?? "The goal could not resume.");
+        return true;
+      }
       const terminalBlocked = terminalSendBlockedReason(state);
       if (terminalBlocked) throw new Error(terminalBlocked);
       if (state.commandBusy || state.uncertainCommand)

@@ -3,8 +3,8 @@
 
 import { duration } from "./format.ts";
 import type { CodingRunState } from "./run-session.ts";
-import type { GoalAction, GoalChange } from "./run-types.ts";
-import type { Goal } from "./workspace-model.ts";
+import type { GoalAction, GoalChange, NativeGoal } from "./run-types.ts";
+import type { Goal, GoalStop } from "./workspace-model.ts";
 
 export function goalActionDisabledReason(
   state: CodingRunState,
@@ -41,14 +41,15 @@ export function goalActionDisabledReason(
 export function goalProgress(
   goal: Goal,
 ): { met: number; total: number } | null {
-  if (goal.status === "unverified" || !goal.checks?.length) return null;
+  if (!goal.checks.length) return null;
   return {
     met: goal.checks.filter((check) => check.status === "met").length,
     total: goal.checks.length,
   };
 }
 
-const turns = (count: number) => `${count} ${count === 1 ? "turn" : "turns"}`;
+export const turns = (count: number) =>
+  `${count} ${count === 1 ? "turn" : "turns"}`;
 
 /** "turn 3", "turn 3 of 30"; nothing before the first turn. */
 function turnText(goal: Goal): string | null {
@@ -57,6 +58,13 @@ function turnText(goal: Goal): string | null {
     ? `turn ${goal.turn}`
     : `turn ${goal.turn} of ${goal.maxTurns}`;
 }
+
+const pauseLabels: Record<GoalStop, string> = {
+  you: "Paused",
+  other: "Paused",
+  interrupted: "Interrupted",
+  turn_limit: "Turn limit reached",
+};
 
 export type GoalStripIcon =
   | "running"
@@ -103,8 +111,13 @@ export function goalStripModel(
       return {
         tone: "neutral",
         icon: "paused",
-        label: goal.interrupted ? "Goal interrupted" : "Goal paused",
-        body: goal.objective,
+        label:
+          goal.stop === "turn_limit"
+            ? "Turn limit reached"
+            : goal.stop === "interrupted"
+              ? "Goal interrupted"
+              : "Goal paused",
+        body: goal.reason ?? goal.objective,
         progress,
         count: live || null,
         action: resume,
@@ -114,7 +127,7 @@ export function goalStripModel(
         tone: "amber",
         icon: "blocked",
         label: "Goal blocked",
-        body: goal.need ?? goal.reason ?? goal.objective,
+        body: goal.reason ?? goal.objective,
         progress: null,
         count: null,
         action: resume,
@@ -164,6 +177,8 @@ export function goalStatusLine(
   now: number,
 ): { label: string; tone: "ink" | "amber" | "green"; detail: string[] } {
   const turn = turnText(goal);
+  const progress = goalProgress(goal);
+  const checks = progress && `${progress.met} of ${progress.total} checks`;
   const detail = (...parts: (string | null)[]) =>
     parts.filter((part): part is string => part !== null);
   switch (goal.status) {
@@ -175,21 +190,16 @@ export function goalStatusLine(
       };
     case "paused":
       return {
-        label: goal.interrupted ? "Interrupted" : "Paused",
+        label: pauseLabels[goal.stop],
         tone: "ink",
-        detail: detail(turn),
+        detail: detail(turn, checks),
       };
-    case "blocked": {
-      const progress = goalProgress(goal);
+    case "blocked":
       return {
         label: "Blocked",
         tone: "amber",
-        detail: detail(
-          goal.turn > 0 ? `turn ${goal.turn}` : null,
-          progress && `${progress.met} of ${progress.total} checks`,
-        ),
+        detail: detail(goal.turn > 0 ? `turn ${goal.turn}` : null, checks),
       };
-    }
     case "verified":
       return {
         label: "Verified",
@@ -236,11 +246,6 @@ export function goalButtons(
         ...offered("clear", "clear"),
       ];
     case "paused":
-      return [
-        ...offered("resume", "resume"),
-        ...offered("edit", "edit"),
-        ...offered("clear", "clear"),
-      ];
     case "blocked":
       return [
         ...offered("resume", "resume"),
@@ -258,15 +263,48 @@ export function goalButtons(
   }
 }
 
+/** The goal waits on the user, who may answer it from the composer. */
+export const goalWaiting = (goal: NativeGoal | null | undefined) =>
+  goal?.phase === "blocked";
+
+export const TURN_LIMITS = [10, 30, 50, 100] as const;
+export const DEFAULT_TURN_LIMIT = 30;
+
 export interface GoalDraftValues {
   objective: string;
+  /** One check per line. */
+  doneWhen: string;
+  maxTurns: number | null;
 }
 
-/** What Start or Save sends for a draft. */
+export function draftValues(goal: Goal | null): GoalDraftValues {
+  if (!goal)
+    return { objective: "", doneWhen: "", maxTurns: DEFAULT_TURN_LIMIT };
+  return {
+    // A clipped objective is only its start; never send it back as the whole goal.
+    objective: goal.clipped ? "" : goal.objective,
+    doneWhen: goal.clipped
+      ? ""
+      : goal.checks.map((check) => check.text).join("\n"),
+    maxTurns: goal.maxTurns,
+  };
+}
+
+/** What Start or Save sends. An edit replaces every term, so an empty one clears it. */
 export function goalChangeFromDraft(
   action: "start" | "edit",
   revision: string,
   values: GoalDraftValues,
 ): GoalChange {
-  return { revision, action, objective: values.objective.trim() };
+  const doneWhen = values.doneWhen
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return {
+    revision,
+    action,
+    objective: values.objective.trim(),
+    ...(doneWhen.length ? { done_when: doneWhen } : {}),
+    ...(values.maxTurns === null ? {} : { max_rounds: values.maxTurns }),
+  };
 }

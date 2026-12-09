@@ -486,35 +486,50 @@ Stable browser evidence selectors: `coding-disconnect-banner`,
 ## Goals
 
 Picking `/goal` in the command menu opens the goal draft in the composer
-(`goal-draft.tsx`): a `goal` chip and the objective, a Reviewer indicator and
-`Start goal ↵`. The reviewer is not a switch: every goal is checked by an
-independent reviewer before it can finish. Escape, the chip's × or Backspace in an
-empty objective closes the draft. Edit goal and New goal open the same draft; an edit
-starts from the current objective unless the harness only sent its start. A typed
+(`goal-draft.tsx`): a `goal` chip and the objective, a "Done when" field (one check
+per line), a Reviewer indicator, a turn limit menu (`30 turns max` by default, or no
+limit) and `Start goal ↵`. The reviewer is not a switch: every goal ends with a
+review. Escape, the chip's × or Backspace in an empty objective closes the draft.
+Edit goal and New goal open the same draft; an edit starts from the current terms
+unless the harness only sent their start, and replaces all of them. A typed
 `/goal <objective>` still runs the harness command.
 
 While a goal exists, a 40px strip sits above the composer (`goal-strip.tsx`):
-running (spinner, objective, `turn n`, Pause), paused or interrupted (Resume),
-blocked (amber, the reason, Resume) and verified (shield, objective, `n turns`). Its
-chevron opens the card above it (`goal-card.tsx`): a status line, the objective,
-the reviewer's checklist with each item's evidence and the limitations once
-verified, and only the actions the harness admits right now. There are no disabled
-buttons; while a change is on its way the strip says so ("Pausing…"). Running and
-paused cards end with one line: a turn ending doesn't finish the goal, only the
-reviewer can close it. Review changes opens the Changes tab when the chat has Git.
+running (spinner, objective, check progress, `1/4 · turn 3`, Pause), paused,
+interrupted or at its turn limit (Resume when the harness admits it), blocked (amber,
+what the agent needs, Resume) and verified (shield, objective, `n turns`). Its
+chevron opens the card above it (`goal-card.tsx`): a status line, the objective, the
+checks (met with the review's evidence line, the first unmet one active while the goal
+runs, the rest pending), the agent's alternative as a button when it offered one, and
+only the actions the harness admits right now. There are no disabled buttons; while a
+change is on its way the strip says so ("Pausing…"). Running and paused cards end with
+one line: a turn ending doesn't finish the goal, only the reviewer can close it. Once
+verified the card says what the review did (it read the transcript and judged each
+check; it ran nothing again), lists each check with its evidence in mono and the
+limitations, and offers Review changes (the Changes tab, when the chat has Git), New
+goal and Clear. Typing in the composer while a goal is blocked resumes it with that
+text as guidance; the alternative's button resumes by accepting it.
 
-`goal.ts` derives what each phase shows (`goalStripModel`, `goalStatusLine`,
-`goalButtons`) from the workspace model's `Goal` (`toGoal`). Only a `complete`
-goal that carries the reviewer's checklist is verified; one without it reads
-"Goal ended". A `restart` cause reads as interrupted and needs an explicit Resume.
+`toGoal` in the workspace model reads the harness goal: `done_when` becomes the checks,
+`rounds` and `max_rounds` the turn and its limit, `reason` what the agent needs, and
+`alternative` the offer. Only a `complete` goal with the reviewer's completion is
+verified; one without it reads "Goal ended". `goal.ts` derives what each phase shows
+(`goalStripModel`, `goalStatusLine`, `goalButtons`, the draft's `goalChangeFromDraft`).
 Reopening never resumes work, Pause is not Stop, and Clear does not delete history.
 
-`POST /conversations/{id}/goal` forwards `{revision, action, objective?,
-duration_seconds?}` to `change_goal`. The harness checks admission against the
-revision and refuses stale ones. A refused or lost change is never sent again; Studio
-reads a fresh view and shows a plain notice. Stop stays available while a goal change
-is pending. The `--workload goals` browser driver exercises this path with
-deterministic provider and reviewer replies.
+Goal changes arrive as transcript rows (`kind:"goal"`, `goal_event`) with empty text.
+`goal-events.ts` writes each as one quiet line with its time (started, edited by you,
+paused, resumed, check met, blocked, alternative accepted, turn limit reached,
+verified, cleared), and marks the user's message that started a goal with a `goal`
+chip: the harness runs the objective as that message, next to the `started` row.
+
+`POST /conversations/{id}/goal` forwards `{revision, action, objective?, done_when?,
+max_rounds?, guidance?}` to `change_goal`; only start and edit take the terms and only
+resume takes guidance (`{kind:"accept_alternative"}` or `{kind:"text", text}`). The
+harness checks admission against the revision and refuses stale ones. A refused or lost
+change is never sent again; Studio reads a fresh view and shows a plain notice. Stop
+stays available while a goal change is pending. The `--workload goals` browser driver
+exercises this path with deterministic provider and reviewer replies.
 
 ## Native slash commands (#243)
 

@@ -22,7 +22,7 @@ import { memorySubmissionStorage } from "./coding-storage-fixture.ts";
 function shown(state: CodingRunState) {
   const shownGoal = toGoal(state.native?.goal);
   if (!shownGoal) return "none";
-  return shownGoal.status === "paused" && shownGoal.interrupted
+  return shownGoal.status === "paused" && shownGoal.stop === "interrupted"
     ? "interrupted"
     : shownGoal.status;
 }
@@ -34,7 +34,12 @@ const goal: NativeGoal = {
   cause: "started",
   reason: null,
   review_gap: null,
-  work_turns: 1,
+  revision: 1,
+  done_when: [],
+  rounds: 1,
+  max_rounds: null,
+  alternative: null,
+  accepted_alternatives: [],
   started_at: "2026-01-01",
   completion: null,
 };
@@ -519,4 +524,60 @@ test("pending and reconstructed goal actions guard configuration, commands and p
     await changing;
     h.run.detach();
   }
+});
+
+test("typing to a blocked goal resumes it with the user's words; accepting sends no text", async () => {
+  const h = harness();
+  const blockedGoal: NativeGoal = {
+    ...goal,
+    phase: "blocked",
+    cause: "blocked",
+    reason: "Needs a token",
+    alternative: "Use the public mirror",
+  };
+  const controls = (revision: string) => ({
+    revision,
+    actions: (["start", "edit", "pause", "resume", "clear"] as GoalAction[]).map(
+      (action) => ({
+        action,
+        admitted: action !== "start" && action !== "pause",
+        reason: null,
+      }),
+    ),
+  });
+  const waiting: NativeState = {
+    ...native("rev-blocked", blockedGoal),
+    active_request: null,
+    requests: [],
+    goal_controls: controls("rev-blocked"),
+  };
+  await h.start(waiting);
+  assert.equal(await h.run.send("  Use the read-only token  "), true);
+  assert.deepEqual(h.changes.at(-1), {
+    revision: "rev-blocked",
+    action: "resume",
+    guidance: { kind: "text", text: "Use the read-only token" },
+  });
+  await h.start({ ...waiting, goal_controls: controls("rev-2") });
+  assert.equal(
+    await h.run.changeGoal({
+      revision: "rev-2",
+      action: "resume",
+      guidance: { kind: "accept_alternative" },
+    }),
+    true,
+  );
+  assert.deepEqual(h.changes.at(-1)?.guidance, { kind: "accept_alternative" });
+  await h.start({
+    ...waiting,
+    goal: { ...blockedGoal, phase: "active", cause: "resumed" },
+    goal_controls: controls("rev-3"),
+  });
+  await h.run.send("An ordinary prompt").catch(() => false);
+  assert.equal(
+    h.changes.length,
+    2,
+    "a running goal takes ordinary prompts, not resume guidance",
+  );
+  h.run.detach();
 });

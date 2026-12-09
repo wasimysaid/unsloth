@@ -10,7 +10,17 @@ import { goalStrip } from "@/features/coding/goal-strip";
 import { CompletionList } from "@/features/coding/mention-list";
 import { CodingPanel } from "@/features/coding/panel-controller";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
-import type { NativeGoal, NativeState } from "@/features/coding/run-types";
+import type {
+  CodingRow,
+  NativeGoal,
+  NativeGoalEvent,
+  NativeState,
+} from "@/features/coding/run-types";
+import { TranscriptBlocks } from "@/features/coding/transcript";
+import {
+  latestWindow,
+  projectTranscript,
+} from "@/features/coding/transcript-model";
 import {
   type ComposerDecision,
   composerDecision,
@@ -23,16 +33,39 @@ import { runState } from "./tests/helpers/coding-fixtures";
 
 const objective = "Make model downloads resume after a dropped connection";
 
+const criteria = [
+  "Partial file survives a dropped connection",
+  "Download resumes with a Range request",
+  "Hub test suite passes",
+  "Independent reviewer confirms",
+];
+const evidence = [
+  "test_partial_kept passed",
+  "test_resume_after_drop got 206",
+  "9 passed in 6.8s",
+  "no changes requested in the transcript",
+];
+const met = (count: number) =>
+  criteria.map((text, index) => ({
+    text,
+    evidence: index < count ? evidence[index] : null,
+  }));
+
 const goal = (overrides: Partial<NativeGoal>): NativeGoal => ({
   id: "goal-1",
+  revision: 3,
   objective,
+  done_when: met(1),
   phase: "active",
   cause: "started",
   reason: null,
   review_gap: null,
-  work_turns: 3,
+  rounds: 3,
+  max_rounds: 30,
   started_at: new Date(Date.now() - 252_000).toISOString(),
   completion: null,
+  alternative: null,
+  accepted_alternatives: [],
   ...overrides,
 });
 
@@ -51,39 +84,35 @@ const state = (native: NativeGoal | null, admitted: string[]) =>
   runState({}, { goal: native, goal_controls: controls(admitted) });
 
 const running = state(goal({}), ["edit", "pause", "clear"]);
-const paused = state(goal({ phase: "paused", cause: "user_input" }), [
+const paused = state(goal({ phase: "paused", cause: "user_paused" }), [
   "edit",
   "resume",
   "clear",
 ]);
+const turnLimit = state(
+  goal({ phase: "paused", cause: "round_limit", rounds: 30 }),
+  ["edit", "clear"],
+);
 const blocked = state(
   goal({
     phase: "blocked",
     cause: "blocked",
-    work_turns: 2,
+    rounds: 2,
     reason:
-      "The gated test model needs a Hugging Face token. Add HF_TOKEN under Settings › Secrets, or let the agent switch the test to the public mirror.",
+      "The gated test model needs a Hugging Face token. Add HF_TOKEN under Settings › Secrets.",
+    alternative: "Use public mirror",
   }),
   ["edit", "resume", "clear"],
 );
 const verified = state(
   goal({
     phase: "complete",
-    cause: "review-accepted",
-    work_turns: 6,
+    cause: "review_accepted",
+    rounds: 6,
+    done_when: met(4),
     started_at: "2026-12-01T10:43:00Z",
     completion: {
-      checklist: [
-        {
-          requirement: "Partial file survives a dropped connection",
-          evidence: "test_partial_kept · passed",
-        },
-        {
-          requirement: "Download resumes with a Range request",
-          evidence: "test_resume_after_drop · got 206",
-        },
-        { requirement: "Hub test suite passes", evidence: "9 passed in 6.8s" },
-      ],
+      checklist: [],
       limitations: "Checked against the test fixture, not a live mirror.",
       completed_at: "2026-12-01T10:52:12Z",
     },
@@ -235,6 +264,55 @@ function Menu() {
   );
 }
 
+const event = (
+  id: string,
+  kind: NativeGoalEvent["kind"],
+  at: string,
+  overrides: Partial<NativeGoal>,
+  newlyMet: number[] = [],
+): CodingRow => ({
+  id,
+  kind: "goal",
+  text: "",
+  request_id: null,
+  goal_event: {
+    kind,
+    at: `2026-12-01T${at}:00Z`,
+    newly_met: newlyMet,
+    goal: goal({ done_when: met(0), ...overrides }),
+  },
+});
+const threeChecks = met(0).slice(0, 3);
+const history: CodingRow[] = [
+  event("e1", "started", "10:41", { done_when: threeChecks }),
+  {
+    id: "u1",
+    kind: "user",
+    request_id: "r1",
+    text: objective,
+  },
+  event("e2", "edited", "10:43", {}),
+  event("e3", "paused", "10:44", {
+    phase: "paused",
+    cause: "user_paused",
+    rounds: 2,
+  }),
+  event("e4", "resumed", "10:44", { cause: "resumed" }),
+  event("e5", "criteria_met", "10:46", { done_when: met(1) }, [0]),
+  event("e6", "blocked", "10:48", {
+    phase: "blocked",
+    reason: "Needs an HF token",
+  }),
+  event("e7", "alternative_accepted", "10:49", {
+    accepted_alternatives: ["Use public mirror"],
+  }),
+  event("e8", "round_limit", "10:50", {
+    phase: "paused",
+    cause: "round_limit",
+  }),
+  event("e9", "verified", "10:52", { rounds: 6, done_when: met(4) }),
+];
+
 export const goalSections: SmokeSection[] = [
   {
     id: "goal-command-menu",
@@ -267,6 +345,12 @@ export const goalSections: SmokeSection[] = [
     render: () => <GoalDock initial={paused} open={true} />,
   },
   {
+    id: "goal-card-turn-limit",
+    title: "Turn limit reached, opened",
+    width: 600,
+    render: () => <GoalDock initial={turnLimit} open={true} />,
+  },
+  {
     id: "goal-card-blocked",
     title: "Blocked, opened",
     width: 600,
@@ -277,5 +361,18 @@ export const goalSections: SmokeSection[] = [
     title: "Verified, opened",
     width: 600,
     render: () => <GoalDock initial={verified} open={true} />,
+  },
+  {
+    id: "goal-transcript-events",
+    title: "Goal events in the transcript",
+    width: 600,
+    render: () => (
+      <div className="flex flex-col gap-1">
+        <TranscriptBlocks
+          blocks={projectTranscript(history, latestWindow())}
+          childView={null}
+        />
+      </div>
+    ),
   },
 ];

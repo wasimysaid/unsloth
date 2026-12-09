@@ -120,80 +120,107 @@ interface GoalBase {
   objective: string;
   /** Only the start of a long objective or its evidence reached Studio. */
   clipped: boolean;
+  /** Rounds started; the design calls them turns. */
   turn: number;
-  /** Not on the wire yet. */
   maxTurns: number | null;
   startedAt: string;
+  /** The done-when criteria, or the reviewer's checklist once verified. */
+  checks: GoalCheck[];
 }
+/** Why a goal is paused: by the user, by a lost owner, by its turn limit, or for another reason. */
+export type GoalStop = "you" | "interrupted" | "turn_limit" | "other";
 export type Goal = GoalBase &
   (
-    | { status: "running"; checks: GoalCheck[] | null }
-    | { status: "paused"; interrupted: boolean; checks: GoalCheck[] | null }
+    | { status: "running" }
+    | {
+        status: "paused";
+        stop: GoalStop;
+        /** What the agent needs, or the pause's detail. */
+        reason: string | null;
+        alternative: string | null;
+      }
     | {
         status: "blocked";
+        /** What the agent needs from the user. */
         reason: string | null;
-        /** What the agent needs, in a few words; not on the wire yet. */
-        need: string | null;
-        /** Another way forward the user can accept; not on the wire yet. */
+        /** A way forward the agent can take once the user accepts it. */
         alternative: string | null;
-        checks: GoalCheck[] | null;
       }
-    | {
-        status: "verified";
-        checks: GoalCheck[];
-        limitations: string | null;
-        completedAt: string;
-      }
-    /** Native says complete but sent no reviewer verdict. */
+    | { status: "verified"; limitations: string | null; completedAt: string }
+    /** Complete, but no reviewer checklist reached Studio. */
     | { status: "unverified" }
   );
 
+/** A criterion is met once a review gave it evidence. While the goal runs,
+ * the first unmet one is the one being worked on. */
+function goalChecks(goal: NativeGoal, running: boolean): GoalCheck[] {
+  const active = running
+    ? goal.done_when.findIndex((criterion) => criterion.evidence === null)
+    : -1;
+  return goal.done_when.map((criterion, index) => ({
+    text: criterion.text,
+    evidence: criterion.evidence,
+    status:
+      criterion.evidence !== null
+        ? "met"
+        : index === active
+          ? "active"
+          : "pending",
+  }));
+}
+
+const stops: Record<string, GoalStop> = {
+  user_paused: "you",
+  manual: "you",
+  restart: "interrupted",
+  round_limit: "turn_limit",
+};
+
 export function toGoal(goal: NativeGoal | null | undefined): Goal | null {
   if (!goal || goal.phase === "cleared") return null;
+  // A restart leaves an active goal that waits for an explicit resume.
+  const running = goal.phase === "active" && goal.cause !== "restart";
   const base: GoalBase = {
     id: goal.id,
     objective: goal.objective,
     clipped: goal.display_clipped === true,
-    turn: goal.work_turns,
-    maxTurns: null,
+    turn: goal.rounds,
+    maxTurns: goal.max_rounds,
     startedAt: goal.started_at,
+    checks: goalChecks(goal, running),
   };
+  if (running) return { ...base, status: "running" };
   switch (goal.phase) {
     case "complete":
-      return goal.completion
-        ? {
-            ...base,
-            status: "verified",
-            checks: goal.completion.checklist.map((item) => ({
+      if (!goal.completion) return { ...base, status: "unverified" };
+      return {
+        ...base,
+        status: "verified",
+        checks: goal.done_when.length
+          ? base.checks
+          : goal.completion.checklist.map((item) => ({
               text: item.requirement,
               status: "met",
               evidence: item.evidence || null,
             })),
-            limitations: goal.completion.limitations,
-            completedAt: goal.completion.completed_at,
-          }
-        : { ...base, status: "unverified" };
+        limitations: goal.completion.limitations,
+        completedAt: goal.completion.completed_at,
+      };
     case "blocked":
       return {
         ...base,
         status: "blocked",
         reason: goal.reason,
-        need: null,
-        alternative: null,
-        checks: null,
+        alternative: goal.alternative,
       };
-    case "paused":
+    default:
       return {
         ...base,
         status: "paused",
-        interrupted: goal.cause === "restart",
-        checks: null,
+        stop: stops[goal.cause] ?? "other",
+        reason: goal.reason,
+        alternative: goal.alternative,
       };
-    case "active":
-      // A restart leaves an active goal that waits for an explicit resume.
-      return goal.cause === "restart"
-        ? { ...base, status: "paused", interrupted: true, checks: null }
-        : { ...base, status: "running", checks: null };
   }
 }
 

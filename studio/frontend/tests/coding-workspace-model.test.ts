@@ -81,7 +81,12 @@ const goal = (overrides: Partial<NativeGoal>): NativeGoal => ({
   cause: "user",
   reason: null,
   review_gap: null,
-  work_turns: 3,
+  revision: 1,
+  done_when: [],
+  rounds: 3,
+  max_rounds: null,
+  alternative: null,
+  accepted_alternatives: [],
   started_at: "2026-12-01T10:00:00Z",
   completion: null,
   ...overrides,
@@ -318,9 +323,8 @@ test("a blocked goal waits on the user with its reason and no invented fix", () 
   });
   assert.equal(view.goal?.status, "blocked");
   if (view.goal?.status === "blocked") {
-    assert.equal(view.goal.need, null);
     assert.equal(view.goal.alternative, null);
-    assert.equal(view.goal.checks, null, "live checks are not on the wire");
+    assert.deepEqual(view.goal.checks, [], "no criteria, no checks");
   }
   assert.equal(view.goal?.maxTurns, null);
   assert.deepEqual(
@@ -358,7 +362,10 @@ test("a goal is verified only with the reviewer's checklist", () => {
   const restarted = workspace({
     run: runState({}, { goal: goal({ cause: "restart" }) }),
   }).goal;
-  assert.equal(restarted?.status === "paused" && restarted.interrupted, true);
+  assert.equal(
+    restarted?.status === "paused" && restarted.stop,
+    "interrupted",
+  );
   const cleared = workspace({
     run: runState({}, { goal: goal({ phase: "cleared" }) }),
   });

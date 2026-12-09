@@ -1,18 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-import { ShieldCheck, Target, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ChevronDown, ShieldCheck, Target, X } from "lucide-react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import type { DecisionProps, DecisionView } from "./composer-decisions";
 import type { ToolbarChip } from "./composer-toolbar";
 import {
   type GoalDraftValues,
+  TURN_LIMITS,
+  draftValues,
   goalActionDisabledReason,
   goalChangeFromDraft,
 } from "./goal";
 import type { CodingRun, CodingRunState } from "./run-session";
 import { composerDecision } from "./workspace-model";
+
+/** The open draft's values, shared by the input, the toolbar and Start. */
+const drafts = new WeakMap<
+  CodingRun,
+  { values: GoalDraftValues; listeners: Set<() => void> }
+>();
+
+function draftOf(run: CodingRun) {
+  let draft = drafts.get(run);
+  if (!draft) {
+    draft = { values: draftValues(null), listeners: new Set() };
+    drafts.set(run, draft);
+  }
+  return draft;
+}
+
+function useDraft(run: CodingRun) {
+  const draft = draftOf(run);
+  const values = useSyncExternalStore(
+    (listener) => {
+      draft.listeners.add(listener);
+      return () => draft.listeners.delete(listener);
+    },
+    () => draft.values,
+  );
+  const change = (patch: Partial<GoalDraftValues>) => {
+    draft.values = { ...draft.values, ...patch };
+    for (const listener of draft.listeners) listener();
+  };
+  return [values, change] as const;
+}
 
 function submit(
   run: CodingRun,
@@ -33,13 +80,13 @@ function GoalDraft({
   onReleaseFocus,
 }: DecisionProps<"goal_draft">) {
   const { action } = decision;
-  const [values, setValues] = useState<GoalDraftValues>(() => ({
-    // A clipped objective is only its start; never send it back as the whole goal.
-    objective:
-      decision.action === "edit" && !decision.goal.clipped
-        ? decision.goal.objective
-        : "",
-  }));
+  // Seeded once as the draft opens, before the toolbar reads it in this render.
+  useState(() => {
+    draftOf(run).values = draftValues(
+      decision.action === "edit" ? decision.goal : null,
+    );
+  });
+  const [values, change] = useDraft(run);
   const objective = useRef<HTMLTextAreaElement>(null);
   const chip = useRef<HTMLSpanElement>(null);
   const [indent, setIndent] = useState(0);
@@ -71,6 +118,16 @@ function GoalDraft({
   const busy = state.goalChanging === action;
   const ready = !refusal && !busy && values.objective.trim() !== "";
   const label = action === "start" ? "Start goal" : "Save goal";
+  const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (ready) submit(run, state, action, values);
+    }
+  };
   const notice = busy
     ? null
     : (state.goalNotice ??
@@ -119,27 +176,37 @@ function GoalDraft({
               onBlur={() => {
                 focused.current = false;
               }}
-              onChange={(event) =>
-                setValues({ ...values, objective: event.target.value })
-              }
+              onChange={(event) => change({ objective: event.target.value })}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  close();
-                } else if (
+                if (
                   event.key === "Backspace" &&
                   values.objective === "" &&
                   event.currentTarget.selectionStart === 0
                 ) {
                   event.preventDefault();
                   close();
-                } else if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  if (ready) submit(run, state, action, values);
-                }
+                } else keys(event);
               }}
             />
+            <label className="mr-1.5 mb-1 flex flex-col gap-0.5 rounded-xl px-3 py-2 coding-wash-faint">
+              <span className="font-heading text-ui-12 font-medium text-muted-foreground">
+                Done when
+              </span>
+              <textarea
+                rows={1}
+                placeholder="One check per line"
+                className="max-h-40 resize-none bg-transparent text-ui-13p5 leading-5 text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                value={values.doneWhen}
+                onFocus={() => {
+                  focused.current = true;
+                }}
+                onBlur={() => {
+                  focused.current = false;
+                }}
+                onChange={(event) => change({ doneWhen: event.target.value })}
+                onKeyDown={keys}
+              />
+            </label>
           </div>,
           slots.input,
         )}
@@ -174,21 +241,59 @@ export const goalDraftDecision: DecisionView<"goal_draft"> = {
   ownsInput: true,
 };
 
-/** The reviewer always checks a goal before it can finish; this is not a switch. */
-function GoalDraftToolbar({ state }: { state: CodingRunState }) {
+const PILL =
+  "inline-flex h-7.5 shrink-0 items-center rounded-full bg-secondary px-2.75 font-heading text-ui-12p5 font-medium text-secondary-foreground";
+
+const limitLabel = (turns: number | null) =>
+  turns === null ? "No turn limit" : `${turns} turns max`;
+
+/** The reviewer always decides when a goal is done, so it is shown, not switched. */
+function GoalDraftToolbar({
+  state,
+  run,
+}: { state: CodingRunState; run: CodingRun }) {
+  const [values, change] = useDraft(run);
   if (composerDecision(state)?.kind !== "goal_draft") return null;
   return (
-    <span
-      title="An independent reviewer checks the work before the goal can finish"
-      className="ml-1 inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full bg-secondary px-2.75 font-heading text-ui-12p5 font-medium text-secondary-foreground"
-    >
-      <ShieldCheck
-        className="size-3.25 text-coding-green-text"
-        strokeWidth={2}
-        aria-hidden={true}
-      />
-      Reviewer
-    </span>
+    <>
+      <span
+        title="A separate review decides when the goal is done"
+        className={`ml-1 gap-1.5 ${PILL}`}
+      >
+        <ShieldCheck
+          className="size-3.25 text-coding-green-text"
+          strokeWidth={2}
+          aria-hidden={true}
+        />
+        Reviewer
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild={true}>
+          <button
+            type="button"
+            aria-label={`Turn limit: ${limitLabel(values.maxTurns)}`}
+            className={`ml-1.5 gap-1.25 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${PILL}`}
+          >
+            {limitLabel(values.maxTurns)}
+            <ChevronDown
+              className="size-2.75"
+              strokeWidth={2}
+              aria-hidden={true}
+            />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start">
+          {[...TURN_LIMITS, null].map((turns) => (
+            <DropdownMenuItem
+              key={turns ?? "none"}
+              onSelect={() => change({ maxTurns: turns })}
+            >
+              {limitLabel(turns)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 

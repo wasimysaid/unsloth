@@ -3,15 +3,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  draftValues,
   goalButtons,
   goalChangeFromDraft,
   goalStatusLine,
   goalStripModel,
 } from "../src/features/coding/goal.ts";
+import { goalEventLine } from "../src/features/coding/goal-events.ts";
 import type {
+  CodingRow,
   GoalAction,
   NativeGoal,
+  NativeGoalEvent,
 } from "../src/features/coding/run-types.ts";
+import {
+  createTranscriptProjection,
+  latestWindow,
+  projectTranscript,
+} from "../src/features/coding/transcript-model.ts";
 import {
   type Goal,
   composerDecision,
@@ -24,14 +33,19 @@ const all: GoalAction[] = ["start", "edit", "pause", "resume", "clear"];
 
 const native = (overrides: Partial<NativeGoal> = {}): NativeGoal => ({
   id: "g1",
+  revision: 1,
   objective: "Make downloads resume",
+  done_when: [],
   phase: "active",
   cause: "started",
   reason: null,
   review_gap: null,
-  work_turns: 3,
+  rounds: 3,
+  max_rounds: 30,
   started_at: "2026-12-01T10:41:00Z",
   completion: null,
+  alternative: null,
+  accepted_alternatives: [],
   ...overrides,
 });
 const goal = (overrides: Partial<NativeGoal> = {}): Goal => {
@@ -39,36 +53,85 @@ const goal = (overrides: Partial<NativeGoal> = {}): Goal => {
   assert.ok(value);
   return value;
 };
+const criteria = [
+  { text: "Partial file survives", evidence: "test_partial_kept passed" },
+  { text: "Range request resumes", evidence: null },
+  { text: "Suite passes", evidence: null },
+];
+const completion = {
+  checklist: [{ requirement: "Tests pass", evidence: "12 passed" }],
+  limitations: "Checked against the fixture.",
+  completed_at: "2026-12-01T10:50:12Z",
+};
 const verified = goal({
   phase: "complete",
-  work_turns: 6,
-  completion: {
-    checklist: [
-      { requirement: "Partial file survives", evidence: "test_partial_kept" },
-      { requirement: "Suite passes", evidence: "9 passed" },
-    ],
-    limitations: "Checked against the fixture.",
-    completed_at: "2026-12-01T10:50:12Z",
-  },
+  cause: "review_accepted",
+  rounds: 6,
+  done_when: criteria.map((item) => ({ ...item, evidence: "seen" })),
+  completion,
 });
-const blocked = goal({ phase: "blocked", reason: "Needs an HF token" });
+const blocked = goal({
+  phase: "blocked",
+  cause: "blocked",
+  reason: "Needs an HF token",
+  alternative: "Use the public mirror",
+});
+
+test("checks are met by review evidence, and the first unmet one is active only while the goal runs", () => {
+  const statuses = (value: Goal) => value.checks.map((check) => check.status);
+  assert.deepEqual(statuses(goal({ done_when: criteria })), [
+    "met",
+    "active",
+    "pending",
+  ]);
+  assert.deepEqual(
+    statuses(
+      goal({ done_when: criteria, phase: "paused", cause: "user_paused" }),
+    ),
+    ["met", "pending", "pending"],
+    "a paused goal works on nothing",
+  );
+  assert.deepEqual(
+    verified.checks.map((check) => [check.text, check.evidence]),
+    criteria.map((item) => [item.text, "seen"]),
+    "a verified goal shows the reviewer's verdict per criterion",
+  );
+  assert.deepEqual(
+    goal({ phase: "complete", completion }).checks,
+    [{ text: "Tests pass", status: "met", evidence: "12 passed" }],
+    "without criteria, the checklist the reviewer accepted",
+  );
+});
 
 test("the strip names each phase and offers only its admitted button", () => {
-  const running = goalStripModel(goal(), all);
+  const running = goalStripModel(goal({ done_when: criteria }), all);
   assert.deepEqual(
     [running.label, running.body, running.count, running.action],
-    ["Goal", "Make downloads resume", "turn 3", "pause"],
+    ["Goal", "Make downloads resume", "1/3 · turn 3", "pause"],
   );
+  assert.deepEqual(running.progress, { met: 1, total: 3 });
   assert.equal(
     goalStripModel(goal(), ["edit", "clear"]).action,
     null,
     "no Pause when pausing is not admitted",
   );
-  const paused = goalStripModel(goal({ phase: "paused" }), all);
+  const paused = goalStripModel(
+    goal({ phase: "paused", cause: "user_paused" }),
+    all,
+  );
   assert.deepEqual([paused.label, paused.action], ["Goal paused", "resume"]);
   assert.equal(
     goalStripModel(goal({ phase: "paused", cause: "restart" }), all).label,
     "Goal interrupted",
+  );
+  const limit = goalStripModel(
+    goal({ phase: "paused", cause: "round_limit" }),
+    ["edit", "clear"],
+  );
+  assert.deepEqual(
+    [limit.label, limit.action],
+    ["Turn limit reached", null],
+    "resume waits for an edit that raises the limit",
   );
   const stuck = goalStripModel(blocked, all);
   assert.deepEqual(
@@ -86,7 +149,7 @@ test("the strip names each phase and offers only its admitted button", () => {
     "complete without the reviewer's checklist is not verified",
   );
   assert.equal(
-    goalStripModel(goal({ work_turns: 0 }), all).count,
+    goalStripModel(goal({ rounds: 0 }), all).count,
     null,
     "no turn count before the first turn",
   );
@@ -94,23 +157,25 @@ test("the strip names each phase and offers only its admitted button", () => {
 
 test("the card offers only the actions valid in each phase, never a disabled one", () => {
   assert.deepEqual(goalButtons(goal(), all, true), ["pause", "edit", "clear"]);
-  assert.deepEqual(goalButtons(goal({ phase: "paused" }), all, true), [
-    "resume",
-    "edit",
-    "clear",
-  ]);
+  assert.deepEqual(
+    goalButtons(goal({ phase: "paused", cause: "user_paused" }), all, true),
+    ["resume", "edit", "clear"],
+  );
   assert.deepEqual(goalButtons(blocked, all, true), [
     "resume",
+    "accept",
     "edit",
     "clear",
   ]);
   assert.deepEqual(
-    goalButtons(
-      { ...blocked, alternative: "Use public mirror" } as Goal,
-      all,
-      true,
-    ),
-    ["resume", "accept", "edit", "clear"],
+    goalButtons(goal({ phase: "blocked", reason: "Needs a token" }), all, true),
+    ["resume", "edit", "clear"],
+    "no accept button without an alternative",
+  );
+  assert.deepEqual(
+    goalButtons(blocked, ["edit", "clear"], true),
+    ["edit", "clear"],
+    "accepting resumes, so it needs resume admitted",
   );
   assert.deepEqual(goalButtons(verified, all, true), [
     "review",
@@ -130,33 +195,69 @@ test("the card's status line reads from the goal and the clock", () => {
   assert.deepEqual(goalStatusLine(goal(), started + 252_000), {
     label: "Running",
     tone: "ink",
-    detail: ["turn 3", "4m 12s"],
+    detail: ["turn 3 of 30", "4m 12s"],
   });
-  assert.deepEqual(goalStatusLine(blocked, started), {
-    label: "Blocked",
-    tone: "amber",
-    detail: ["turn 3"],
-  });
+  assert.deepEqual(
+    goalStatusLine(
+      goal({ phase: "blocked", reason: "Needs a token", done_when: criteria }),
+      started,
+    ),
+    { label: "Blocked", tone: "amber", detail: ["turn 3", "1 of 3 checks"] },
+  );
   const done = goalStatusLine(verified, started);
   assert.deepEqual([done.label, done.tone], ["Verified", "green"]);
   assert.match(done.detail[0], /^10:50/, "the finish time in the user's clock");
   assert.deepEqual(done.detail.slice(1), ["6 turns", "9m 12s"]);
 });
 
-test("Start sends the trimmed objective with the current revision", () => {
+test("Start sends the objective, one check per line and the turn limit", () => {
   assert.deepEqual(
-    goalChangeFromDraft("start", "rev", { objective: "  Ship it \n" }),
-    { revision: "rev", action: "start", objective: "Ship it" },
+    goalChangeFromDraft("start", "rev", {
+      objective: "  Ship it \n",
+      doneWhen: "Tests pass\n\n  Docs updated  \n",
+      maxTurns: 30,
+    }),
+    {
+      revision: "rev",
+      action: "start",
+      objective: "Ship it",
+      done_when: ["Tests pass", "Docs updated"],
+      max_rounds: 30,
+    },
+  );
+  assert.deepEqual(
+    goalChangeFromDraft("edit", "rev", {
+      objective: "Ship it",
+      doneWhen: " ",
+      maxTurns: null,
+    }),
+    { revision: "rev", action: "edit", objective: "Ship it" },
+    "an edit omits what the user cleared",
+  );
+  assert.deepEqual(draftValues(null), {
+    objective: "",
+    doneWhen: "",
+    maxTurns: 30,
+  });
+  assert.deepEqual(
+    draftValues(goal({ done_when: criteria, max_rounds: null })),
+    {
+      objective: "Make downloads resume",
+      doneWhen: "Partial file survives\nRange request resumes\nSuite passes",
+      maxTurns: null,
+    },
+  );
+  assert.equal(
+    draftValues(goal({ display_clipped: true })).objective,
+    "",
+    "a clipped objective is never sent back as the whole goal",
   );
 });
 
 test("an open goal draft owns the composer after any request from the agent", () => {
   assert.deepEqual(
     composerDecision(runState({ goalDraft: { action: "start" } })),
-    {
-      kind: "goal_draft",
-      action: "start",
-    },
+    { kind: "goal_draft", action: "start" },
   );
   assert.equal(
     composerDecision(runState({ goalDraft: { action: "edit" } })),
@@ -169,7 +270,7 @@ test("an open goal draft owns the composer after any request from the agent", ()
     )?.kind,
     "goal_draft",
   );
-  const question = runState(
+  const plan = runState(
     { goalDraft: { action: "start" } },
     {
       plan: {
@@ -181,7 +282,7 @@ test("an open goal draft owns the composer after any request from the agent", ()
       } as never,
     },
   );
-  assert.equal(composerDecision(question)?.kind, "plan");
+  assert.equal(composerDecision(plan)?.kind, "plan");
 });
 
 test("the goal strip shows for a goal, or while one is being started", () => {
@@ -194,5 +295,143 @@ test("the goal strip shows for a goal, or while one is being started", () => {
   assert.deepEqual(
     kinds(runState({}, { goal: native({ phase: "cleared" }) })),
     [],
+  );
+});
+
+test("each goal change reads as one line in its own words", () => {
+  const event = (
+    kind: NativeGoalEvent["kind"],
+    overrides: Partial<NativeGoal> = {},
+    newlyMet: number[] = [],
+  ): NativeGoalEvent => ({
+    kind,
+    at: "2026-12-01T10:41:00Z",
+    newly_met: newlyMet,
+    goal: native(overrides),
+  });
+  const line = (value: NativeGoalEvent, before: NativeGoal | null = null) => {
+    const { label, detail, icon } = goalEventLine(value, before);
+    return [icon, label, detail];
+  };
+  assert.deepEqual(line(event("started", { done_when: criteria })), [
+    "started",
+    "Goal started",
+    "3 checks, reviewer required",
+  ]);
+  assert.deepEqual(
+    line(
+      event("edited", {
+        done_when: [
+          ...criteria,
+          { text: "a reviewer confirms", evidence: null },
+        ],
+      }),
+      native({ done_when: criteria }),
+    ),
+    ["edited", "You edited the goal", 'added "a reviewer confirms"'],
+  );
+  assert.deepEqual(line(event("edited", { max_rounds: 50 }), native()), [
+    "edited",
+    "You edited the goal",
+    "limit 50 turns",
+  ]);
+  assert.deepEqual(
+    line(event("paused", { phase: "paused", cause: "user_paused", rounds: 2 })),
+    ["paused", "You paused", "after turn 2"],
+  );
+  assert.deepEqual(
+    line(
+      event("paused", {
+        phase: "paused",
+        cause: "user_input",
+        reason: "Which region?",
+      }),
+    ),
+    ["paused", "Paused", "Which region?"],
+    "a pause the agent asked for is not the user's",
+  );
+  assert.deepEqual(line(event("resumed")), ["resumed", "Resumed", null]);
+  assert.deepEqual(line(event("criteria_met", { done_when: criteria }, [0])), [
+    "met",
+    "Check met",
+    "Partial file survives",
+  ]);
+  assert.deepEqual(
+    line(event("blocked", { phase: "blocked", reason: "Needs a token" })),
+    ["blocked", "Goal blocked", "Needs a token"],
+  );
+  assert.deepEqual(
+    line(
+      event("alternative_accepted", {
+        accepted_alternatives: ["Use the mirror"],
+      }),
+    ),
+    ["accepted", "You accepted", "Use the mirror"],
+  );
+  assert.deepEqual(
+    line(event("round_limit", { phase: "paused", cause: "round_limit" })),
+    ["limit", "Turn limit reached", "30 turns"],
+  );
+  assert.deepEqual(line(event("verified", { rounds: 6 })), [
+    "verified",
+    "Goal verified",
+    "6 turns",
+  ]);
+  assert.deepEqual(line(event("cleared")), [
+    "cleared",
+    "You cleared the goal",
+    null,
+  ]);
+  assert.match(goalEventLine(event("resumed"), null).time ?? "", /^10:41/);
+});
+
+test("goal rows become goal lines, and the message that started the goal is marked", () => {
+  const started = native({ objective: "Make downloads resume" });
+  const goalRow = (
+    id: string,
+    kind: NativeGoalEvent["kind"],
+    goal: NativeGoal,
+  ): CodingRow => ({
+    id,
+    kind: "goal",
+    text: "",
+    request_id: null,
+    goal_event: { kind, at: "2026-12-01T10:41:00Z", newly_met: [], goal },
+  });
+  const edited = native({ max_rounds: 50 });
+  const rows: CodingRow[] = [
+    goalRow("g1", "started", started),
+    { id: "u1", kind: "user", text: "Make downloads resume", request_id: "r1" },
+    { id: "u2", kind: "user", text: "Make downloads resume", request_id: "r2" },
+    goalRow("g2", "edited", edited),
+  ];
+  const blocks = projectTranscript(rows, latestWindow());
+  assert.deepEqual(
+    blocks.map((block) => [
+      block.kind,
+      block.kind === "user" ? Boolean(block.goalStart) : null,
+    ]),
+    [
+      ["goal", null],
+      ["user", true],
+      ["user", false],
+      ["goal", null],
+    ],
+  );
+  const last = blocks.at(-1);
+  assert.equal(last?.kind === "goal" && last.before, started);
+  const reversed = projectTranscript([rows[1], rows[0]], latestWindow());
+  assert.equal(
+    reversed[0].kind === "user" && reversed[0].goalStart,
+    true,
+    "the start line may come after the message",
+  );
+  const projection = createTranscriptProjection();
+  projection.project([rows[1]], latestWindow());
+  const later = projection.project([rows[1], rows[0]], latestWindow());
+  assert.equal(
+    later[0].kind === "user" && later[0].goalStart,
+    true,
+    "a kept block picks up its mark",
   );
 });

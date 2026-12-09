@@ -52,7 +52,7 @@ export const goalStrip: StripView<"goal"> = ({ strip, state, run }) => {
       className="flex min-w-0 flex-col gap-2"
       data-testid="coding-goal"
       data-goal-status={
-        goal.status === "paused" && goal.interrupted
+        goal.status === "paused" && goal.stop === "interrupted"
           ? "interrupted"
           : goal.status
       }

@@ -25,6 +25,7 @@ import { boundedContentKeyDown } from "./bounded-content";
 import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
 import { duration } from "./format";
+import { GoalEventRow, GoalTag } from "./goal-event-row";
 import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
@@ -116,12 +117,14 @@ function UserMessage({
   readingKey,
   nativeEntry,
   clipped = false,
+  goal = false,
 }: {
   text: string;
   imageCount: number;
   readingKey: string;
   nativeEntry?: string;
   clipped?: boolean;
+  goal?: boolean;
 }) {
   return (
     <div
@@ -131,7 +134,10 @@ function UserMessage({
     >
       <div className="min-w-0 max-w-[85%] rounded-[18px] bg-muted px-4 py-2.5 text-[15px] leading-6 dark:bg-accent">
         <Bounded text={text}>
-          <p className="whitespace-pre-wrap break-words">{text}</p>
+          <p className="whitespace-pre-wrap break-words">
+            {goal && <GoalTag />}
+            {text}
+          </p>
         </Bounded>
         {imageCount > 0 && (
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -157,6 +163,7 @@ function UserBlock({
       readingKey={block.key}
       nativeEntry={block.row.id}
       clipped={block.row.clipped}
+      goal={block.goalStart}
     />
   );
 }
@@ -543,6 +550,8 @@ const BlockView = memo(function BlockView({
           <EntryContentStatus row={block.row} />
         </div>
       );
+    case "goal":
+      return <GoalEventRow block={block} />;
     case "notice":
       return (
         <div

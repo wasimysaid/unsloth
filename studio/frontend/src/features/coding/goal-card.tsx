@@ -12,7 +12,7 @@ import {
 } from "./goal";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
-import type { GoalAction } from "./run-types";
+import type { GoalAction, GoalGuidance } from "./run-types";
 import { PillButton } from "./ui";
 import { type Goal, type GoalCheck, goalActions } from "./workspace-model";
 
@@ -34,10 +34,11 @@ export function changeGoal(
   run: CodingRun,
   state: CodingRunState,
   action: "pause" | "resume" | "clear",
+  guidance?: GoalGuidance,
 ) {
   const revision = state.native?.goal_controls?.revision;
   return revision
-    ? run.changeGoal({ revision, action })
+    ? run.changeGoal({ revision, action, ...(guidance ? { guidance } : {}) })
     : Promise.resolve(false);
 }
 
@@ -165,8 +166,11 @@ export function GoalCard({
   const status = goalStatusLine(goal, now);
   const progress = goalProgress(goal);
   const buttons = goalButtons(goal, goalActions(state), panel.git !== null);
-  const checks = goal.status === "unverified" ? null : goal.checks;
   const verified = goal.status === "verified";
+  // A blocked card leads with what the agent needs; its count is in the status line.
+  const checks = goal.status === "blocked" ? [] : goal.checks;
+  const waitingReason =
+    goal.status === "blocked" || goal.status === "paused" ? goal.reason : null;
   const press = (button: GoalButton) => {
     switch (button) {
       case "pause":
@@ -175,6 +179,7 @@ export function GoalCard({
         void changeGoal(run, state, button);
         return;
       case "accept":
+        void changeGoal(run, state, "resume", { kind: "accept_alternative" });
         return;
       case "edit":
         run.draftGoal("edit");
@@ -237,25 +242,28 @@ export function GoalCard({
             </span>
           )}
         </p>
-        {goal.status === "blocked" ? (
-          (goal.need || goal.reason) && (
-            <div className="mt-1.5 flex flex-col gap-1 rounded-xl border border-foreground/6 bg-coding-amber-tint px-3 py-2.5">
-              {goal.need && (
-                <span className="break-words text-ui-13 font-semibold text-foreground">
-                  {goal.need}
-                </span>
-              )}
-              {goal.reason && (
-                <span className="whitespace-pre-wrap break-words font-sans text-ui-13 leading-4.75 text-nav-fg">
-                  {goal.reason}
-                </span>
-              )}
-            </div>
-          )
-        ) : verified ? null : (
+        {verified && (
+          <p className="text-ui-12p5 text-muted-foreground">
+            A separate review read the transcript and judged each check. It did
+            not run anything again.
+          </p>
+        )}
+        {goal.status !== "blocked" && !verified && (
           <h3 className="break-words text-[16px] font-semibold leading-5.5 tracking-[-0.005em] text-foreground">
             {goal.objective}
           </h3>
+        )}
+        {waitingReason && (
+          <p
+            className={cn(
+              "whitespace-pre-wrap break-words rounded-xl border border-foreground/6 px-3 py-2.5 font-sans text-ui-13 leading-4.75 text-nav-fg",
+              goal.status === "blocked"
+                ? "mt-1.5 bg-coding-amber-tint"
+                : "mt-1 coding-wash-faint",
+            )}
+          >
+            {waitingReason}
+          </p>
         )}
         {goal.clipped && !verified && (
           <p className="text-ui-12 text-muted-foreground">
@@ -263,7 +271,7 @@ export function GoalCard({
           </p>
         )}
       </div>
-      {checks && checks.length > 0 && (
+      {checks.length > 0 && (
         <div className={verified ? "px-4 pb-2" : "px-4 pt-2.5 pb-3"}>
           {!verified && (
             <p className="flex h-5.5 items-center justify-between text-ui-12 font-medium text-muted-foreground">
@@ -312,9 +320,14 @@ export function GoalCard({
                   {button === "pause" && (
                     <Pause className="size-2.75 fill-current" strokeWidth={0} />
                   )}
-                  {button === "accept" && goal.status === "blocked"
-                    ? goal.alternative
-                    : buttonLabel[button as Exclude<GoalButton, "accept">]}
+                  {button === "accept" &&
+                  (goal.status === "blocked" || goal.status === "paused") ? (
+                    <span className="max-w-64 truncate">
+                      {goal.alternative}
+                    </span>
+                  ) : (
+                    buttonLabel[button as Exclude<GoalButton, "accept">]
+                  )}
                 </PillButton>
               ),
             )}
