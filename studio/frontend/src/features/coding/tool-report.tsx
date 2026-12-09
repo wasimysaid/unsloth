@@ -32,6 +32,7 @@ import {
 import { boundedContentKeyDown } from "./bounded-content";
 import { FileChangeReport } from "./file-change-report";
 import type { CodingRow } from "./run-types";
+import { declined, declinedWords } from "./transcript-model";
 
 /** Expanded/collapsed choices outlive remounts (history paging, reconnect). */
 const Disclosures = createContext<Map<string, boolean> | null>(null);
@@ -389,11 +390,13 @@ export function ToolReport({
   const [open, toggle] = useDisclosure(key, false);
   const detail = useId();
   if (!tool) return null;
-  const failed = tool.status === "failed";
+  const refusal = declined(tool);
+  const words = refusal && declinedWords(refusal);
+  const failed = tool.status === "failed" && !refusal;
   const running = tool.status === "running";
   const { verb, subject } = toolLabel(tool);
   const stats = diffStats(tool);
-  const status = statusText[tool.status];
+  const status = words?.label ?? statusText[tool.status];
   const output = tool.output.replace(/\s+$/, "");
   return (
     <div
@@ -440,7 +443,11 @@ export function ToolReport({
             {tool.argument}
           </pre>
         )}
-        {tool.output_profile?.kind === "file_change" ? (
+        {words ? (
+          <p className="py-1 text-[12px] text-muted-foreground">
+            {words.sentence}
+          </p>
+        ) : tool.output_profile?.kind === "file_change" ? (
           <FileChangeReport profile={tool.output_profile} />
         ) : output ? (
           <pre
@@ -471,7 +478,20 @@ export function ToolReport({
 export function CommandOutput({ row }: { row: CodingRow }) {
   const tool = row.tool;
   if (!tool) return null;
+  const refusal = declined(tool);
+  const sentence = refusal && declinedWords(refusal)?.sentence;
   const output = tool.output.replace(/\s+$/, "");
+  if (sentence)
+    return (
+      <p
+        className="mt-2 text-[13px] text-muted-foreground"
+        data-testid="coding-tool-row"
+        data-call-id={tool.call_id}
+        data-tool-status={tool.status}
+      >
+        {sentence}
+      </p>
+    );
   return (
     <div
       className="mt-2 flex min-w-0 flex-col gap-1"

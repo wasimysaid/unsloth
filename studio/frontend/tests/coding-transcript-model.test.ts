@@ -7,6 +7,8 @@ import type { CodingRunState } from "../src/features/coding/run-session.ts";
 import type { CodingRow } from "../src/features/coding/run-types.ts";
 import {
   createTranscriptProjection,
+  declined,
+  declinedWords,
   projectTranscript,
   summarizeActivity,
   latestWindow,
@@ -178,6 +180,49 @@ test("a write plan mode refused reads as held back, not as an edit or a failure"
   assert.match(
     summarizeActivity([{ kind: "tool", key: "x", row: broken, child: null }]).text,
     /1 failed/,
+  );
+});
+
+test("a call the person denied or a plugin refused reads as such, not as a failure", () => {
+  const ended = (id: string, output: string, kind = "shell") => {
+    const row = tool(id, { kind, status: "failed" });
+    (row.tool as NonNullable<CodingRow["tool"]>).output = output;
+    return row;
+  };
+  const plain = ended("a", "Tool execution was not approved: Run this command in the project's Studio sandbox.");
+  const said = ended("b", "The user denied this tool call and said: use the test fixture instead");
+  const blocked = ended("c", "Tool execution denied: Writes outside the project are off.");
+  const broken = ended("d", "exit status 2");
+  const items = [plain, said, blocked, broken].map((row) => ({
+    kind: "tool" as const,
+    key: row.id,
+    row,
+    child: null,
+  }));
+  const summary = summarizeActivity(items);
+  assert.equal(summary.text, "Ran 1 command · 2 denied · 1 refused · 1 failed");
+  assert.equal(summary.failed, 1);
+  const words = (row: CodingRow) => {
+    const no = declined(row.tool as NonNullable<CodingRow["tool"]>);
+    return no && declinedWords(no);
+  };
+  assert.deepEqual(words(plain), { label: "You denied this", sentence: "You denied this." });
+  assert.deepEqual(words(said), {
+    label: "You denied this",
+    sentence: "You denied this and said: use the test fixture instead",
+  });
+  assert.deepEqual(words(blocked), {
+    label: "Refused",
+    sentence: "Refused without asking: Writes outside the project are off.",
+  });
+  assert.equal(words(broken), null);
+  // A lone denied command is named by what happened to it.
+  (said.tool as NonNullable<CodingRow["tool"]>).argument = "rm -rf build";
+  assert.deepEqual(
+    (({ text, command, failed }) => ({ text, command, failed }))(
+      summarizeActivity([items[1]]),
+    ),
+    { text: "You denied", command: "rm -rf build", failed: 0 },
   );
 });
 

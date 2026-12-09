@@ -174,7 +174,11 @@ DOM, and keyboard focus inside the fold opens it. The message that asked for the
 plan carries a `plan` tag (the user row before the plan's first record); the
 message that started a goal carries a `goal` tag instead. A write
 that plan mode refused reads as "n writes held back, plan mode is read-only", with
-a lock, in the activity line instead of an edit and a failure. While the decision
+a lock, in the activity line instead of an edit and a failure. In the same way a call
+the person denied counts as "n denied" and a call a plugin refused without asking as
+"n refused", never as run or failed; its row is neutral and reads "You denied this"
+(with what they typed) or "Refused" (with the plugin's reason). The wire marks all of
+these failed, so `declined` in `transcript-model.ts` reads the result Mimir wrote. While the decision
 is shown the prompt reads "Or say what to change…".
 
 **The decision** is the numbered card in the composer (`plan-decision.tsx`):

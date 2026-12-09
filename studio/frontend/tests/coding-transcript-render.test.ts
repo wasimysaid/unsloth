@@ -13,10 +13,7 @@ import * as replyProse from "../src/features/coding/reply-prose.ts";
 import type * as Transcript from "../src/features/coding/transcript.tsx";
 import type * as ToolReport from "../src/features/coding/tool-report.tsx";
 import type { CodingRow } from "../src/features/coding/run-types.ts";
-import {
-  latestWindow,
-  projectTranscript,
-} from "../src/features/coding/transcript-model.ts";
+import * as transcriptModel from "../src/features/coding/transcript-model.ts";
 import * as fileChanges from "../src/features/coding/file-changes.ts";
 import * as format from "../src/features/coding/format.ts";
 import type * as FileReport from "../src/features/coding/file-change-report.tsx";
@@ -24,6 +21,8 @@ import * as planTypes from "../src/features/coding/plan-types.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
+
+const { latestWindow, projectTranscript } = transcriptModel;
 
 // Real React, rendered on the server: actual markup, not a stub tree.
 const react = {
@@ -60,6 +59,7 @@ const fileReport = loadWithStubs<typeof FileReport>(
   stubs,
 );
 stubs["./file-change-report"] = fileReport;
+stubs["./transcript-model"] = transcriptModel;
 const toolReport = loadWithStubs<typeof ToolReport>(
   new URL("../src/features/coding/tool-report.tsx", import.meta.url),
   stubs,

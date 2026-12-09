@@ -186,9 +186,44 @@ export function activityBucket(kind: string | null | undefined): string {
       return "other";
   }
 }
-/** Plan mode refuses a write before it runs, and its result says so. */
-const heldBack = (tool: NonNullable<CodingRow["tool"]>) =>
-  tool.status === "failed" && tool.output.startsWith("Plan mode is read-only");
+/** A call that never ran because it was refused: by plan mode, by the person, or by a
+ * plugin without asking. The wire marks all three failed, so the result Mimir wrote tells them apart. */
+export type Declined = {
+  by: "plan_mode" | "you" | "plugin";
+  /** What the person typed, or the plugin's reason. */
+  reason: string | null;
+};
+const DECLINED: [prefix: string, by: Declined["by"], hasReason: boolean][] = [
+  ["Plan mode is read-only", "plan_mode", false],
+  ["The user denied this tool call and said: ", "you", true],
+  // The reason after it is the approval's own line, not the person's.
+  ["Tool execution was not approved: ", "you", false],
+  ["Tool execution denied: ", "plugin", true],
+];
+export function declined(tool: NonNullable<CodingRow["tool"]>): Declined | null {
+  if (tool.status !== "failed") return null;
+  const match = DECLINED.find(([prefix]) => tool.output.startsWith(prefix));
+  if (!match) return null;
+  const [prefix, by, hasReason] = match;
+  return {
+    by,
+    reason: (hasReason && tool.output.slice(prefix.length).trim()) || null,
+  };
+}
+/** What a declined call's row says: a short label, and the sentence it opens to. */
+export function declinedWords({ by, reason }: Declined) {
+  if (by === "you")
+    return {
+      label: "You denied this",
+      sentence: reason ? `You denied this and said: ${reason}` : "You denied this.",
+    };
+  if (by === "plugin")
+    return {
+      label: "Refused",
+      sentence: reason ? `Refused without asking: ${reason}` : "Refused without asking.",
+    };
+  return null;
+}
 const plural = (n: number, count: Count) =>
   `${n} ${n === 1 ? count.one : count.many}`;
 
@@ -199,6 +234,8 @@ export function summarizeActivity(
   let failed = 0;
   let running = 0;
   let held = 0;
+  let denied = 0;
+  let refused = 0;
   const buckets = new Map<string, number>();
   const edited = new Set<string>();
   for (const item of items) {
@@ -209,8 +246,15 @@ export function summarizeActivity(
     }
     const tool = item.row.tool;
     if (!tool) continue;
-    if (heldBack(tool)) {
+    const no = declined(tool);
+    if (no?.by === "plan_mode") {
       held++;
+      continue;
+    }
+    // A declined call never ran, so it counts only as declined.
+    if (no) {
+      if (no.by === "you") denied++;
+      else refused++;
       continue;
     }
     if (tool.status === "failed") failed++;
@@ -248,12 +292,14 @@ export function summarizeActivity(
   const shell = only?.kind === "tool" ? only.row.tool : null;
   if (shell?.display_kind === "shell" && shell.argument && !held)
     return {
-      text: "Ran",
+      text: denied ? "You denied" : refused ? "Refused" : "Ran",
       command: shell.argument.replace(/\s+/g, " ").trim(),
       heldBack: null,
       failed,
       running,
     };
+  if (denied) tools.push(`${denied} denied`);
+  if (refused) tools.push(`${refused} refused`);
   if (failed) tools.push(`${failed} failed`);
   if (tools.length) segments.push(capital(tools[0]), ...tools.slice(1));
   return {
