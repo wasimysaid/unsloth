@@ -731,7 +731,7 @@ test("the composer presents only a host-confirmed approval with the complete eff
 });
 
 test("the composer asks one question at a time with numbered options, paging and Stop", async () => {
-  const { Composer, QuestionChip } = loadQuestionCard();
+  const { Composer } = loadQuestionCard();
   const h = harness();
   try {
     await h.start({
@@ -768,16 +768,6 @@ test("the composer asks one question at a time with numbered options, paging and
     assert.doesNotMatch(html, /Stop/);
     // Waiting needs no visible status line; assistive technology still hears it.
     assert.match(html, /class="sr-only"[^>]*>Waiting for your answer</);
-    // An ordinary pending question gets no transcript marker: the native
-    // "Asking user" row and the composer already say it.
-    assert.deepEqual(questionFlow.questionsNeedingAttention(state), []);
-    // A question no longer live keeps a quiet marker, without repeating itself.
-    const stale = { ...form, status: "inactive" as const, error: "No longer live" };
-    const chip = renderToStaticMarkup(React.createElement(QuestionChip, { form: stale }));
-    assert.match(chip, /Question/);
-    assert.match(chip, /No longer live · answer unconfirmed/);
-    assert.match(chip, /title="No longer live"/);
-    assert.doesNotMatch(chip, /Which change\?|Awaiting/);
     // Nothing to carry yet: Next waits for a choice or text.
     assert.equal(questionFlow.hasAnswer(form.answers[0]), false);
     const picked = questionFlow.pickOption(form.question.questions[1], form.answers[1], "Unit");
@@ -808,9 +798,6 @@ test("tool approvals and answered questions never take the question slot", async
     assert.equal(questionFlow.composerQuestionForm(approval), null);
     const inactive = { ...state, answerForms: [{ ...form, status: "inactive" as const }] };
     assert.equal(questionFlow.composerQuestionForm(inactive), null);
-    assert.equal(questionFlow.questionsNeedingAttention(inactive).length, 1, "the marker still discloses it");
-    assert.deepEqual(questionFlow.questionsNeedingAttention(state), [], "the asked question has no marker");
-    assert.deepEqual(questionFlow.questionsNeedingAttention(answered), []);
   } finally {
     h.run.detach();
   }

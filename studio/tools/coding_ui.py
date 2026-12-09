@@ -178,8 +178,10 @@ def leave_plan_mode(page, base, identifier):
 
 
 def open_context_usage(page):
-    """Click the context ring; returns its popover (text "Context window", "N / M tokens")."""
-    page.get_by_test_id("coding-context-usage").click()
-    popover = page.get_by_role("dialog").filter(has_text="Context window")
-    _expect()(popover).to_be_visible(timeout=60000)
-    return popover
+    """Pin the status card open; returns its context footer ("Context N% · used / limit")."""
+    expand = page.get_by_role("button", name="Show workspace details", exact=True)
+    if expand.count():
+        expand.click()
+    footer = page.get_by_test_id("coding-status-card").get_by_test_id("coding-context-usage")
+    _expect()(footer).to_contain_text("Context", timeout=60000)
+    return footer

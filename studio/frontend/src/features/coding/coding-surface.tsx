@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-import { ContextUsageBar, useExternalProvidersStore } from "@/features/chat";
-import { createPortal } from "react-dom";
-import { CodingLayoutHosts } from "./coding-layout-context";
-import { codingContextUsage } from "./context-usage";
+import { useExternalProvidersStore } from "@/features/chat";
 import { Button } from "@/components/ui/button";
 import {
   AssistantRuntimeProvider,
@@ -13,7 +10,6 @@ import {
 } from "@assistant-ui/react";
 import { ArrowDown } from "lucide-react";
 import {
-  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -36,8 +32,6 @@ import { CodingModelSelector } from "./coding-model-selector";
 import { ReplyMenu } from "./model-handoff-dialog";
 import { type CodingConfiguration, studioConnectionBlockedReason } from "./model-selection";
 import { ProjectOverlapDialog } from "./project-overlap-dialog";
-import { QuestionChip } from "./question-card";
-import { questionsNeedingAttention } from "./question-flow";
 import { CodingRecoveryControls } from "./recovery-controls";
 import { useCodingPanel } from "./panel-controller";
 import { StatusCard } from "./status-card";
@@ -52,7 +46,6 @@ import {
   createCodingRun,
 } from "./run-session";
 import type { CodingRuntimeStatus } from "./runtime-maintenance";
-import { ChildActivityRows } from "./subagent-card";
 import { DisclosureMemory } from "./tool-report";
 import {
   AnswerFocus,
@@ -275,7 +268,6 @@ export function CodingSurface({
   /** A confirmed model change, remembered for the next new conversation. */
   onConfigured?: (configuration: CodingConfiguration) => void;
 }) {
-  const hosts = useContext(CodingLayoutHosts);
   const [run] = useState(() => {
     if (
       !conversationId ||
@@ -427,14 +419,6 @@ export function CodingSurface({
     state?.acceptedSubmission,
     state?.viewingEarlier,
   ]);
-  const placed = new Set<string>();
-  for (const block of blocks) {
-    if (block.kind === "child") placed.add(block.key);
-    if (block.kind === "activity")
-      for (const item of block.items)
-        if (item.kind === "tool" && item.child)
-          placed.add(`child:${item.child.handle}:${item.child.attempt}`);
-  }
   // The live tail already shows activity; otherwise a quiet working line does.
   const tail = blocks.at(-1);
   const tailStreaming =
@@ -515,16 +499,6 @@ export function CodingSurface({
   );
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      {hosts.contextUsage &&
-        createPortal(
-          <ContextUsageBar
-            {...codingContextUsage(state?.native?.usage)}
-            className="h-[calc(30px*var(--ui-space-scale,1))]"
-            compactUnknownAsIcon
-            pinOnClick
-          />,
-          hosts.contextUsage,
-        )}
       <ProjectOverlapDialog
         overlap={state?.overlapWarning?.overlap ?? null}
         disabled={Boolean(
@@ -623,21 +597,6 @@ export function CodingSurface({
                       />
                       {pendingUser && (
                         <PendingUserBlock message={pendingUser} />
-                      )}
-                      {/* The composer asks; only a question needing attention elsewhere is noted. */}
-                      {run &&
-                        state &&
-                        questionsNeedingAttention(state).map((form) => (
-                          <QuestionChip
-                            key={`${form.target.request_id}:${form.target.user_request_id}`}
-                            form={form}
-                          />
-                        ))}
-                      {run && (
-                        <ChildActivityRows
-                          view={run.childView}
-                          placed={placed}
-                        />
                       )}
                     </AnswerFocus.Provider>
                   </DisclosureMemory>
