@@ -8,6 +8,7 @@ import { type CodingInputDraft, createInputDraft } from "./input.ts";
 import type { GoalDraftValues } from "./goal.ts";
 import { handoffBlockedReason, handoffContextError } from "./model-handoff.ts";
 import { codingPlanDecisionReason, type CodingRunState } from "./run-session.ts";
+import { plainTitle } from "./plan-model.ts";
 import type { CodingMode, NativePlan } from "./plan-types.ts";
 import type { CodingConfigurationChange } from "./model-selection.ts";
 import {
@@ -479,7 +480,7 @@ export function createCodingSession(
     if (mode !== "plan" && mode !== "build")
       return reject("The current coding mode cannot be carried to another conversation.");
     const permissions = source.terminalPermissions;
-    const name = transfer.kind === "plan" ? transfer.plan.name : null;
+    const name = transfer.kind === "plan" ? plainTitle(transfer.plan.name) : null;
     const opened = await open(
       () => api.createConversation(active.cwd, { ...target, ...settings, mode }, planSource),
       "create", null,

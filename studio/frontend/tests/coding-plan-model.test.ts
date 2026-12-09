@@ -66,14 +66,16 @@ test("a numbered Delivery Plan list is a stage list too", () => {
   );
 });
 
-test("a step's label drops its trailing file chip and the dash or colon before it", () => {
+test("a step's label drops a trailing file chip only with the dash or colon that leads into it", () => {
   const plan = parsePlan(
-    "# CLI\n## Delivery\n1. **Entry point** — `textkit/__main__.py`\n2. Tests: `tests/test_cli.py`\n3. Read `a.py` and `b.py` first",
+    "# CLI\n## Delivery\n1. **Entry point** — `textkit/__main__.py`\n2. Tests: `tests/test_cli.py`\n3. Read `a.py` and `b.py` first\n4. Add unit tests in `tests/test_cli.py`\n5. `setup.py`",
   );
   assert.deepEqual(plan.stages?.map(stageLabel), [
     "Entry point",
     "Tests",
     "Read `a.py` and `b.py` first",
+    "Add unit tests in `tests/test_cli.py`",
+    "`setup.py`",
   ]);
 });
 

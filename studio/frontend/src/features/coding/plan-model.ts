@@ -159,6 +159,9 @@ const sourceExtensions = new Set(
   ),
 );
 
+/** A plan or step title as plain words: the design draws titles without code spans. */
+export const plainTitle = (title: string) => title.replaceAll("`", "");
+
 /** Inline code that reads as a project path: it has a folder or a source file extension. */
 function isPath(code: string): boolean {
   if (!/^[\w@~.\-/]+$/.test(code) || code.startsWith("-")) return false;
@@ -179,12 +182,15 @@ function stage(title: string, detail: string): PlanStage {
   return { title: stageTitle(title), detail, file };
 }
 
-/** The stage title without a trailing file chip, which views show beside it,
- * nor the dash or colon that led into the chip ("Entry point — `cli.py`"). */
+/** The stage title without a trailing file chip that a dash or colon leads
+ * into ("Entry point — `cli.py`"); views show that chip beside it. A chip that
+ * is part of the sentence ("Add tests in `tests/a.py`") stays in it. */
 export function stageLabel(stage: PlanStage): string {
   const chip = stage.file && `\`${stage.file}\``;
-  return chip && stage.title.endsWith(chip)
-    ? stage.title.slice(0, -chip.length).replace(/[\s:—–-]+$/u, "")
+  if (!chip || !stage.title.endsWith(chip)) return stage.title;
+  const lead = stage.title.slice(0, -chip.length);
+  return /[:—–-]\s*$/u.test(lead)
+    ? lead.replace(/[\s:—–-]+$/u, "")
     : stage.title;
 }
 

@@ -20,6 +20,7 @@ import {
   type PlanStage,
   type StepStatus,
   parsePlan,
+  plainTitle,
   planHistory,
   planProgress,
   stageStatuses,
@@ -424,7 +425,7 @@ export function toPlan(
       : [];
   return {
     id: plan.id,
-    title: plan.name,
+    title: plainTitle(plan.name),
     markdown: plan.markdown,
     status,
     version,
