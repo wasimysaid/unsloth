@@ -31,6 +31,7 @@ import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
 import { AgentsCard } from "./subagent-card";
 import {
+  CommandOutput,
   Fold,
   ReasoningReport,
   ToolReport,
@@ -459,12 +460,25 @@ function ActivityBlock({
             className={`min-w-0 truncate ${block.live ? "coding-shimmer" : ""}`}
           >
             {summary.text}
+            {summary.command && (
+              <>
+                {" "}
+                <span className="font-mono text-[12px] text-foreground">
+                  {summary.command}
+                </span>
+                {summary.failed > 0 && " · Failed"}
+              </>
+            )}
           </span>
         </button>
       </Arriving>
       <Fold open={open} id={rows} className="min-w-0">
         {() =>
-          block.items.map((item, index) => {
+          summary.command ? (
+            <div data-reading-key={block.items[0].key}>
+              <CommandOutput row={block.items[0].row} />
+            </div>
+          ) : block.items.map((item, index) => {
             const next = block.items[index + 1];
             return (
               <Arriving
