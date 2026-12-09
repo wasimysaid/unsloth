@@ -13,7 +13,18 @@ import {
 import type { SessionUsage } from "./command-types.ts";
 import type { GitChanges, GitWorkspace } from "./git-workspace-client.ts";
 import { goalActionDisabledReason } from "./goal.ts";
-import type { NativePlan } from "./plan-types.ts";
+import {
+  type PlanDocument,
+  type PlanHistory,
+  type PlanProgress,
+  type PlanStage,
+  type StepStatus,
+  parsePlan,
+  planHistory,
+  planProgress,
+  stageStatuses,
+} from "./plan-model.ts";
+import { type NativePlan, samePlanContent } from "./plan-types.ts";
 import { type OpenQuestionForm, openForm } from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
@@ -223,42 +234,69 @@ export function goalActions(state: CodingRunState): GoalAction[] {
 
 // Plan
 
-export type PlanStatus = "ready" | "saved" | "building" | "done" | "abandoned";
-export interface PlanStep {
-  text: string;
-  file: string | null;
-  status: "pending" | "active" | "done";
+/** A saved plan from an earlier session is still a plan awaiting review. */
+export type PlanStatus = "ready" | "building" | "done" | "abandoned";
+export interface PlanStep extends PlanStage {
+  /** From the task list while it is this plan's; null otherwise. */
+  status: StepStatus | null;
 }
 export interface Plan {
   id: string;
   title: string;
   markdown: string;
   status: PlanStatus;
-  /** Ordinal of distinct revisions; not on the wire yet. */
+  /** The current text's revision number; null while earlier history is not loaded. */
   version: number | null;
-  /** Structured steps; not on the wire yet. */
+  /** Null when the plan has no Delivery Plan stages. */
   steps: PlanStep[] | null;
+  document: PlanDocument;
+  /** Null unless the task list is this plan's stages. */
+  progress: PlanProgress | null;
+  /** Revisions oldest first, and what the user decided while it was planned. */
+  history: PlanHistory | null;
   native: NativePlan;
 }
 
 const planStatus: Record<NativePlan["status"], PlanStatus> = {
   review_pending: "ready",
-  saved_stopped: "saved",
+  saved_stopped: "ready",
   accepted: "building",
   implementing: "building",
   completed: "done",
   abandoned: "abandoned",
 };
 
-export function toPlan(plan: NativePlan | null | undefined): Plan | null {
+export function toPlan(
+  state: Pick<CodingRunState, "native" | "rows" | "older" | "viewingEarlier">,
+): Plan | null {
+  const plan = state.native?.plan;
   if (!plan) return null;
+  const status = planStatus[plan.status];
+  const document = parsePlan(plan.markdown);
+  // Version numbers count from the first revision, so they need the whole history.
+  const history =
+    state.older || state.viewingEarlier ? null : planHistory(state.rows, plan.id);
+  const current = history?.revisions
+    .filter((revision) => samePlanContent(revision.plan, plan))
+    .at(-1);
+  const statuses =
+    document.stages && (status === "building" || status === "done")
+      ? stageStatuses(document.stages, todoList(state))
+      : null;
   return {
     id: plan.id,
     title: plan.name,
     markdown: plan.markdown,
-    status: planStatus[plan.status],
-    version: null,
-    steps: null,
+    status,
+    version: current?.version ?? null,
+    steps:
+      document.stages?.map((stage, index) => ({
+        ...stage,
+        status: statuses?.[index] ?? null,
+      })) ?? null,
+    document,
+    progress: statuses ? planProgress(statuses) : null,
+    history,
     native: plan,
   };
 }
@@ -406,9 +444,8 @@ export function composerDecision(
       ? { kind: "approval", approval, form, queue }
       : { kind: "question", form, queue };
   }
-  const plan = toPlan(state.native?.plan);
-  if (plan && (plan.status === "ready" || plan.status === "saved"))
-    return { kind: "plan", plan };
+  const plan = toPlan(state);
+  if (plan?.status === "ready") return { kind: "plan", plan };
   return null;
 }
 
@@ -416,7 +453,8 @@ export function composerDecision(
 
 export type DockStrip =
   | { kind: "goal"; goal: Goal | null }
-  | { kind: "plan"; plan: Plan & { status: "building" } };
+  /** Ready: shown once the card is scrolled past. Building: tracks the steps. */
+  | { kind: "plan"; plan: Plan & { status: "ready" | "building" } };
 
 export function dockStrips(state: CodingRunState): DockStrip[] {
   const strips: DockStrip[] = [];
@@ -429,9 +467,12 @@ export function dockStrips(state: CodingRunState): DockStrip[] {
     state.reconcilingGoal
   )
     strips.push({ kind: "goal", goal });
-  const plan = toPlan(state.native?.plan);
-  if (plan?.status === "building" && !state.viewingEarlier)
-    strips.push({ kind: "plan", plan: { ...plan, status: "building" } });
+  const plan = toPlan(state);
+  if (
+    (plan?.status === "ready" || plan?.status === "building") &&
+    !state.viewingEarlier
+  )
+    strips.push({ kind: "plan", plan: { ...plan, status: plan.status } });
   return strips;
 }
 
@@ -705,7 +746,7 @@ export function deriveWorkspace(
     strips: dockStrips(state),
     decision: composerDecision(state),
     goal,
-    plan: toPlan(native?.plan),
+    plan: toPlan(state),
     subagents,
     todos,
     git,

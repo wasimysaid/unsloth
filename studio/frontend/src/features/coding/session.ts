@@ -370,9 +370,14 @@ export function createCodingSession(
     const draft = state.draft.getSnapshot();
     if (draft.text || draft.images.length || draft.reading.length)
       return reject("Send or clear your current draft before handing off.");
-    if (!target.provider || !target.model ||
-        (target.provider === native.configuration.provider && target.model === native.configuration.model))
+    // A plan may start its fresh chat on the same model; a brief exists to change models.
+    const configuration = native.configuration;
+    const sameModel = target.provider === configuration.provider && target.model === configuration.model;
+    if (!target.provider || !target.model || (sameModel && transfer.kind === "brief"))
       return reject("Choose a different model for the handoff.");
+    const settings = sameModel
+      ? { reasoning: configuration.reasoning ?? undefined, preserve_thinking: configuration.preserve_thinking ?? undefined }
+      : {};
 
     let mode = native.configuration.mode;
     let context: string;
@@ -398,7 +403,7 @@ export function createCodingSession(
       return reject("The current coding mode cannot be carried to another conversation.");
     const permissions = source.terminalPermissions;
     return open(
-      () => api.createConversation(active.cwd, { ...target, mode }, planSource),
+      () => api.createConversation(active.cwd, { ...target, ...settings, mode }, planSource),
       "create", null,
       active.cwd && permissions?.kind === "ready" ? permissions.permissions.terminal : "auto",
       context,
