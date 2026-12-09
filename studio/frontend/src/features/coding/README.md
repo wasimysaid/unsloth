@@ -158,9 +158,9 @@ derive is null and its element is hidden.
   plan to its latest revision. All three are null while older history is not
   loaded or earlier history is being read, because the count must start at the
   first revision.
-- Step progress comes only from `todoList(state)`, and only while the list is
-  this plan's stages in order (an item in progress may read as its present-tense
-  label). Otherwise steps have no status and there is no progress bar.
+- Step progress comes only from `todoList(state)`, and only while each item's
+  step is this plan's stage title, in order. Otherwise steps have no status and
+  there is no progress bar.
 - A plan saved by an earlier session (`saved_stopped`) reads as Ready for review
   with the same decision; Mimir still admits implementing it.
 
@@ -171,8 +171,9 @@ numbered steps with file chips. A long plan previews to a viewport-bounded heigh
 with a fade and opens with **Show full plan**; the whole document is always in the
 DOM, and keyboard focus inside the fold opens it. The message that asked for the
 plan carries a `plan` tag (the user row before the plan's first record). A write
-that plan mode refused reads as "n writes held back, plan mode is read-only" in
-the activity line instead of an edit and a failure.
+that plan mode refused reads as "n writes held back, plan mode is read-only", with
+a lock, in the activity line instead of an edit and a failure. While the decision
+is shown the prompt reads "Or say what to change…".
 
 **The decision** is the numbered card in the composer (`plan-decision.tsx`):
 1 **Implement** decides `implement`. 2 **Implement in a fresh chat** starts a new
@@ -220,7 +221,7 @@ cards expose `data-plan-id`, `data-plan-status` and `data-plan-view` (`preview`,
 
 ## Native questions in the composer (#237)
 
-The authoritative `state.user_request` supplies question IDs, prompts, native option
+Each pending request in `state.user_requests` supplies question IDs, prompts, native option
 labels/descriptions, and single/multiple selection. The open question is asked
 inside the composer shell (`question-card.tsx`, `question-flow.ts`), one question
 per page on the numbered option card: the prompt and its numbered options (a
@@ -351,7 +352,8 @@ record whose launch is out of view shows its row alone. The panel's **Agents**
 tab lists the chat's attempts with the same rows (`panel-agents.tsx`).
 
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
-<chat>", Stop, more actions), chips for status with running time, model,
+<chat>" with the chat's current name, Stop, more actions), chips for status
+(Waiting on you while one of its requests is pending) with running time, model,
 permissions and tokens (each hidden while unknown), the parent's task as a
 quote (the brief's Objective; "Show the whole brief" reveals the rest), the
 agent's own transcript in the main transcript's groups, a working line from its
@@ -755,7 +757,8 @@ own agents card. Lifecycle records of one attempt are deduplicated. Icons and su
 `file_change`, `file_*_search`, `web`, `status`, `mcp`, …), never tool names; unknown
 kinds are counted as tools. The summary states real counts, distinct reported
 edited paths and failures ("Thought 2 times · Ran 2 commands · 1 failed"); empty
-reasoning is skipped, nothing is invented. A group opens itself only while live; a
+reasoning is skipped, nothing is invented. A group of exactly one command names it
+("Ran `pytest -x -q`") and opens straight to its boxed output. A group opens itself only while live; a
 reader's choice wins and survives remounts. Each item expands to its actual bounded
 output, typed file-change diff and native identities.
 
@@ -845,9 +848,9 @@ turn the pill amber and name the request; a finished turn shows a green check.
 Pinned open (remembered per browser) it is a 300px card: branch with file count,
 line totals, worktree and Review; the agent's task list (native `state.todos`, the
 model's own `update_status` list: progress it reports, not verified work, shown with
-the present-tense form while in progress); subagents with their latest activity
-line while they run (native `ChildDTO.activity`; the sidebar's subagent rows show it
-too), each opening in
+the present-tense form while in progress); subagents worded as the agents card words
+them (`agentLine` and `agentIcon` in `subagent.ts`; the sidebar's subagent rows show
+the activity too), each opening in
 the side panel; and a context footer whose ring turns amber above 85% with Compact
 (the native compaction command, shown only when it can run). While the turn runs the
 footer shows the last model response's output speed (`usage.last_response`, output
