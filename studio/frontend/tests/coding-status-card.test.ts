@@ -245,6 +245,43 @@ test("a finished turn folds into summaries with Review and Commit", () => {
     /Done</,
     "no duration is claimed without turn timing",
   );
+  assert.ok(state.native);
+  const timed = {
+    ...state,
+    native: {
+      ...state.native,
+      usage: { execution: { started_at_ms: null, duration_ms: 552_000 } },
+    },
+  };
+  assert.match(render(timed, { pinned: false }), /Done · 9m</);
+  assert.match(render(timed), /Turn finished.*9m 12s/);
+});
+
+test("the running card's footer shows output speed, else the turn's time so far", () => {
+  const footer = (timing: NonNullable<NativeState["usage"]>) =>
+    render(
+      runState({}, { ...running, usage: { ...usage(500).usage, ...timing } }),
+    );
+  const started = Date.now() - 72_000;
+  assert.match(
+    footer({
+      execution: { started_at_ms: started, duration_ms: null },
+      last_response: { output_tokens: 812, duration_ms: 9400 },
+    }),
+    /Context .*50%.*86 tok\/s/,
+  );
+  assert.match(
+    footer({
+      execution: { started_at_ms: started, duration_ms: null },
+      last_response: null,
+    }),
+    /Context .*50%.*1m 1[23]s/,
+  );
+  const unknown = footer({
+    execution: { started_at_ms: null, duration_ms: null },
+    last_response: { output_tokens: 10, duration_ms: 0 },
+  });
+  assert.doesNotMatch(unknown, /tok\/s|\d+s</);
 });
 
 test("Compact shows only above 85% and only when the native command can run now", () => {

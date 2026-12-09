@@ -803,7 +803,13 @@ the present-tense form while in progress); subagents with their latest activity
 line while they run (native `ChildDTO.activity`; the sidebar's subagent rows show it
 too), each opening in
 the side panel; and a context footer whose ring turns amber above 85% with Compact
-(the native compaction command, shown only when it can run). While something waits
+(the native compaction command, shown only when it can run). While the turn runs the
+footer shows the last model response's output speed (`usage.last_response`, output
+tokens over its streaming time), else the turn's time so far. The plugin stamps a
+request's start on its own clock, so the backend adds `execution.elapsed_ms` to each
+view event and the run rebases it on the browser's clock when it arrives. A finished
+turn reads "Done · 9m" in the pill and "Turn finished 9m 12s" in the card, from
+`usage.execution.duration_ms`. While something waits
 it lists every pending request instead, and each row scrolls to and focuses the
 composer, which is the only place requests are answered. After a turn it folds into
 Review, Commit (both open Changes), goal, task and agent summaries. Values the

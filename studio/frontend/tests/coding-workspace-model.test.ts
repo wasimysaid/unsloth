@@ -16,7 +16,9 @@ import {
   panelTabId,
   toContextUsage,
   toGitSummary,
+  toTurnTiming,
 } from "../src/features/coding/workspace-model.ts";
+import { onBrowserClock } from "../src/features/coding/command-types.ts";
 import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
 
 function workspace(sources: Partial<WorkspaceSources> = {}) {
@@ -573,4 +575,44 @@ test("a file or agent opens in one tab; each New tab is its own", () => {
     panelTabId({ kind: "changes" }),
     panelTabId({ kind: "changes" }),
   );
+});
+
+test("a running request's start moves to the browser's clock; a finished one keeps only its duration", () => {
+  const running = onBrowserClock(
+    { usage: { execution: { started_at_ms: 1, duration_ms: null, elapsed_ms: 5_000 } } },
+    100_000,
+  );
+  assert.deepEqual(running.usage?.execution, { started_at_ms: 95_000, duration_ms: null });
+  const finished = onBrowserClock(
+    { usage: { execution: { started_at_ms: 1, duration_ms: 9_000 } } },
+    100_000,
+  );
+  assert.deepEqual(finished.usage?.execution, { started_at_ms: null, duration_ms: 9_000 });
+  const unannotated = onBrowserClock(
+    { usage: { execution: { started_at_ms: 1, duration_ms: null } } },
+    100_000,
+  );
+  assert.equal(unannotated.usage?.execution?.started_at_ms, null, "never mixes the plugin's clock with the browser's");
+});
+
+test("output speed comes from the last response; a missing or zero-length one shows nothing", () => {
+  assert.deepEqual(
+    toTurnTiming({
+      execution: { started_at_ms: 95_000, duration_ms: null },
+      last_response: { output_tokens: 812, duration_ms: 9_400 },
+    }),
+    { startedAt: 95_000, durationMs: null, tokensPerSecond: (812 * 1000) / 9_400 },
+  );
+  assert.equal(toTurnTiming({ last_response: { output_tokens: 5, duration_ms: 0 } }).tokensPerSecond, null);
+  assert.deepEqual(toTurnTiming(null), { startedAt: null, durationMs: null, tokensPerSecond: null });
+  const finished = workspace({
+    run: runState(
+      { completion: { request_id: "r1", stop_reason: "end", error: null } },
+      {
+        requests: [{ id: "r1", status: "completed", submission_key: null }],
+        usage: { execution: { started_at_ms: null, duration_ms: 552_000 } },
+      },
+    ),
+  });
+  assert.deepEqual(finished.pill, { kind: "finished", elapsedMs: 552_000, branch: null });
 });

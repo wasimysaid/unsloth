@@ -1009,3 +1009,47 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
             state["plan"] = {"id": "plan", "revision": "rev", "status": "review_pending", **patch}
             assert (await client.post("/api/coding/conversations", json=body)).status_code == 409
         assert all(method == "state" for method, _, _ in calls)
+
+
+@pytest.mark.asyncio
+async def test_a_running_requests_start_reaches_the_browser_as_time_elapsed(coding_app):
+    import time
+
+    app, headers = coding_app
+    started = time.time_ns() // 1_000_000 - 5_000
+    running = {"execution": {"started_at_ms": started, "duration_ms": None},
+               "last_response": {"output_tokens": 812, "duration_ms": 9400}}
+    finished = {"execution": {"started_at_ms": started, "duration_ms": 552_000}, "last_response": None}
+    events = [
+        {"type": "start", "state": {"usage": running}},
+        {"type": "usage", "usage": running, "compression": None},
+        {"type": "state", "state": {"usage": finished}},
+        {"type": "usage", "usage": {"execution": {"started_at_ms": None, "duration_ms": None}}},
+        {"type": "usage", "usage": {"execution": None, "last_response": None}},
+    ]
+    items = [{"subscription": "view", "position": n, "event": event} for n, event in enumerate(events)]
+    items.append({"subscription": "view", "position": len(items), "event": {"type": "closed"}})
+
+    class Runtime:
+        observation_epoch = "epoch"
+
+        async def configure_local_serving(self, request):
+            pass
+
+        async def subscribe(self, conversation, *, expected_generation = None):
+            queue = asyncio.Queue()
+            for item in items:
+                queue.put_nowait(json.loads(json.dumps(item)))
+            return "view", queue
+
+        async def unsubscribe(self, subscription):
+            pass
+
+    app.state.coding_runtime = Runtime()
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        response = await client.get("/api/coding/conversations/saved/events")
+    observed = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
+    elapsed = [observed[0]["state"]["usage"]["execution"].pop("elapsed_ms"),
+               observed[1]["usage"]["execution"].pop("elapsed_ms")]
+    assert all(5_000 <= value < 65_000 for value in elapsed), elapsed
+    assert observed[:-1] == events, "Only a running request gains elapsed time; nothing else changes"

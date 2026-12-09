@@ -24,13 +24,14 @@ import {
 import {
   type ReactElement,
   type ReactNode,
+  useEffect,
   useState,
   useSyncExternalStore,
 } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
-import { duration, tokenCount } from "./format";
+import { duration, shortAge, tokenCount } from "./format";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
 import type { TodoItem, TodoSnapshot } from "./todos";
@@ -42,6 +43,7 @@ import {
   type PillBranch,
   type Subagent,
   type SubagentStatus,
+  type TurnTiming,
   type WaitReason,
   deriveWorkspace,
   toApproval,
@@ -451,7 +453,7 @@ function StatusPill({
           />
           {pill.elapsedMs === null
             ? "Done"
-            : `Done · ${duration(pill.elapsedMs)}`}
+            : `Done · ${shortAge(pill.elapsedMs)}`}
         </button>,
       );
       if (pill.branch)
@@ -712,13 +714,27 @@ function compactCommand(state: CodingRunState): string | null {
   return command.name;
 }
 
+/** The running turn's time so far, ticking each second. */
+function TurnClock({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{duration(now - startedAt)}</>;
+}
+
 function ContextFooter({
   context,
   compact,
+  timing,
 }: {
   context: ContextUsage;
   compact: (() => void) | null;
+  /** While the turn runs: its output speed, else its time so far. */
+  timing: TurnTiming | null;
 }) {
+  const offerCompact = context.high && compact;
   return (
     <div
       data-testid="coding-context-usage"
@@ -739,7 +755,7 @@ function ContextFooter({
         </span>
         {` · ${tokenCount(context.used)} / ${tokenCount(context.window)}`}
       </span>
-      {context.high && compact && (
+      {offerCompact ? (
         <PillButton
           variant="secondary"
           size="sm"
@@ -748,7 +764,15 @@ function ContextFooter({
         >
           Compact
         </PillButton>
-      )}
+      ) : timing?.tokensPerSecond != null ? (
+        <span className="ml-auto pr-1.5 tabular-nums">
+          {Math.round(timing.tokensPerSecond)} tok/s
+        </span>
+      ) : timing?.startedAt != null ? (
+        <span className="ml-auto pr-1.5 tabular-nums">
+          <TurnClock startedAt={timing.startedAt} />
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -1147,7 +1171,11 @@ export function StatusCardView({
         {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
         {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
         {view.context && (
-          <ContextFooter context={view.context} compact={compact} />
+          <ContextFooter
+            context={view.context}
+            compact={compact}
+            timing={pill.kind === "working" ? view.timing : null}
+          />
         )}
       </>
     );

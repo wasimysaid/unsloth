@@ -1176,6 +1176,19 @@ def _attach_command_policy(event) -> None:
             approval["policy"] = classify(command, cwd)
 
 
+def _attach_turn_elapsed(event) -> None:
+    """A running request's start is plugin clock time, and the browser may be on
+    another machine; send how long it has run on this clock instead."""
+    if not isinstance(event, dict):
+        return
+    state = event.get("state")
+    for usage in (state.get("usage") if isinstance(state, dict) else None, event.get("usage")):
+        execution = usage.get("execution") if isinstance(usage, dict) else None
+        started = execution.get("started_at_ms") if isinstance(execution, dict) else None
+        if type(started) is int and execution.get("duration_ms") is None:
+            execution["elapsed_ms"] = max(0, time.time_ns() // 1_000_000 - started)
+
+
 @router.get("/conversations/{conversation_id}/events")
 async def conversation_events(conversation_id: str, request: Request,
                               generation: Generation):
@@ -1197,6 +1210,7 @@ async def conversation_events(conversation_id: str, request: Request,
                 yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code, "requires_reopen": item.requires_reopen}) + "\n\n"
                 return
             _attach_command_policy(item.get("event"))
+            _attach_turn_elapsed(item.get("event"))
             # Positions are only comparable within the epoch this view was opened in.
             envelope = {**item, "observation_epoch": observation_epoch}
             yield "event: view\ndata: " + json.dumps(envelope, separators = (",", ":")) + "\n\n"

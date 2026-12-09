@@ -110,8 +110,15 @@ const running: Partial<NativeState> = {
   requests: [{ id: "r1", status: "running", submission_key: null }],
   todos: tasks,
 };
-const usage = (used: number) => ({
+const usage = (
+  used: number,
+  timing: Pick<
+    NonNullable<NativeState["usage"]>,
+    "execution" | "last_response"
+  > = {},
+) => ({
   usage: {
+    ...timing,
     stale: false,
     context_window: 262_144,
     prompt_tokens: {
@@ -194,7 +201,10 @@ const finished = runState(
         completed_at: "2026-12-01T10:09:12Z",
       },
     },
-    ...usage(126_000),
+    ...usage(126_000, {
+      execution: { started_at_ms: null, duration_ms: 552_000 },
+      last_response: null,
+    }),
   },
 );
 
@@ -320,7 +330,16 @@ export const statusSections: SmokeSection[] = [
     width: 340,
     render: () => (
       <Card
-        state={runState({}, { ...running, ...usage(126_000) })}
+        state={runState(
+          {},
+          {
+            ...running,
+            ...usage(126_000, {
+              execution: { started_at_ms: Date.now() - 72_000, duration_ms: null },
+              last_response: { output_tokens: 357, duration_ms: 9_400 },
+            }),
+          },
+        )}
         children={agents}
         pinned={true}
       />

@@ -8,6 +8,7 @@ import { createChildView } from "./child-view.ts";
 import {
   type CodingCommand,
   type CommandOutcome,
+  onBrowserClock,
   parseCodingCommand,
 } from "./command-types.ts";
 import { CodingOverlapError, needsReopen } from "./errors.ts";
@@ -844,7 +845,7 @@ export function createCodingRun(
       contentAbort.abort();
       contentAbort = new AbortController();
       answersAwaitCapture = true;
-      const native = event.state as NativeState;
+      const native = onBrowserClock(event.state as NativeState, Date.now());
       if (native.info.id !== id)
         throw new Error("Native view belongs to another conversation.");
       childView.setConnected(false);
@@ -910,7 +911,7 @@ export function createCodingRun(
       });
       reconcileAction();
     } else if (event.type === "state") {
-      const native = event.state as NativeState;
+      const native = onBrowserClock(event.state as NativeState, Date.now());
       if (native.info.id !== id)
         throw new Error("Native state belongs to another conversation.");
       update({
@@ -960,7 +961,10 @@ export function createCodingRun(
           native: {
             ...state.native,
             ...("usage" in event
-              ? { usage: event.usage as NativeState["usage"] }
+              ? onBrowserClock(
+                  { usage: event.usage as NativeState["usage"] },
+                  Date.now(),
+                )
               : {}),
             ...("compression" in event
               ? { compression: event.compression as NativeState["compression"] }

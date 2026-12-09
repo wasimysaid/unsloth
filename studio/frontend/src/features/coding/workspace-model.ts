@@ -498,6 +498,30 @@ export function toContextUsage(
   };
 }
 
+// Request timing
+
+export interface TurnTiming {
+  /** When the running request started, on this browser's clock. */
+  startedAt: number | null;
+  /** How long the last request took, once it finished. */
+  durationMs: number | null;
+  /** Output speed of the last completed model response. */
+  tokensPerSecond: number | null;
+}
+
+export function toTurnTiming(
+  usage: SessionUsage | null | undefined,
+): TurnTiming {
+  const response = usage?.last_response;
+  return {
+    startedAt: usage?.execution?.started_at_ms ?? null,
+    durationMs: usage?.execution?.duration_ms ?? null,
+    tokensPerSecond: response?.duration_ms
+      ? (response.output_tokens * 1000) / response.duration_ms
+      : null,
+  };
+}
+
 // Tasks
 
 /** The agent's task list, from the harness's live state. */
@@ -535,7 +559,7 @@ export type StatusPill =
   | { kind: "goal_blocked"; reason: string | null; branch: PillBranch | null }
   | {
       kind: "finished";
-      /** Turn duration; not on the wire yet. */
+      /** How long the turn took. */
       elapsedMs: number | null;
       branch: PillBranch | null;
     };
@@ -590,6 +614,7 @@ export interface CodingWorkspaceView {
   todos: TodoSnapshot | null;
   git: GitSummary | null;
   context: ContextUsage | null;
+  timing: TurnTiming;
 }
 
 function waitReasons(state: CodingRunState, goal: Goal | null): WaitReason[] {
@@ -632,6 +657,7 @@ export function deriveWorkspace(
     finishedUnread: sources.finishedUnread,
   });
   const todos = todoList(state);
+  const timing = toTurnTiming(native?.usage);
   const branch: PillBranch | null = git?.branch
     ? {
         name: git.branch,
@@ -668,7 +694,8 @@ export function deriveWorkspace(
         ? { done: todoCounts(todos).completed, total: todos.items.length }
         : null,
     };
-  } else if (finished) pill = { kind: "finished", elapsedMs: null, branch };
+  } else if (finished)
+    pill = { kind: "finished", elapsedMs: timing.durationMs, branch };
   else pill = { kind: "idle", branch };
   return {
     status,
@@ -681,5 +708,6 @@ export function deriveWorkspace(
     todos,
     git,
     context: toContextUsage(native?.usage),
+    timing,
   };
 }
