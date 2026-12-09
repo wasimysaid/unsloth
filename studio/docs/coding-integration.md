@@ -78,7 +78,7 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 
 ### Conversations
 
-- `GET /conversations` pages through saved conversations with each chat's metadata for this account. It hides chats this account removed.
+- `GET /conversations` pages through saved conversations with each chat's metadata for this account. Each conversation reply also carries `project`: the main checkout of the repository when its `cwd` is a linked worktree (read from the worktree's Git files), otherwise its `cwd`. The chat list groups a worktree chat under that project.
 - `POST /conversations` creates a conversation. `cwd` is optional. `configuration` sets its first model and `mode`. `plan_source` implements a reviewed plan in a fresh chat.
 - `POST /conversations/{id}/open` opens a saved conversation in the current process.
 - `PATCH /conversations/{id}/meta` sets this account's `title`, `pinned`, `archived`, `unread` or `seen` for one chat.

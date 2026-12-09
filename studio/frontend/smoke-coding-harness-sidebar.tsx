@@ -427,6 +427,7 @@ function DeleteDialog({
             id: target.id,
             title: target.title ?? "",
             cwd: target.cwd,
+            project: target.cwd,
             open: false,
             status: { kind: "idle" },
             unread: false,

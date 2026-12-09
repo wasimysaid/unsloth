@@ -324,6 +324,30 @@ test("grouped by project: one group per folder, chats without one under Chats", 
   assert.equal(named("/"), "/");
 });
 
+test("a chat in a worktree sits in the group of its repository's project", () => {
+  const worktree = {
+    ...chat("w", "/work/.studio.mimir-worktrees/v2-goal"),
+    project: "/work/studio",
+  };
+  const [section] = sections([chat("a", "/work/studio"), worktree]);
+  assert.ok(section.kind === "projects");
+  assert.deepEqual(
+    section.projects.map((project) => [
+      project.name,
+      project.chats.map((row) => [row.id, row.cwd]),
+    ]),
+    [
+      [
+        "studio",
+        [
+          ["a", "/work/studio"],
+          ["w", "/work/.studio.mimir-worktrees/v2-goal"],
+        ],
+      ],
+    ],
+  );
+});
+
 test("grouped by status: needs you, running, finished, idle, leaving out empty groups", () => {
   const list = sections(
     [

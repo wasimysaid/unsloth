@@ -78,6 +78,33 @@ async def test_listed_chats_carry_default_meta_until_the_account_saves_some(chat
 
 
 @pytest.mark.asyncio
+async def test_a_chat_in_a_linked_worktree_belongs_to_the_project_of_its_repository(chats_app, tmp_path):
+    import subprocess
+
+    app, owner, _ = chats_app
+    repo, task, bare = tmp_path / "textkit", tmp_path / ".textkit.mimir-worktrees" / "v2-goal", tmp_path / "bare.git"
+    git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", "main", str(repo)], check = True)
+    subprocess.run([*git, "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "base"], check = True)
+    subprocess.run([*git, "-C", str(repo), "worktree", "add", "-q", "-b", "task", str(task)], check = True)
+    subprocess.run([*git, "clone", "-q", "--bare", str(repo), str(bare)], check = True)
+    subprocess.run([*git, "-C", str(bare), "worktree", "add", "-q", str(tmp_path / "from-bare"), "main"], check = True)
+    cwds = {"main": str(repo), "task": str(task), "from-bare": str(tmp_path / "from-bare"), "plain": str(tmp_path)}
+
+    class Checkouts(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            return {"sessions": [{"id": key, "cwd": cwd, "title": None, "live": False} for key, cwd in cwds.items()],
+                    "next_cursor": None}
+
+    app.state.coding_runtime = Checkouts()
+    async with client(app, owner) as chats:
+        listed = (await chats.get(LIST)).json()["conversations"]
+    assert {row["id"]: row["project"] for row in listed} == {
+        "main": str(repo), "task": str(repo), "from-bare": cwds["from-bare"], "plain": str(tmp_path)}
+    assert {row["id"]: row["cwd"] for row in listed} == cwds, "the chat still works in its own checkout"
+
+
+@pytest.mark.asyncio
 async def test_meta_changes_are_validated_before_anything_is_saved(chats_app):
     app, owner, _ = chats_app
     async with client(app, owner) as chats:

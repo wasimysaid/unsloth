@@ -87,6 +87,10 @@ export function chatName(
   );
 }
 
+/** The folder a chat's project group is named after; a worktree chat's is its repository's. */
+export const chatProject = (chat: CodingConversation) =>
+  chat.project ?? chat.cwd;
+
 /** A first prompt as a chat name: what was asked, without a `/plan` or `/goal` command word. */
 export function promptTitle(text: string): string | null {
   const command = parseCodingCommand(text);

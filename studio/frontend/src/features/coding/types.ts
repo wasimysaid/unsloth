@@ -8,6 +8,9 @@ import type { CodingConfigurationChange } from "./model-selection.ts";
 export interface CodingConversation {
   id: string;
   cwd: string | null;
+  /** The project folder it belongs to: the main checkout of the repository when
+   * `cwd` is a linked worktree. Read it through `chatProject`. */
+  project?: string | null;
   title?: string | null;
   /** Supervisor incarnation that actually opened this live owner (not catalog identity). */
   runtime_generation?: number;

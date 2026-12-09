@@ -25,6 +25,7 @@ from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
 from core.coding_terminals import served_url
+from core.coding_worktree import worktree_project
 from loggers import get_logger
 from models.model_load_config import ModelLoadConfig
 from utils.account_context import current_account_id
@@ -883,8 +884,8 @@ def _conversation_info(info: dict) -> dict:
         info = {**info, "title": None}
     # Managed chat directories are durable native working directories, not user projects.
     if Path(info["cwd"]).parent.resolve() == _chat_workspaces().resolve():
-        return {**info, "cwd": None}
-    return info
+        return {**info, "cwd": None, "project": None}
+    return {**info, "project": worktree_project(info["cwd"])}
 
 
 class SummaryModelTarget(BaseModel):

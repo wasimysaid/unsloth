@@ -7,7 +7,7 @@
 
 import type { ChildIdentity } from "../child-types.ts";
 import { projectName } from "../project-name.ts";
-import { chatName } from "../session.ts";
+import { chatName, chatProject } from "../session.ts";
 import type {
   CodingChatGit,
   CodingChatMeta,
@@ -78,6 +78,8 @@ export interface ChatRow {
   id: string;
   title: string;
   cwd: string | null;
+  /** The project group it sits in; see `CodingConversation.project`. */
+  project: string | null;
   open: boolean;
   status: ChatStatus;
   unread: boolean;
@@ -246,6 +248,7 @@ function chatRow(
         conversation,
       ) || "Untitled chat",
     cwd: conversation.cwd,
+    project: chatProject(conversation),
     open,
     status,
     unread,
@@ -314,8 +317,8 @@ export function sidebarSections(input: SidebarInput): SidebarSection[] {
   const byPath = new Map<string, ChatRow[]>();
   const loose: ChatRow[] = [];
   for (const chat of chats)
-    if (chat.cwd === null) loose.push(chat);
-    else byPath.set(chat.cwd, [...(byPath.get(chat.cwd) ?? []), chat]);
+    if (chat.project === null) loose.push(chat);
+    else byPath.set(chat.project, [...(byPath.get(chat.project) ?? []), chat]);
   const projects = [...byPath].map(
     ([path, members]): ProjectGroup => ({
       path,
