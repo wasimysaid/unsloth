@@ -157,6 +157,29 @@ test("summaries come from native display kinds and report failures; nothing is i
   }
 });
 
+test("a write plan mode refused reads as held back, not as an edit or a failure", () => {
+  const failed = tool("w", { kind: "file_change", status: "failed" });
+  const refused: CodingRow = {
+    ...failed,
+    tool: {
+      ...(failed.tool as NonNullable<CodingRow["tool"]>),
+      output:
+        "Plan mode is read-only: 'write_file' cannot change files until the user approves the plan.",
+    },
+  };
+  const items = [tool("r1", { kind: "file_read" }), tool("r2", { kind: "file_read" }), refused]
+    .map((row) => ({ kind: "tool" as const, key: row.id, row, child: null }));
+  const summary = summarizeActivity(items);
+  assert.equal(summary.text, "Read 2 files · 1 write held back, plan mode is read-only");
+  assert.equal(summary.failed, 0);
+  // Any other failed edit is still a failure.
+  const broken = tool("x", { kind: "file_change", status: "failed" });
+  assert.match(
+    summarizeActivity([{ kind: "tool", key: "x", row: broken, child: null }]).text,
+    /1 failed/,
+  );
+});
+
 test("semantic public answers and delegated attempts stay visible in their chronological slot", () => {
   const answer = tool("answer");
   if (answer.tool) answer.tool.semantic_content = "answer_markdown";
@@ -787,6 +810,37 @@ test("lifecycle records of one plan collapse into its proposal slot", () => {
   assert.equal(
     early.find((block) => block.kind === "plan")?.key,
     late.find((block) => block.kind === "plan")?.key,
+  );
+});
+
+test("the message that asked for a plan reads as a plan request, and revisions are numbered from the start", () => {
+  const ask: CodingRow = { id: "ask", kind: "user", text: "Plan it", request_id: "plan-request" };
+  const feedback: CodingRow = { id: "more", kind: "user", text: "Also subtract", request_id: "again" };
+  const rows = [
+    ask,
+    planRow("one", "review_pending", "# Calculator\n\nAdd."),
+    feedback,
+    planRow("two", "review_pending", "# Calculator\n\nAdd and subtract."),
+  ];
+  const projection = createTranscriptProjection();
+  // The request reads as a plain message until its plan arrives.
+  const before = projection.project(rows.slice(0, 1), latestWindow(null));
+  assert.equal(before[0].kind === "user" && before[0].mode, undefined);
+  const blocks = projection.project(rows, latestWindow(null));
+  assert.deepEqual(
+    blocks.map((block) => (block.kind === "user" ? block.mode ?? "message" : block.kind)),
+    ["plan", "plan", "message", "plan"],
+  );
+  assert.deepEqual(
+    blocks.flatMap((block) => (block.kind === "plan" ? [block.version] : [])),
+    [1, 2],
+  );
+  // With saved history before these rows, the numbering is unknown.
+  assert.deepEqual(
+    projectTranscript(rows, latestWindow(null, true)).flatMap((block) =>
+      block.kind === "plan" ? [block.version] : [],
+    ),
+    [null, null],
   );
 });
 

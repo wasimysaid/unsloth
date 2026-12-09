@@ -282,26 +282,106 @@ test("an open question asks in the composer before a plan decision", () => {
   );
 });
 
-test("a plan awaiting review is a composer decision; a plan being built is a strip", () => {
+test("a plan awaiting review is a composer decision and a ready strip; a plan being built is a building strip", () => {
+  // A plan saved by an earlier session reads as one awaiting review.
   for (const status of ["review_pending", "saved_stopped"] as const) {
     const view = workspace({ run: runState({}, { plan: plan(status) }) });
     assert.equal(view.decision?.kind, "plan", status);
-    assert.equal(view.strips.length, 0, status);
+    assert.equal(view.plan?.status, "ready", status);
+    assert.deepEqual(
+      view.strips.map((strip) => strip.kind === "plan" && strip.plan.status),
+      ["ready"],
+      status,
+    );
   }
   for (const status of ["accepted", "implementing"] as const) {
     const view = workspace({ run: runState({}, { plan: plan(status) }) });
     assert.equal(view.decision, null, status);
     assert.deepEqual(
-      view.strips.map((strip) => strip.kind),
-      ["plan"],
+      view.strips.map((strip) => strip.kind === "plan" && strip.plan.status),
+      ["building"],
       status,
     );
   }
-  const view = workspace({
-    run: runState({}, { plan: plan("review_pending") }),
+  for (const status of ["completed", "abandoned"] as const)
+    assert.deepEqual(workspace({ run: runState({}, { plan: plan(status) }) }).strips, []);
+  const reading = workspace({
+    run: runState({ viewingEarlier: true }, { plan: plan("implementing") }),
   });
-  assert.equal(view.plan?.version, null, "version is not on the wire");
-  assert.equal(view.plan?.steps, null, "steps are not on the wire");
+  assert.deepEqual(reading.strips, []);
+});
+
+const stagedPlan = (
+  status: NativePlan["status"],
+  markdown = "# Export\n## Delivery Plan\n### 1. Merge `export/merge.py`\n### 2. Convert\nIn `export/gguf.py`.\n### 3. Test\n",
+): NativePlan => ({ ...plan(status), markdown, revision: `${status}:${markdown.length}` });
+const planRow = (id: string, record: NativePlan): CodingRow => ({
+  id,
+  kind: "plan",
+  text: "",
+  plan: record,
+});
+
+test("the plan's version counts its revisions, and is unknown while earlier history is not loaded", () => {
+  const first = stagedPlan("review_pending", "# Export\n## Summary\nFirst.");
+  const second = stagedPlan("review_pending");
+  const rows: CodingRow[] = [
+    { id: "u1", kind: "user", text: "Plan the export" },
+    planRow("p1", first),
+    { id: "u2", kind: "user", text: "Use the converter" },
+    planRow("p2", second),
+  ];
+  const view = workspace({ run: runState({ rows }, { plan: second }) });
+  assert.equal(view.plan?.version, 2);
+  assert.deepEqual(
+    view.plan?.history?.revisions.map(({ version, feedback }) => [version, feedback]),
+    [
+      [1, null],
+      [2, "Use the converter"],
+    ],
+  );
+  assert.deepEqual(
+    view.plan?.steps?.map(({ title, file, status }) => [title, file, status]),
+    [
+      ["Merge `export/merge.py`", "export/merge.py", null],
+      ["Convert", "export/gguf.py", null],
+      ["Test", null, null],
+    ],
+  );
+  const partial = workspace({ run: runState({ rows, older: true }, { plan: second }) });
+  assert.equal(partial.plan?.version, null);
+  assert.equal(partial.plan?.history, null);
+  const noStages = workspace({ run: runState({}, { plan: plan("review_pending") }) });
+  assert.equal(noStages.plan?.steps, null);
+  assert.equal(noStages.plan?.progress, null);
+});
+
+test("while the plan is built, its steps tick off from the task list", () => {
+  const building = stagedPlan("implementing");
+  const rows = [
+    planRow("p1", stagedPlan("review_pending")),
+    planRow("p2", building),
+    statusReport(
+      "Status updated (3 items):\n1. [x] Merge `export/merge.py`\n2. [>] Converting\n3. [ ] Test",
+    ),
+  ];
+  const view = workspace({ run: runState({ rows }, { plan: building }) });
+  assert.deepEqual(
+    view.plan?.steps?.map((step) => step.status),
+    ["done", "active", "pending"],
+  );
+  assert.deepEqual(view.plan?.progress, { total: 3, done: 1, active: 1, step: 2 });
+  const other = workspace({
+    run: runState(
+      { rows: [planRow("p2", building), statusReport("Status updated (1 items):\n1. [>] Something else")] },
+      { plan: building },
+    ),
+  });
+  assert.equal(other.plan?.progress, null);
+  assert.deepEqual(
+    other.plan?.steps?.map((step) => step.status),
+    [null, null, null],
+  );
 });
 
 test("a blocked goal waits on the user with its reason and no invented fix", () => {

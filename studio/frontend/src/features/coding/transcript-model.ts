@@ -15,11 +15,13 @@ import { pendingImageCount } from "./pending-submission.ts";
  * window ends before newer history or running work, so its last turn may be
  * unfinished. */
 export type TranscriptWindow =
-  | { kind: "latest"; activeRequest: string | null }
+  /** `older`: saved history exists before these rows. */
+  | { kind: "latest"; activeRequest: string | null; older: boolean }
   | { kind: "historical"; trimmed: boolean };
 export const latestWindow = (
   activeRequest: string | null = null,
-): TranscriptWindow => ({ kind: "latest", activeRequest });
+  older = false,
+): TranscriptWindow => ({ kind: "latest", activeRequest, older });
 export const transcriptWindow = (
   state: CodingRunState | null,
 ): TranscriptWindow =>
@@ -28,7 +30,7 @@ export const transcriptWindow = (
         kind: "historical",
         trimmed: state.newer || Boolean(state.native?.active_request),
       }
-    : latestWindow(state?.native?.active_request ?? null);
+    : latestWindow(state?.native?.active_request ?? null, state?.older);
 
 export interface PendingUserMessage {
   key: string;
@@ -77,7 +79,8 @@ export interface ActivitySummary {
   running: number;
 }
 export type TranscriptBlock =
-  | { kind: "user"; key: string; row: CodingRow }
+  /** `plan`: the message a plan answered. */
+  | { kind: "user"; key: string; row: CodingRow; mode?: "plan" }
   | {
       kind: "prose";
       key: string;
@@ -97,6 +100,8 @@ export type TranscriptBlock =
       plan: NativePlan;
       /** A later record of the same plan carries different text. */
       superseded: boolean;
+      /** Its revision number; null unless the rows start at the beginning. */
+      version: number | null;
     }
   | { kind: "notice"; key: string; row: CodingRow }
   | { kind: "content_ref"; key: string; row: CodingRow }
@@ -168,6 +173,9 @@ export function activityBucket(kind: string | null | undefined): string {
       return "other";
   }
 }
+/** Plan mode refuses a write before it runs, and its result says so. */
+const heldBack = (tool: NonNullable<CodingRow["tool"]>) =>
+  tool.status === "failed" && tool.output.startsWith("Plan mode is read-only");
 const plural = (n: number, count: Count) =>
   `${n} ${n === 1 ? count.one : count.many}`;
 
@@ -177,6 +185,7 @@ export function summarizeActivity(
   let thoughts = 0;
   let failed = 0;
   let running = 0;
+  let held = 0;
   const buckets = new Map<string, number>();
   const edited = new Set<string>();
   for (const item of items) {
@@ -187,6 +196,10 @@ export function summarizeActivity(
     }
     const tool = item.row.tool;
     if (!tool) continue;
+    if (heldBack(tool)) {
+      held++;
+      continue;
+    }
     if (tool.status === "failed") failed++;
     if (tool.status === "running") running++;
     const bucket = activityBucket(tool.display_kind);
@@ -215,6 +228,8 @@ export function summarizeActivity(
       bucket === "status" && n === 1 ? verb : `${verb} ${plural(n, count)}`,
     );
   }
+  if (held)
+    tools.push(`${plural(held, { one: "write", many: "writes" })} held back, plan mode is read-only`);
   if (failed) tools.push(`${failed} failed`);
   if (tools.length) segments.push(capital(tools[0]), ...tools.slice(1));
   return {
@@ -248,8 +263,11 @@ function reusable(prior: TranscriptBlock | undefined, next: TranscriptBlock) {
       prior.kind === "plan" &&
       prior.row === next.row &&
       prior.plan === next.plan &&
-      prior.superseded === next.superseded
+      prior.superseded === next.superseded &&
+      prior.version === next.version
     );
+  if (next.kind === "user")
+    return prior.kind === "user" && prior.row === next.row && prior.mode === next.mode;
   return (
     prior.row === next.row &&
     (next.kind !== "prose" ||
@@ -369,6 +387,13 @@ export function projectTranscript(
         else if (text.endsWith("\n" + proposal))
           reply.text = text.slice(0, -proposal.length).trimEnd();
       }
+      // The message before a plan's first record is the one that asked for it.
+      for (let index = blocks.length - 1; known === undefined && index >= 0; index--) {
+        const block = blocks[index];
+        if (block.kind !== "user") continue;
+        blocks[index] = { ...block, mode: "plan" };
+        break;
+      }
       // A stable slot per plan revision: later lifecycle records never remount it.
       const revision = revisions.get(row.plan.id) ?? 0;
       blocks.push({
@@ -377,6 +402,7 @@ export function projectTranscript(
         row,
         plan: row.plan,
         superseded: false,
+        version: window.kind === "latest" && !window.older ? revision + 1 : null,
       });
       plans.set(row.plan.id, blocks.length - 1);
     } else if (row.kind === "user") {
@@ -467,7 +493,9 @@ export function createTranscriptProjection() {
     a?.kind === b.kind &&
     (a.kind === "historical"
       ? b.kind === "historical" && a.trimmed === b.trimmed
-      : b.kind === "latest" && a.activeRequest === b.activeRequest);
+      : b.kind === "latest" &&
+        a.activeRequest === b.activeRequest &&
+        a.older === b.older);
   return {
     project(next: readonly CodingRow[], window: TranscriptWindow) {
       if (next === rows && same(shown, window)) return blocks;
