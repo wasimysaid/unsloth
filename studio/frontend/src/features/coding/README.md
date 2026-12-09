@@ -167,13 +167,18 @@ derive is null and its element is hidden.
   the task list. A plan without stages has no steps; its sections show instead.
   A step's file is the first inline-code path in its title, else its body (a
   folder, or a source file extension). "names n files" counts those paths.
-- The version and the revision history count distinct plan text among the
-  loaded rows' plan records (lifecycle records repeat their revision). The cause
-  of a revision is the user's last message before it. "Decided along the way" is
-  the user's answers to the agent's questions from the message that started the
-  plan to its latest revision. All three are null while older history is not
-  loaded or earlier history is being read, because the count must start at the
-  first revision.
+- The version is the harness's `state.plan.version` (1 for a plan's first
+  proposal, plus one per proposal that replaced it under review); none is shown
+  when it is missing. The revisions are the distinct plan text among the loaded
+  rows' plan records up to the current text (lifecycle records repeat their
+  revision), numbered back from that version. The cause of a revision is the
+  user's last message before it. "Decided along the way" is each question the
+  agent asked from the message that started the plan to its latest revision, with
+  the chosen options' labels and any typed text (`answeredQuestions`, pairing the
+  answer row's `answers` with its `questions` by position), as far as the rows are
+  loaded. An answer saved before the harness kept its questions is left out there;
+  in the transcript it reads "Answered" with the answer, where an answer with its
+  questions reads each question followed by what was picked or typed.
 - Step progress comes only from `todoList(state)`, and only while each item's
   step is this plan's stage title, in order. Otherwise steps have no status and
   there is no progress bar.
@@ -181,7 +186,7 @@ derive is null and its element is hidden.
   with the same decision; Mimir still admits implementing it.
 
 **In the transcript** (`plan-card.tsx`) the current plan is a document card: a
-`Plan · status · v2` header with Open in panel, Copy and a menu (Copy plan file
+`Plan · status · v2` header (the version only on the current plan's card) with Open in panel, Copy and a menu (Copy plan file
 path, when the plan has one), then the title, the meta line, each section, and the
 numbered steps with file chips. A long plan previews to a viewport-bounded height
 with a fade and opens with **Show full plan**; the whole document is always in the
@@ -209,10 +214,13 @@ n steps · Implement" once its card has scrolled up out of view; while it is
 built, "Building · current step · progress · 2/4" opens the Plan tab.
 
 **The Plan tab** (`panel-plan.tsx`) shows the title with Ready, Building, Done or
-Abandoned; while building, progress and "Step 2 of 4 · v2 approved by you"; the
-steps with their status, file and "in progress"; the revisions newest first with
-the feedback that caused each and **Compare with v1** (a line diff of the two
-records); and "Decided along the way".
+Abandoned; while building, progress and "Step 2 of 4 · v2 approved by you at 10:24"
+(the first accepting record's `at`); the steps with their status, file and "in
+progress"; the revisions newest first with the feedback that caused each, its time
+("Your feedback · 10:20", else when the revision was proposed) and **Compare with
+v1** (a line diff of the two records); and "Decided along the way". Times come only
+from saved rows' `at`; a live row's is null and hides the time. Steps show no time:
+the task list carries none.
 
 One plan identity reads in one place. Mimir records each lifecycle step (saved,
 accepted, implementing, implemented) as another plan entry, often under a new
@@ -336,7 +344,8 @@ The permissions control in the composer footer, after the project and branch
 `GET/PUT /api/coding/conversations/{id}/permissions`
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
 then "Ask before edits", else the terminal mode. The backend runs the terminal
-plugin's own `permissions` command (an empty tail reads, a JSON tail changes) and
+plugin's own command by its qualified name, `studio.sandbox-terminal:permissions`
+(an empty tail reads, a JSON tail changes), and
 reads back the JSON it displays; without the plugin a read is all `null` and a
 change is refused.
 
@@ -394,7 +403,8 @@ the status card's waiting rows, a compact sidebar row) read `agentTitle`
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 <chat>" with the chat's current name, Stop, more actions), chips for status
 (Waiting on you while one of its requests is pending) with running time, model,
-permissions and tokens (each hidden while unknown), the parent's task as a
+"Read-only" (only when the harness reports `can_modify_workspace: false`) and
+tokens (each hidden while unknown), the parent's task as a
 quote (the brief's Objective; "Show the whole brief" reveals the rest), the
 agent's own transcript in the main transcript's groups, a working line from its
 activity, its retained final report or error, and a small composer. Stop and the
@@ -632,9 +642,11 @@ verified; one without it reads "Goal ended". `goal.ts` derives what each phase s
 Reopening never resumes work, Pause is not Stop, and Clear does not delete history.
 
 Goal changes arrive as transcript rows (`kind:"goal"`, `goal_event`) with empty text.
-`goal-events.ts` writes each as one quiet line with its time (started, edited by you,
-paused, resumed, check met, blocked, alternative accepted, turn limit reached,
-verified, cleared), and marks the user's message that started a goal with a `goal`
+`goal-events.ts` writes each as one quiet line (started, edited by you, paused,
+resumed, check met, blocked, alternative accepted, turn limit reached, verified,
+cleared) with the row's `at`, the time its entry was saved; a live row has none and
+shows no time. A met check in the running or paused card shows the time of the saved
+change whose review met it (`checkTimes`, matched by the check's text). It marks the user's message that started a goal with a `goal`
 chip: the harness runs the objective as that message, next to the `started` row.
 
 `POST /conversations/{id}/goal` forwards `{revision, action, objective?, done_when?,
@@ -668,7 +680,9 @@ identity/name, **not arguments**. Reload/reopen retains uncertainty. A fresh ato
 view must reconstruct before the read-only command receipt lookup can resolve that
 exact outcome. An incomplete/missing receipt (including runtime loss) remains unknown
 and blocks another mutation; **Check again** only reads again. No command is
-replayed and receipt storage does not promise generic exactly-once execution.
+replayed: every run sends a fresh operation ID, and if Mimir still answers that an
+ID already ran, the backend returns that run's receipt instead. Receipt storage does
+not promise generic exactly-once execution.
 
 The footer ring uses native current-session prompt/turn observations; clicking it
 shows used / window / remaining tokens, labeled estimated or stale where native says
@@ -717,8 +731,9 @@ lines (the line numbers, Shift with the arrow keys, or a text drag) offers
 "Add to chat" (Cmd or Ctrl+L) and "Ask". Both append an `@path:44-46` reference to
 the composer draft; Ask leaves focus in the composer. Lines picked only on the
 removed side are written as removed lines. A file tab opened with a line pages
-to that line and centres it. The pulsing "being written" dot has no data yet:
-the run state carries no target path for a running edit.
+to that line and centres it. A pulsing green dot marks each file a running
+`write_file` or `edit_file` call is writing (`tool.target_path` of live running
+rows, `filesBeingWritten`); the harness sends no path for anything else.
 
 Changes shows "branch into base branch", the file count and `+/−` totals, one
 row per file and the unified diff of the open row, which takes the same line
@@ -953,15 +968,18 @@ harness does not report stay hidden. Selectors: `coding-status-pill` and
 `coding-status-card` (both with `data-status`), `coding-status-agent`,
 `coding-status-request`, `coding-context-usage`, `coding-background-terminal`.
 
-Background lists the commands the model left running (`shell` runs that yielded),
-from `GET /api/coding/conversations/{id}/terminals`. The harness pushes nothing, so
+Background lists the commands any agent of the chat left running (`shell` runs that
+yielded), the main agent's and every subagent's the harness still holds, from
+`GET /api/coding/conversations/{id}/terminals`. A subagent's row names it after the
+command (`agent.handle`, named by the shared subagent rule); the design's rows have
+no owner slot. Studio shows no ended commands, so it reads no `termination_reason`. The harness pushes nothing, so
 `background-terminals.ts` reads the list every 2 seconds only while the card is
 open and a run is active or a command still runs (`keepPolling`). Finished
 commands leave the list. While the agent works each row shows the command's first
 line, then the local address its output printed (the backend reads each running
 command's last 4 KiB, `core/coding_terminals.py`) with a globe that opens it in the
 panel's Browser tab, else how long it has run. After a turn the rows read "still
-running" with Stop (`POST .../terminals/{launch_id}/stop`), which shows a spinner
+running" with Stop (`POST .../terminals/{launch_id}/stop`, whichever agent owns it), which shows a spinner
 until the harness confirms the processes are gone, then the row leaves; a refusal
 raises a toast.
 
@@ -1069,14 +1087,16 @@ Rows keep `data-conversation-id`, `aria-current`, `aria-busy` and the cwd title.
 F2 or **Rename** in the right-click menu renames a row in place (Enter saves, Esc
 cancels). The menu shows only what applies: **Copy branch name** with a known
 branch, **Open folder** where the host can open a file manager for this user,
-and **Remove from list…**. Removing refuses while the chat works, releases its
-native owner and hides it from this account's list; its saved history stays,
-because Mimir cannot delete a session yet, and the dialog says so. The backend's
-reply carries `history: "kept"`; the session delete goes in
-`delete_conversation` in `routes/coding.py` once the harness has one, and the
-reply and the dialog's wording change with it. When the chat runs in a task
-worktree the dialog offers to remove it through the Git plugin; uncommitted work
-needs a second, explicit discard. The first header carries
+and **Delete chat…**. The dialog reads "Delete this chat?" and, when the chat runs
+in a task worktree, offers to remove it through the Git plugin; uncommitted work
+needs a second, explicit discard. Deleting refuses while the chat works. Otherwise
+the backend removes the worktree when asked, closes the chat and asks the harness
+to delete its history (`delete`). The row leaves only when that succeeds; a chat
+already gone counts as deleted. A chat another window or app still has open is
+refused (`busy`): the dialog says "This chat is open elsewhere" with Close only.
+The harness answers `busy` only to the delete itself, and Git is reached only
+through the open chat, so a worktree removal asked for in the same delete has
+already happened by then; nothing else changes before the harness accepts. The first header carries
 **Display options** and **New conversation**; the list reads history again when
 the window regains focus. Clicking the **Coding** row while already on the route
 also starts a new conversation, which is the way in from the icon rail.

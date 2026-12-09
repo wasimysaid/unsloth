@@ -43,6 +43,7 @@ import {
   useBackgroundTerminals,
 } from "./status-background";
 import { agentIcon, agentLine, agentTitle } from "./subagent";
+import { useElapsed } from "./subagent-card";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
 import {
@@ -268,6 +269,29 @@ function BranchSegment({
   );
 }
 
+/** A running agent's time keeps counting between the harness's reports. */
+function AgentElapsed({
+  agent,
+  compact,
+}: { agent: Subagent; compact: boolean }) {
+  const elapsed = useElapsed(
+    agent.elapsedMs,
+    agent.status === "running" || agent.status === "waiting",
+  );
+  return elapsed === null ? null : (
+    <span
+      className={cn(
+        "shrink-0 text-muted-foreground",
+        compact
+          ? "text-[11.5px]"
+          : "text-[12px] group-hover/agent:hidden group-focus-visible/agent:hidden",
+      )}
+    >
+      {duration(elapsed)}
+    </span>
+  );
+}
+
 function AgentRows({
   agents,
   compact,
@@ -291,7 +315,7 @@ function AgentRows({
       <StatusIcon kind={agentIcon[agent.status]} />
       <span
         className={cn(
-          "shrink-0 font-semibold text-foreground",
+          "min-w-0 truncate font-semibold text-foreground",
           compact ? "text-[12.5px]" : "text-[13px]",
         )}
       >
@@ -305,18 +329,7 @@ function AgentRows({
       >
         {agentLine(agent)}
       </span>
-      {agent.elapsedMs !== null && (
-        <span
-          className={cn(
-            "shrink-0 text-muted-foreground",
-            compact
-              ? "text-[11.5px]"
-              : "text-[12px] group-hover/agent:hidden group-focus-visible/agent:hidden",
-          )}
-        >
-          {duration(agent.elapsedMs)}
-        </span>
-      )}
+      <AgentElapsed agent={agent} compact={compact} />
       {!compact && (
         <span
           aria-hidden={true}
@@ -1136,7 +1149,12 @@ function FinishedCard({
               {tokens !== null && <Aside>· {tokenCount(tokens)} tokens</Aside>}
             </SummaryRow>
           ) : null}
-          {background && <StillRunningRows background={background} />}
+          {background && (
+            <StillRunningRows
+              background={background}
+              owners={ownerNames(view)}
+            />
+          )}
         </div>
       ) : null}
     </>
@@ -1144,6 +1162,12 @@ function FinishedCard({
 }
 
 // The card
+
+/** Each subagent's name by handle, for the commands it started. */
+const ownerNames = (view: CodingWorkspaceView) =>
+  new Map(
+    view.subagents.map((agent) => [agent.identity.handle, agentTitle(agent)]),
+  );
 
 export function StatusCardView({
   view,
@@ -1210,7 +1234,12 @@ export function StatusCardView({
         <BranchSection git={view.git} onCollapse={collapse} />
         {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
         {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
-        {background && <BackgroundSection terminals={background.terminals} />}
+        {background && (
+          <BackgroundSection
+            terminals={background.terminals}
+            owners={ownerNames(view)}
+          />
+        )}
         {view.context && (
           <ContextFooter
             context={view.context}

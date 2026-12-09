@@ -105,8 +105,6 @@ export type TranscriptBlock =
       plan: NativePlan;
       /** A later record of the same plan carries different text. */
       superseded: boolean;
-      /** Its revision number; null unless the rows start at the beginning. */
-      version: number | null;
     }
   | { kind: "notice"; key: string; row: CodingRow }
   | {
@@ -232,9 +230,9 @@ export type Declined = {
 const DECLINED: [prefix: string, by: Declined["by"], hasReason: boolean][] = [
   ["Plan mode is read-only", "plan_mode", false],
   ["The user denied this tool call and said: ", "you", true],
-  // The reason after it is the approval's own line, not the person's.
-  ["Tool execution was not approved: ", "you", false],
+  ["The user denied this tool call.", "you", false],
   ["Tool execution denied: ", "plugin", true],
+  ["Shell launch refused: ", "plugin", true],
 ];
 export function declined(tool: NonNullable<CodingRow["tool"]>): Declined | null {
   if (tool.status !== "failed") return null;
@@ -372,8 +370,7 @@ function reusable(prior: TranscriptBlock | undefined, next: TranscriptBlock) {
       prior.kind === "plan" &&
       prior.row === next.row &&
       prior.plan === next.plan &&
-      prior.superseded === next.superseded &&
-      prior.version === next.version
+      prior.superseded === next.superseded
     );
   if (next.kind === "user")
     return prior.kind === "user" && prior.row === next.row && prior.tag === next.tag;
@@ -511,7 +508,6 @@ export function projectTranscript(
         row,
         plan: row.plan,
         superseded: false,
-        version: window.kind === "latest" && !window.older ? revision + 1 : null,
       });
       plans.set(row.plan.id, blocks.length - 1);
     } else if (row.goal_event) {

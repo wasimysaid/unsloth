@@ -34,7 +34,7 @@ Every route below is under `/api/coding` and needs a signed-in Studio account. `
 
 ### Runtime
 
-- `GET /runtime` reads the process state without starting Mimir. It adds `terminal_permissions_available` once Studio has checked the terminal plugin.
+- `GET /runtime` reads the process state without starting Mimir. It adds `terminal_permissions` (`available`, `plugin_outdated` or `unavailable`) once Studio has checked the terminal plugin.
 - `POST /runtime/restart` restarts Mimir for every hosted conversation. The body must be `{"scope":"all_hosted_conversations"}`.
 
 ### Projects and files
@@ -120,14 +120,14 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 ### Commands and Git
 
 - `GET /conversations/{id}/commands` lists the slash commands the conversation offers.
-- `POST /conversations/{id}/commands` (G) runs one command by `operation_id`, `name` and `tail`.
+- `POST /conversations/{id}/commands` (G) runs one command by `operation_id`, `name` and `tail`. A short name two plugins register is refused with 400 and Mimir's message naming the qualified forms (`ambiguous_command`). An `operation_id` Mimir already ran is never run again: the backend reads its receipt and answers with its result or error (504 while it is still running).
 - `GET /conversations/{id}/commands/{operation_id}` reads a command's receipt after an uncertain reply.
 - `POST /conversations/{id}/commit-message` drafts a commit message with the conversation's loaded local model, outside the conversation.
 
 ### Background commands
 
-- `GET /conversations/{id}/terminals` (G) lists the commands the model left running in the background. Each running one carries `url`, the local address its recent output names, else `null`.
-- `POST /conversations/{id}/terminals/{launch_id}/stop` (G) stops one and replies once its processes are gone. A command that already ended is 404.
+- `GET /conversations/{id}/terminals` (G) lists the commands every agent of the conversation left running in the background, each with the harness's `agent` (`main` or the subagent's `handle`). Each running one carries `url`, the local address its recent output names, else `null`.
+- `POST /conversations/{id}/terminals/{launch_id}/stop` (G) stops one, whichever agent started it, and replies once its processes are gone. A command that already ended is 404.
 
 ### Subagents
 
@@ -232,13 +232,13 @@ Every other case runs the command in the OS sandbox with the checkout as its roo
 
 ### Permissions
 
-`GET /conversations/{id}/permissions` and `PUT /conversations/{id}/permissions` call the `terminal_permissions` method of `studio.frontend`. The terminal plugin keeps these settings per session in its `permissions` command. `PUT` takes at least one of three fields:
+`GET /conversations/{id}/permissions` and `PUT /conversations/{id}/permissions` run the terminal plugin's command by its qualified name, `studio.sandbox-terminal:permissions`, through `studio.frontend`'s `command` method, so another plugin's `permissions` command cannot take it over. The plugin keeps a chat's choices across restarts until they are back at the defaults. `PUT` takes at least one of three fields:
 
 - `terminal` is `ask`, `auto`, `off` or `full`.
 - `edits` is `ask` or `allow`. With `ask`, every `edit_file` and `write_file` call raises a tool approval. The default is `allow`.
 - `allow_edits_until_goal_ends` set to true lets edits through until the active goal ends. It fails when no goal is active.
 
-Before a conversation exists, the composer reads `terminal_permissions_available` from `GET /runtime` to decide whether to show the picker.
+Before a conversation exists, the composer reads `terminal_permissions` from `GET /runtime` to decide whether to show the picker. With `plugin_outdated` (the package is installed but older than 0.4.0 or not compatible with this Mimir), the picker's place reads "Terminal plugin needs updating", on the landing and in a chat.
 
 ## Operator notes
 
@@ -260,9 +260,9 @@ A restart asks Mimir to drain every hosted conversation, and Mimir refuses while
 
 Studio reads Git for a project chat through the `git-workspace` command. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. Its draft button appears only while the conversation uses a Studio local model and no request runs.
 
-### Remove a chat
+### Delete a chat
 
-`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes the chat, hides it from this account's list and replies `{"ok": true, "history": "kept"}`. Mimir cannot delete a session yet, so the saved history stays.
+`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio resets the chat's terminal permissions to the defaults, closes it and calls Mimir's `delete`, which removes its saved history for every account (Mimir's history is shared). The reply is `{"ok": true}`, also for a chat already deleted. A chat another Mimir process has open is not deleted: `{"ok": false, "code": "busy", "message": ...}`. Git and the terminal plugin act before the close because they need the open session, so a `busy` refusal comes after any worktree removal and permission reset.
 
 ### Files
 

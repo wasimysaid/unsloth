@@ -91,8 +91,7 @@ function agent(
     model: null,
     tokens: null,
     elapsedMs: 38_000,
-    startedAt: null,
-    permissions: null,
+    readOnly: false,
   };
 }
 
@@ -404,16 +403,21 @@ function Legend() {
   );
 }
 
-function DeleteDialog({ discard }: { discard: boolean }) {
+/** The dialog as it opens, or after Delete met `refusal`. */
+function DeleteDialog({
+  refusal,
+}: {
+  refusal: "uncommitted_changes" | "busy" | null;
+}) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!(discard && container)) return;
+    if (!(refusal && container)) return;
     const timer = setTimeout(() => {
       for (const button of container.querySelectorAll("button"))
-        if (button.textContent === "Remove") button.click();
+        if (button.textContent === "Delete") button.click();
     }, 100);
     return () => clearTimeout(timer);
-  }, [discard, container]);
+  }, [refusal, container]);
   const target = conversations[1];
   return (
     <div ref={setContainer} className="relative h-[170px] w-[280px]">
@@ -436,7 +440,7 @@ function DeleteDialog({ discard }: { discard: boolean }) {
             finishedSubagents: 0,
           }}
           worktree={{ branch: "feat/gguf-export" }}
-          onDelete={async () => "uncommitted_changes"}
+          onDelete={async () => refusal ?? "deleted"}
           onClose={noop}
           container={container}
         />
@@ -491,14 +495,20 @@ export const chatListSections: SmokeSection[] = [
   },
   {
     id: "sidebar-delete",
-    title: "Chat list · removing asks about the worktree",
+    title: "Chat list · deleting asks about the worktree",
     width: 312,
-    render: () => <DeleteDialog discard={false} />,
+    render: () => <DeleteDialog refusal={null} />,
   },
   {
     id: "sidebar-delete-discard",
-    title: "Chat list · removing with uncommitted changes",
+    title: "Chat list · deleting with uncommitted changes",
     width: 312,
-    render: () => <DeleteDialog discard={true} />,
+    render: () => <DeleteDialog refusal="uncommitted_changes" />,
+  },
+  {
+    id: "sidebar-delete-busy",
+    title: "Chat list · deleting a chat open elsewhere",
+    width: 312,
+    render: () => <DeleteDialog refusal="busy" />,
   },
 ];

@@ -10,7 +10,10 @@ import {
   goalStatusLine,
   goalStripModel,
 } from "../src/features/coding/goal.ts";
-import { goalEventLine } from "../src/features/coding/goal-events.ts";
+import {
+  checkTimes,
+  goalEventLine,
+} from "../src/features/coding/goal-events.ts";
 import type {
   CodingRow,
   GoalAction,
@@ -307,12 +310,11 @@ test("each goal change reads as one line in its own words", () => {
     newlyMet: number[] = [],
   ): NativeGoalEvent => ({
     kind,
-    at: "2026-12-01T10:41:00Z",
     newly_met: newlyMet,
     goal: native(overrides),
   });
   const line = (value: NativeGoalEvent, before: NativeGoal | null = null) => {
-    const { label, detail, icon } = goalEventLine(value, before);
+    const { label, detail, icon } = goalEventLine(value, before, null);
     return [icon, label, detail];
   };
   assert.deepEqual(line(event("started", { done_when: criteria })), [
@@ -384,7 +386,44 @@ test("each goal change reads as one line in its own words", () => {
     "You cleared the goal",
     null,
   ]);
-  assert.match(goalEventLine(event("resumed"), null).time ?? "", /^10:41/);
+  assert.match(
+    goalEventLine(event("resumed"), null, "2026-12-01T10:41:00.000Z").time ??
+      "",
+    /^10:41/,
+    "a saved change shows its row's time",
+  );
+  assert.equal(
+    goalEventLine(event("resumed"), null, null).time,
+    null,
+    "a live change shows no time rather than now",
+  );
+});
+
+test("a check shows when the saved review met it; a live or another goal's change shows no time", () => {
+  const goal = native({ done_when: criteria });
+  const row = (
+    id: string,
+    at: string | null,
+    newlyMet: number[],
+    of: NativeGoal = goal,
+  ): CodingRow => ({
+    id,
+    kind: "goal",
+    text: "",
+    request_id: null,
+    at,
+    goal_event: { kind: "criteria_met", newly_met: newlyMet, goal: of },
+  });
+  const times = checkTimes(
+    [
+      row("g1", "2026-12-01T10:46:00.000Z", [0]),
+      row("g2", null, [1]),
+      row("g3", "2026-12-01T10:50:00.000Z", [2], native({ id: "other", done_when: criteria })),
+    ],
+    goal.id,
+  );
+  assert.deepEqual([...times.keys()], [criteria[0].text]);
+  assert.match(times.get(criteria[0].text) ?? "", /^10:46/);
 });
 
 test("goal rows become goal lines, and the message that started the goal is marked", () => {
@@ -398,7 +437,8 @@ test("goal rows become goal lines, and the message that started the goal is mark
     kind: "goal",
     text: "",
     request_id: null,
-    goal_event: { kind, at: "2026-12-01T10:41:00Z", newly_met: [], goal },
+    at: "2026-12-01T10:41:00Z",
+    goal_event: { kind, newly_met: [], goal },
   });
   const edited = native({ max_rounds: 50 });
   const rows: CodingRow[] = [

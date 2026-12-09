@@ -65,6 +65,7 @@ import {
   createTranscriptReader,
 } from "./transcript-reader";
 import { CodingUnsentDraft } from "./unsent-draft";
+import { endedChanges } from "./workspace-model";
 
 const notice = "text-xs text-muted-foreground";
 const alert =
@@ -298,6 +299,15 @@ export function CodingSurface({
     if (priorRequest.current && requestId === null) refreshGit();
     priorRequest.current = requestId;
   }, [requestId, refreshGit]);
+  // The card's change counts follow the agent's writes while it works, not only at the end.
+  const ended = endedChanges(state?.rows ?? []);
+  const priorEnded = useRef(ended);
+  useEffect(() => {
+    if (ended > priorEnded.current) {
+      refreshGit();
+    }
+    priorEnded.current = ended;
+  }, [ended, refreshGit]);
   const [projection] = useState(createTranscriptProjection);
   const [disclosures] = useState(() => new Map<string, boolean>());
   const isLanding = !conversationId && Boolean(landing);
@@ -492,6 +502,7 @@ export function CodingSurface({
           conversationId={conversationId}
           state={state}
           run={run}
+          terminalPluginOutdated={runtimeStatus?.terminal_permissions === "plugin_outdated"}
         />
       }
       questionFocus={

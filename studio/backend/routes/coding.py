@@ -355,7 +355,8 @@ def _http_error(exc: CodingRuntimeError) -> HTTPException:
         return HTTPException(status_code = 409, detail = {
             "code": exc.code, "message": exc.message, "overlap": exc.overlap,
         })
-    status = {"invalid": 400, "invalid_answer": 400, "unsupported_command": 400, "not_found": 404, "denied": 403,
+    status = {"invalid": 400, "invalid_answer": 400, "unsupported_command": 400, "ambiguous_command": 400,
+              "not_found": 404, "denied": 403,
               "busy": 409, "conflict": 409, "stale_answer": 409, "trust_conflict": 409,
               "runtime_changed": 409, "stale_plan": 409, "stale_goal": 409,
               "unavailable": 503, "disconnected": 503, "uncertain": 504,
@@ -729,11 +730,9 @@ async def project_file(request: Request,
 @router.get("/conversations")
 async def conversations(request: Request, cursor: str | None = Query(default = None, max_length = 16384)):
     page = await _command(request, "list", {"cursor": cursor})
-    account = current_account_id()
-    metas, deleted = await asyncio.gather(asyncio.to_thread(coding_chats.read, account),
-                                          asyncio.to_thread(coding_chats.deleted, account))
+    metas = await asyncio.to_thread(coding_chats.read, current_account_id())
     return {"conversations": [{**_conversation_info(info), "meta": metas.get(info["id"], coding_chats.DEFAULT_META)}
-                              for info in page["sessions"] if info["id"] not in deleted],
+                              for info in page["sessions"]],
             "next_cursor": page.get("next_cursor")}
 
 
@@ -809,26 +808,34 @@ def _busy(state: dict) -> bool:
         request.get("status") in ("queued", "running") for request in state.get("requests") or [])
 
 
+async def _unless_missing(call):
+    """The command's result, or None when the chat is not open here or no longer exists."""
+    try:
+        return await call
+    except CodingRuntimeError as exc:
+        if exc.code != "not_found":
+            raise
+        return None
+
+
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(request: Request, body: ChatDeletion,
                               conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
-    """Releases the chat, removes its task worktree when asked, and drops it from this account's list.
+    """Removes the chat's task worktree when asked, then deletes the chat's saved history.
 
-    Mimir cannot delete a session yet, so the chat's saved history stays; the reply says so."""
+    Git is reached only through the chat's open session, Mimir deletes only a chat no
+    process has open, and nothing tells whether another process has it open short of
+    the delete itself. So the worktree removal, when asked, is the one step that cannot
+    wait for the delete's answer; every refusal that can come first does."""
     try:
         runtime = await _runtime(request)
-        try:
-            state = await runtime.command("state", {"conversation_id": conversation_id})
-        except CodingRuntimeError as exc:
-            if exc.code != "not_found":
-                raise
-            state = None
+        state = await _unless_missing(runtime.command("state", {"conversation_id": conversation_id}))
         if body.remove_worktree and state is None:
             # Git is reached through the chat's own session.
-            state = await runtime.command("open", {"conversation_id": conversation_id})
+            state = await _unless_missing(runtime.command("open", {"conversation_id": conversation_id}))
         if state is not None and _busy(state):
-            raise HTTPException(409, "This chat is still working. Stop it before removing it.")
-        if body.remove_worktree:
+            raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
+        if body.remove_worktree and state is not None:
             try:
                 workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
                 if not (workspace.get("base") and workspace.get("id")):
@@ -843,11 +850,18 @@ async def delete_conversation(request: Request, body: ChatDeletion,
                         "message": str(removed.get("message") or "The worktree could not be removed.")}
         if state is not None:
             await runtime.command("close", {"conversation_id": conversation_id})
+        try:
+            # An already deleted chat answers not_found, which is the outcome asked for.
+            await _unless_missing(runtime.command("delete", {"conversation_id": conversation_id}))
+        except CodingRuntimeError as exc:
+            if exc.code != "busy":
+                raise
+            return {"ok": False, "code": "busy",
+                    "message": "This chat is open in another window or app. Close it there, then delete it."}
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
-    # The session delete goes here once the harness has one; then history is "deleted".
-    return {"ok": True, "history": "kept"}
+    return {"ok": True}
 
 
 def _chat_workspaces() -> Path:
@@ -996,16 +1010,22 @@ async def create_conversation(body: ProjectSelection, request: Request):
 
 async def _hand_off_plan(request: Request, source: ReviewedPlanSource, status: str, implementer: str) -> None:
     """The source chat's plan stops waiting for a decision: it is saved there and implemented in `implementer`."""
+    revision = source.revision
     if status == "review_pending":
         try:
             await _command(request, "decide_plan", {
                 "conversation_id": source.conversation_id, "plan_id": source.plan_id,
                 "revision": source.revision, "decision": "save_and_stop",
             }, generation = source.runtime_generation)
+            # Saving gives the plan a new revision; the handoff names the saved one.
+            saved = (await _command(request, "state", {"conversation_id": source.conversation_id},
+                                    generation = source.runtime_generation)).get("plan") or {}
+            if saved.get("id") == source.plan_id and saved.get("status") == "saved_stopped":
+                revision = saved["revision"]
         except HTTPException:
             # The fresh chat exists and is the answer to this request; the source plan just keeps waiting.
             logger.warning("Saving the handed-off plan in %s failed", source.conversation_id, exc_info = True)
-    handoff = {"plan_id": source.plan_id, "revision": source.revision, "conversation_id": implementer}
+    handoff = {"plan_id": source.plan_id, "revision": revision, "conversation_id": implementer}
     await asyncio.to_thread(coding_chats.update, current_account_id(), source.conversation_id,
                             {"plan_handoff": handoff})
 
@@ -1104,6 +1124,8 @@ class PermissionsReading(BaseModel):
 
 
 _UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
+# Qualified, so another plugin's `permissions` command can neither take it over nor make it ambiguous.
+_PERMISSIONS_COMMAND = "studio.sandbox-terminal:permissions"
 
 
 async def _terminal_permissions(request: Request, conversation_id: str, generation: int, change: dict) -> dict:
@@ -1115,7 +1137,7 @@ async def _terminal_permissions(request: Request, conversation_id: str, generati
         runtime = await _runtime(request)
         reply = await runtime.command("command", {
             "conversation_id": conversation_id, "operation_id": operation_id,
-            "name": "permissions", "tail": json.dumps(change) if change else "",
+            "name": _PERMISSIONS_COMMAND, "tail": json.dumps(change) if change else "",
         }, expected_generation = generation)
     except CodingRuntimeError as exc:
         if exc.code != "unsupported_command":
@@ -1177,7 +1199,25 @@ async def discover_commands(conversation_id: str, request: Request):
 @router.post("/conversations/{conversation_id}/commands")
 async def invoke_command(conversation_id: str, body: CommandInvocation, request: Request,
                          generation: Generation):
-    return await _command(request, "command", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
+    params = {"conversation_id": conversation_id, **body.model_dump()}
+    try:
+        runtime = await _runtime(request)
+        try:
+            return await runtime.command("command", params, expected_generation = generation)
+        except CodingRuntimeError as exc:
+            if exc.code != "conflict":
+                raise
+        # This operation ID already ran; its receipt says how, and nothing runs again.
+        receipt = await runtime.command("command_receipt", {"conversation_id": conversation_id,
+                                                            "operation_id": body.operation_id})
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
+    if receipt.get("status") == "completed" and isinstance(receipt.get("result"), dict):
+        return receipt["result"]
+    error = receipt.get("error")
+    if receipt.get("status") == "failed" and isinstance(error, dict):
+        raise _http_error(CodingRuntimeError(str(error.get("code")), str(error.get("message"))))
+    raise _http_error(CodingRuntimeError("uncertain", "This command is still running. Check its result before you run another."))
 
 
 class CommitMessageRequest(BaseModel):

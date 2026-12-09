@@ -12,16 +12,22 @@ import { useState } from "react";
 import { PillButton } from "../ui";
 import type { ChatRow } from "./model";
 
-/** Removes a chat from the list, and its worktree when asked; its saved history
- * stays. A worktree with uncommitted changes is kept unless `discardChanges`
- * allows losing them. */
+/** Deletes a chat's saved history, and its worktree when asked. A worktree with
+ * uncommitted changes is kept unless `discardChanges` allows losing them; a chat
+ * open in another window or app is not deleted (`busy`). */
 export type DeleteChat = (
   chat: ChatRow,
   options: { removeWorktree: boolean; discardChanges: boolean },
-) => Promise<"deleted" | "uncommitted_changes">;
+) => Promise<"deleted" | "uncommitted_changes" | "busy">;
 
 const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : "The chat could not be removed.";
+  error instanceof Error ? error.message : "The chat could not be deleted.";
+
+const titles = {
+  confirm: "Delete this chat?",
+  discard: "Discard uncommitted changes?",
+  busy: "This chat is open elsewhere",
+} as const;
 
 export function DeleteChatDialog({
   chat,
@@ -39,7 +45,9 @@ export function DeleteChatDialog({
   container?: HTMLElement | null;
 }) {
   const [removeWorktree, setRemoveWorktree] = useState(true);
-  const [step, setStep] = useState<"confirm" | "discard">("confirm");
+  const [step, setStep] = useState<"confirm" | "discard" | "busy">(
+    "confirm",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const discard = step === "discard";
@@ -53,7 +61,7 @@ export function DeleteChatDialog({
         discardChanges: discard,
       });
       if (outcome === "deleted") onClose();
-      else setStep("discard");
+      else setStep(outcome === "busy" ? "busy" : "discard");
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -76,9 +84,13 @@ export function DeleteChatDialog({
         className="flex w-[280px] flex-col gap-2 rounded-2xl px-4 py-3.5 font-heading shadow-[var(--popup-shadow)] max-sm:h-auto sm:max-w-[280px]"
       >
         <DialogTitle className="text-ui-14p5 font-semibold">
-          {discard ? "Discard uncommitted changes?" : "Remove from your list?"}
+          {titles[step]}
         </DialogTitle>
-        {discard ? (
+        {step === "busy" ? (
+          <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
+            Close it in the other window or app, then delete it.
+          </DialogDescription>
+        ) : discard ? (
           <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
             The worktree
             {worktree?.branch && (
@@ -89,15 +101,14 @@ export function DeleteChatDialog({
                 </span>
               </>
             )}{" "}
-            has changes that are not committed. Removing it loses them.
+            has changes that are not committed. Deleting it loses them.
           </DialogDescription>
         ) : (
-          <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
-            <span className="sr-only">{chat.title}. </span>
-            The chat leaves your list. Its history stays saved.
+          <DialogDescription className="sr-only">
+            {chat.title}. Its history is deleted.
           </DialogDescription>
         )}
-        {!discard && worktree && (
+        {step === "confirm" && worktree && (
           // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox inside is the control.
           <label className="flex items-start gap-2 text-ui-13 leading-[18px] text-nav-fg">
             <Checkbox
@@ -124,20 +135,26 @@ export function DeleteChatDialog({
           </p>
         )}
         <div className="mt-0.5 flex justify-end gap-1.5">
-          <PillButton variant="secondary" size="lg" onClick={onClose}>
-            Cancel
-          </PillButton>
           <PillButton
-            variant="primary"
+            variant={step === "busy" ? "primary" : "secondary"}
             size="lg"
-            aria-busy={busy || undefined}
-            onClick={() => {
-              if (!busy) void remove();
-            }}
-            className="bg-coding-destructive text-white"
+            onClick={onClose}
           >
-            {discard ? "Discard and remove" : "Remove"}
+            {step === "busy" ? "Close" : "Cancel"}
           </PillButton>
+          {step !== "busy" && (
+            <PillButton
+              variant="primary"
+              size="lg"
+              aria-busy={busy || undefined}
+              onClick={() => {
+                if (!busy) void remove();
+              }}
+              className="bg-coding-destructive text-white"
+            >
+              {discard ? "Discard and delete" : "Delete"}
+            </PillButton>
+          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -226,7 +226,7 @@ test("a chat's menu offers only what it can do", () => {
     "Copy branch name",
     "Open folder",
     "Archive",
-    "Remove from list…",
+    "Delete chat…",
   ]);
   const marked = list(
     [
@@ -243,7 +243,7 @@ test("a chat's menu offers only what it can do", () => {
     "Unpin",
     "Mark as read",
     "Unarchive",
-    "Remove from list…",
+    "Delete chat…",
   ]);
   assert.match(row(marked, "a"), /aria-label="Finished, not opened yet"/);
   assert.match(row(marked, "a"), /<span class="sr-only">, archived<\/span>/);
@@ -317,8 +317,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
     model: null,
     tokens: null,
     elapsedMs: 38_000,
-    startedAt: null,
-    permissions: null,
+    readOnly: false,
   });
   const activity: Record<string, ChatActivity> = {
     a: {

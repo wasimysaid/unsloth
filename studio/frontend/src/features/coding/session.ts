@@ -251,10 +251,11 @@ export function createCodingSession(
   async function deleteChat(
     id: string,
     options: { removeWorktree: boolean; discard: boolean },
-  ): Promise<"deleted" | "uncommitted_changes"> {
+  ): Promise<"deleted" | "uncommitted_changes" | "busy"> {
     const result = await api.deleteChat(id, options);
     if (!result.ok) {
-      if (result.code === "uncommitted_changes") return "uncommitted_changes";
+      if (result.code === "uncommitted_changes" || result.code === "busy")
+        return result.code;
       throw new Error(result.message);
     }
     if (state.active?.id === id) startNew(false);
@@ -469,16 +470,21 @@ export function createCodingSession(
     if (mode !== "plan" && mode !== "build")
       return reject("The current coding mode cannot be carried to another conversation.");
     const permissions = source.terminalPermissions;
-    return open(
+    const name = transfer.kind === "plan" ? transfer.plan.name : null;
+    const opened = await open(
       () => api.createConversation(active.cwd, { ...target, ...settings, mode }, planSource),
       "create", null,
       {
         terminalMode: active.cwd && permissions?.kind === "ready" ? permissions.permissions.terminal : "auto",
         firstMessage: context,
-        // A chat seeded with a plan is named by the plan, not by its seeding words.
-        title: transfer.kind === "plan" ? transfer.plan.name : null,
+        title: name,
       },
     );
+    // A chat seeded with a plan keeps the plan's name: the harness can only title it by its seeding words.
+    if (opened && name && state.active) {
+      void changeMeta(state.active.id, { title: name }, false);
+    }
+    return opened;
   }
 
   function create(

@@ -59,6 +59,49 @@ async def test_unsupported_native_command_is_a_client_refusal_not_a_gateway_fail
 
 
 @pytest.mark.asyncio
+async def test_an_ambiguous_command_runs_nothing_and_says_which_names_to_use(coding_app):
+    app, headers = coding_app
+    message = "Command /echo is ambiguous. Use /fixture.commands:echo or /fixture.second:echo."
+
+    class Runtime(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            raise CodingRuntimeError("ambiguous_command", message)
+
+    app.state.coding_runtime = Runtime()
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        response = await client.post("/api/coding/conversations/exact-id/commands", json = {"operation_id": "op", "name": "echo"})
+    assert response.status_code == 400, "a refusal before anything ran, not a gateway failure"
+    assert response.json()["detail"] == message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("receipt,status,body", [
+    ({"status": "completed", "result": {"conversation_id": "c", "operation_id": "op", "outcome": "display", "text": "done", "clipped": False}},
+     200, {"conversation_id": "c", "operation_id": "op", "outcome": "display", "text": "done", "clipped": False}),
+    ({"status": "failed", "error": {"code": "ambiguous_command", "message": "Command /echo is ambiguous."}},
+     400, {"detail": "Command /echo is ambiguous."}),
+    ({"status": "pending"}, 504, {"detail": "This command is still running. Check its result before you run another."}),
+])
+async def test_a_repeated_operation_id_reads_its_receipt_and_runs_nothing_again(coding_app, receipt, status, body):
+    app, headers = coding_app
+    calls = []
+
+    class Runtime(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            calls.append(method)
+            if method == "command":
+                raise CodingRuntimeError("conflict", "Command operation ID was already used. Inspect its receipt; do not replay the command.")
+            assert params == {"conversation_id": "c", "operation_id": "op"}
+            return {"conversation_id": "c", "operation_id": "op", **receipt}
+
+    app.state.coding_runtime = Runtime()
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        response = await client.post("/api/coding/conversations/c/commands", json = {"operation_id": "op", "name": "echo"})
+    assert (response.status_code, response.json()) == (status, body)
+    assert calls == ["command", "command_receipt"]
+
+
+@pytest.mark.asyncio
 async def test_slash_prompt_bypass_and_invalid_commands_never_reach_native_execution(coding_app):
     app, headers = coding_app
 
@@ -84,7 +127,8 @@ async def test_permissions_go_through_the_terminal_plugins_permissions_command(c
 
     class Runtime(RuntimeDouble):
         async def command(self, method, params, *, expected_generation = None):
-            assert method == "command" and params["conversation_id"] == "exact-id" and params["name"] == "permissions"
+            assert method == "command" and params["conversation_id"] == "exact-id"
+            assert params["name"] == "studio.sandbox-terminal:permissions", "by its qualified name only"
             if expected_generation != 1:
                 raise CodingRuntimeError("runtime_changed", "Reopen this conversation.")
             tails.append(params["tail"])

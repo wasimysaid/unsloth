@@ -33,6 +33,7 @@ const runner = (extra: Partial<ChildAttempt> = {}) =>
   childAttempt("runner", {
     cut: cut("runner"),
     model: "Qwen3.6-35B-A3B",
+    can_modify_workspace: false,
     profile: "test-runner",
     description: "Run the hub tests and report each failure",
     activity: "Found 1 failure · reading the fixture",

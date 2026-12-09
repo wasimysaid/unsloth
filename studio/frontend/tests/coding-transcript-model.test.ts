@@ -190,18 +190,19 @@ test("a call the person denied or a plugin refused reads as such, not as a failu
     (row.tool as NonNullable<CodingRow["tool"]>).output = output;
     return row;
   };
-  const plain = ended("a", "Tool execution was not approved: Run this command in the project's Studio sandbox.");
+  const plain = ended("a", "The user denied this tool call.");
   const said = ended("b", "The user denied this tool call and said: use the test fixture instead");
   const blocked = ended("c", "Tool execution denied: Writes outside the project are off.");
+  const unlaunched = ended("e", "Shell launch refused: This command was not checked under the current terminal permissions. Run it again.");
   const broken = ended("d", "exit status 2");
-  const items = [plain, said, blocked, broken].map((row) => ({
+  const items = [plain, said, blocked, unlaunched, broken].map((row) => ({
     kind: "tool" as const,
     key: row.id,
     row,
     child: null,
   }));
   const summary = summarizeActivity(items);
-  assert.equal(summary.text, "Ran 1 command · 2 denied · 1 refused · 1 failed");
+  assert.equal(summary.text, "Ran 1 command · 2 denied · 2 refused · 1 failed");
   assert.equal(summary.failed, 1);
   const words = (row: CodingRow) => {
     const no = declined(row.tool as NonNullable<CodingRow["tool"]>);
@@ -215,6 +216,10 @@ test("a call the person denied or a plugin refused reads as such, not as a failu
   assert.deepEqual(words(blocked), {
     label: "Refused",
     sentence: "Refused without asking: Writes outside the project are off.",
+  });
+  assert.deepEqual(words(unlaunched), {
+    label: "Refused",
+    sentence: "Refused without asking: This command was not checked under the current terminal permissions. Run it again.",
   });
   assert.equal(words(broken), null);
   // A lone denied command is named by what happened to it.
@@ -854,7 +859,7 @@ test("lifecycle records of one plan collapse into its proposal slot", () => {
   );
 });
 
-test("the message that asked for a plan reads as a plan request, and revisions are numbered from the start", () => {
+test("the message that asked for a plan reads as a plan request", () => {
   const ask: CodingRow = { id: "ask", kind: "user", text: "Plan it", request_id: "plan-request" };
   const feedback: CodingRow = { id: "more", kind: "user", text: "Also subtract", request_id: "again" };
   const rows = [
@@ -871,17 +876,6 @@ test("the message that asked for a plan reads as a plan request, and revisions a
   assert.deepEqual(
     blocks.map((block) => (block.kind === "user" ? block.tag ?? "message" : block.kind)),
     ["plan", "plan", "message", "plan"],
-  );
-  assert.deepEqual(
-    blocks.flatMap((block) => (block.kind === "plan" ? [block.version] : [])),
-    [1, 2],
-  );
-  // With saved history before these rows, the numbering is unknown.
-  assert.deepEqual(
-    projectTranscript(rows, latestWindow(null, true)).flatMap((block) =>
-      block.kind === "plan" ? [block.version] : [],
-    ),
-    [null, null],
   );
 });
 

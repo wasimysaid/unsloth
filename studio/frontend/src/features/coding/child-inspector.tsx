@@ -467,7 +467,7 @@ function SubagentView({
           {agent.model && (
             <ModelChip conversationId={chat?.id ?? null} route={agent.model} />
           )}
-          {agent.permissions && <Chip variant="meta">{agent.permissions}</Chip>}
+          {agent.readOnly && <Chip variant="meta">Read-only</Chip>}
           {agent.tokens !== null && (
             <Chip variant="meta">{tokenCount(agent.tokens)} tokens</Chip>
           )}

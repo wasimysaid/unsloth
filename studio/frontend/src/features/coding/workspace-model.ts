@@ -15,7 +15,7 @@ import type { GitChanges, GitWorkspace } from "./git-workspace-client.ts";
 import { goalActionDisabledReason } from "./goal.ts";
 import {
   type PlanDocument,
-  type PlanHistory,
+  type PlanRevision,
   type PlanProgress,
   type PlanStage,
   type StepStatus,
@@ -25,10 +25,15 @@ import {
   stageStatuses,
 } from "./plan-model.ts";
 import { type NativePlan, samePlanContent } from "./plan-types.ts";
-import { type OpenQuestionForm, openForm } from "./question-flow.ts";
+import {
+  type AnsweredQuestion,
+  type OpenQuestionForm,
+  openForm,
+} from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
   BackgroundTerminalEntry,
+  CodingRow,
   ConversationSummary,
   GoalAction,
   NativeGoal,
@@ -92,10 +97,8 @@ export interface Subagent {
   model: string | null;
   tokens: number | null;
   elapsedMs: number | null;
-  /** Not on the wire yet. */
-  startedAt: number | null;
-  /** Permission profile label ("Read-only"); not on the wire yet. */
-  permissions: string | null;
+  /** The harness says its tools cannot change the workspace; false when it can or when unknown. */
+  readOnly: boolean;
 }
 
 const failedChild = new Set(["failed", "deadline", "interrupted"]);
@@ -126,8 +129,7 @@ export function toSubagent(child: ChildAttempt): Subagent {
     // Zero is what Mimir reports for a run it has not measured, such as one restored after a restart.
     tokens: presentation?.tokens || null,
     elapsedMs: presentation?.elapsed_ms || null,
-    startedAt: null,
-    permissions: null,
+    readOnly: child.can_modify_workspace === false,
   };
 }
 
@@ -217,8 +219,7 @@ export const summarySubagents = (summary: ConversationSummary): Subagent[] => {
       model: null,
       tokens: null,
       elapsedMs: null,
-      startedAt: null,
-      permissions: null,
+      readOnly: false,
     }),
   );
   return withWaits(tellApart(agents, agents), summary.waiting);
@@ -371,15 +372,19 @@ export interface Plan {
   title: string;
   markdown: string;
   status: PlanStatus;
-  /** The current text's revision number; null while earlier history is not loaded. */
+  /** The harness's number for the current text; null when it sends none. */
   version: number | null;
   /** Null when the plan has no Delivery Plan stages. */
   steps: PlanStep[] | null;
   document: PlanDocument;
   /** Null unless the task list is this plan's stages. */
   progress: PlanProgress | null;
-  /** Revisions oldest first, and what the user decided while it was planned. */
-  history: PlanHistory | null;
+  /** The loaded revisions up to the current text, oldest first, numbered back from `version`. */
+  revisions: (PlanRevision & { version: number })[];
+  /** What the user decided while it was planned, as far as the rows are loaded. */
+  decisions: AnsweredQuestion[];
+  /** When the user approved the current text; null when unknown. */
+  approvedAt: string | null;
   native: NativePlan;
 }
 
@@ -393,30 +398,36 @@ const planStatus: Record<NativePlan["status"], PlanStatus> = {
 };
 
 export function toPlan(
-  state: Pick<CodingRunState, "native" | "rows" | "older" | "viewingEarlier">,
+  state: Pick<CodingRunState, "native" | "rows">,
 ): Plan | null {
   const plan = state.native?.plan;
   if (!plan) return null;
   const status = plan.implemented_in ? "elsewhere" : planStatus[plan.status];
   const document = parsePlan(plan.markdown);
-  // Version numbers count from the first revision, so they need the whole history.
-  const history =
-    state.older || state.viewingEarlier
-      ? null
-      : planHistory(state.rows, plan.id);
-  const current = history?.revisions
-    .filter((revision) => samePlanContent(revision.plan, plan))
-    .at(-1);
   const statuses =
     document.stages && (status === "building" || status === "done")
       ? stageStatuses(document.stages, todoList(state))
       : null;
+  const loaded = planHistory(state.rows, plan.id);
+  const index = (loaded?.revisions ?? []).reduce(
+    (last, revision, at) => (samePlanContent(revision.plan, plan) ? at : last),
+    -1,
+  );
+  const version = plan.version ?? null;
+  // The harness numbers only the current text; earlier loaded revisions count back from it.
+  const revisions =
+    loaded && version !== null && index >= 0
+      ? loaded.revisions
+          .slice(0, index + 1)
+          .map((revision, at) => ({ ...revision, version: version - index + at }))
+          .filter((revision) => revision.version >= 1)
+      : [];
   return {
     id: plan.id,
     title: plan.name,
     markdown: plan.markdown,
     status,
-    version: current?.version ?? null,
+    version,
     steps:
       document.stages?.map((stage, index) => ({
         ...stage,
@@ -424,7 +435,9 @@ export function toPlan(
       })) ?? null,
     document,
     progress: statuses ? planProgress(statuses) : null,
-    history,
+    revisions,
+    decisions: loaded?.decisions ?? [],
+    approvedAt: loaded?.revisions[index]?.approvedAt ?? null,
     native: plan,
   };
 }
@@ -749,9 +762,11 @@ export interface BackgroundTerminal {
   startedAt: number | null;
   /** The local address its output says it serves. */
   url: string | null;
+  /** The handle of the subagent that started it; null for the main agent. */
+  owner: string | null;
 }
 
-/** The commands still running, newest first as the harness lists them. */
+/** Every agent's commands still running, newest first as the harness lists them. */
 export function toBackgroundTerminals(
   entries: readonly BackgroundTerminalEntry[],
   receivedAt: number,
@@ -771,10 +786,31 @@ export function toBackgroundTerminals(
                 ? receivedAt - entry.duration_ms
                 : null,
             url: typeof entry.url === "string" ? entry.url : null,
+            owner: entry.agent?.kind === "child" ? entry.agent.handle : null,
           },
         ]
       : [],
   );
+}
+
+/** The files running write and edit calls are writing right now. */
+export function filesBeingWritten(rows: readonly CodingRow[]): Set<string> {
+  return new Set(
+    rows.flatMap((row) =>
+      row.tool?.status === "running" && row.tool.target_path
+        ? [row.tool.target_path]
+        : [],
+    ),
+  );
+}
+
+/** Writes, edits and commands that have ended; the checkout may have changed after each. */
+export function endedChanges(rows: readonly CodingRow[]): number {
+  return rows.filter(
+    ({ tool }) =>
+      (tool?.display_kind === "file_change" || tool?.display_kind === "shell") &&
+      (tool.status === "completed" || tool.status === "failed"),
+  ).length;
 }
 
 // Tasks

@@ -204,36 +204,36 @@ async def test_landing_hint_is_nonblocking_and_scoped_to_the_runtime_generation(
         nonlocal probes
         probes += 1
         await release.wait()
-        return True
+        return "available"
 
     monkeypatch.setattr(runtime, "_inspect_terminal_package", inspect)
     monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: True)
     try:
-        assert "terminal_permissions_available" not in await runtime.inspect_status()
+        assert "terminal_permissions" not in await runtime.inspect_status()
         await asyncio.sleep(0)
-        assert "terminal_permissions_available" not in await runtime.inspect_status()
+        assert "terminal_permissions" not in await runtime.inspect_status()
         assert probes == 1
         release.set()
         await asyncio.sleep(0)
-        assert (await runtime.inspect_status())["terminal_permissions_available"]
+        assert (await runtime.inspect_status())["terminal_permissions"] == "available"
         assert runtime.process is None
         runtime._generation += 1
-        assert "terminal_permissions_available" not in await runtime.inspect_status()
+        assert "terminal_permissions" not in await runtime.inspect_status()
         await asyncio.sleep(0)
-        assert (await runtime.inspect_status())["terminal_permissions_available"]
+        assert (await runtime.inspect_status())["terminal_permissions"] == "available"
         assert probes == 2
         monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: False)
-        assert (await runtime.inspect_status())["terminal_permissions_available"] is False
+        assert (await runtime.inspect_status())["terminal_permissions"] == "unavailable"
     finally:
         await runtime.close()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("version", "frontends", "compatible", "expected"), [
-    ("0.3.0", ["headless"], True, False),
-    ("0.4.0", [], True, False),
-    ("0.4.0", ["headless"], False, False),
-    ("0.4.0", ["headless"], True, True),
+    ("0.3.0", ["headless"], True, "plugin_outdated"),
+    ("0.4.0", ["headless"], False, "plugin_outdated"),
+    ("0.4.0", [], True, "unavailable"),
+    ("0.4.0", ["headless"], True, "available"),
 ])
 async def test_landing_hint_needs_installed_permission_support(tmp_path, version, frontends, compatible, expected):
     package = {
@@ -247,4 +247,4 @@ async def test_landing_hint_needs_installed_permission_support(tmp_path, version
     )
     executable.chmod(0o700)
     runtime = CodingRuntime(str(executable))
-    assert await runtime._inspect_terminal_package() is expected
+    assert await runtime._inspect_terminal_package() == expected

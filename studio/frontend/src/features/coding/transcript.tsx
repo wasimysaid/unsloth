@@ -29,6 +29,7 @@ import { GoalEventRow, GoalTag } from "./goal-event-row";
 import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard, PlanRequestChip } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
+import { answeredQuestions } from "./question-flow";
 import type { CodingRun } from "./run-session";
 import type { CodingRow } from "./run-types";
 import { AgentsCard } from "./subagent-card";
@@ -274,9 +275,16 @@ function AnswerBlock({
         answerFocus.current = questionId;
     };
   }, [questionId, answerFocus]);
-  const text = row.text ?? "";
+  // Each question with what was picked or typed; an answer saved without its questions reads alone.
+  const lines = answeredQuestions(row.answer)?.map((question) => ({
+    label: question.prompt,
+    text: [...question.choices, question.text ?? []].flat().join(", "),
+  })) ?? [{ label: "Answered", text: row.text ?? "" }];
+  const text = lines.map((item) => `${item.label} ${item.text}`).join("\n");
   // A long or multi-line answer opens in place; a short one is the whole record.
-  const long = text.includes("\n") || text.length > 90;
+  const long = lines.some(
+    (item) => item.text.includes("\n") || item.label.length + item.text.length > 90,
+  );
   const [open, toggle] = useDisclosure(`${block.key}:answer`, false);
   const shown = long && open;
   const content = (
@@ -285,14 +293,26 @@ function AnswerBlock({
         aria-hidden="true"
         className="mt-px size-3.5 shrink-0 self-start text-muted-foreground"
       />
-      <span className="shrink-0 font-medium text-muted-foreground">
-        Answered
-      </span>
-      <span className="sr-only">: </span>
-      <span
-        className={`min-w-0 flex-1 text-foreground/85 ${shown ? "whitespace-pre-wrap break-words" : "truncate"}`}
-      >
-        {text}
+      <span className="flex min-w-0 flex-1 flex-col">
+        {lines.map((item, index) => (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: questions are positional in one answer.
+            key={index}
+            className={`flex min-w-0 gap-2 ${shown ? "flex-wrap" : ""}`}
+          >
+            <span
+              className={`font-medium text-muted-foreground ${shown ? "break-words" : "max-w-[60%] shrink-0 truncate"}`}
+            >
+              {item.label}
+            </span>
+            <span className="sr-only">: </span>
+            <span
+              className={`min-w-0 flex-1 text-foreground/85 ${shown ? "whitespace-pre-wrap break-words" : "truncate"}`}
+            >
+              {item.text}
+            </span>
+          </span>
+        ))}
       </span>
       {row.clipped && (
         <span className="shrink-0 text-xs text-muted-foreground">
@@ -572,7 +592,7 @@ const BlockView = memo(function BlockView({
         <div className="min-w-0" data-reading-key={block.key}>
           <PlanCard
             plan={block.plan}
-            version={block.version}
+            version={null}
             slot={block.key}
             superseded={block.superseded}
             actions={actions}
@@ -632,7 +652,7 @@ export function TranscriptBlocks({
         <div key={block.key} className="min-w-0" data-reading-key={block.key}>
           <PlanCard
             plan={currentPlan}
-            version={block.kind === "plan" ? block.version : null}
+            version={currentPlan.version ?? null}
             slot={block.key}
             current
             actions={actionsAt(block.key)}
@@ -648,7 +668,7 @@ export function TranscriptBlocks({
       ))}
       {tailPlan && (
         <div key={tailPlan.id} className="min-w-0">
-          <PlanCard plan={tailPlan} version={null} current actions={turnActions} />
+          <PlanCard plan={tailPlan} version={tailPlan.version ?? null} current actions={turnActions} />
         </div>
       )}
     </RunEnding.Provider>

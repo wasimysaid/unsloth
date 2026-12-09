@@ -18,6 +18,7 @@ import * as fileChanges from "../src/features/coding/file-changes.ts";
 import * as format from "../src/features/coding/format.ts";
 import type * as FileReport from "../src/features/coding/file-change-report.tsx";
 import * as planTypes from "../src/features/coding/plan-types.ts";
+import * as questionFlow from "../src/features/coding/question-flow.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
@@ -52,6 +53,7 @@ const stubs: Record<string, unknown> = {
   "./plan-card": { PlanCard: () => null },
   "./goal-event-row": { GoalEventRow: () => null, GoalTag: () => null },
   "./plan-types": planTypes,
+  "./question-flow": questionFlow,
   "./reply-prose": replyProse,
 };
 const fileReport = loadWithStubs<typeof FileReport>(
@@ -171,6 +173,42 @@ test("unresolved saved entries render explicit content feedback and a retry with
   assert.match(markup, /Read failed/);
   assert.match(markup, /Retry loading entry/);
   assert.doesNotMatch(markup, /Content clipped|>Activity<|disabled/);
+});
+
+test("an answered question reads as the question and what was picked or typed", () => {
+  const answer = (questions: CodingRow["answer"] extends infer A ? A extends { questions?: infer Q } ? Q : never : never): CodingRow => ({
+    id: "answer:e1",
+    entry_id: "e1",
+    request_id: "r1",
+    kind: "user",
+    text: "q4_k_m",
+    answer: {
+      request_id: "r1",
+      user_request_id: "u1",
+      answers: [
+        { question_id: "quant", selected_options: ["q4_k_m"], freeform_text: null },
+        { question_id: "where", selected_options: [], freeform_text: "the export folder" },
+      ],
+      questions,
+    },
+  });
+  const render = (row: CodingRow) =>
+    renderToStaticMarkup(
+      React.createElement(transcript.TranscriptBlocks, {
+        blocks: projectTranscript([row], latestWindow()),
+        run: null,
+      }),
+    );
+  const markup = render(
+    answer([
+      { id: "quant", prompt: "Which quantization?", allow_multiple: false, options: [{ label: "q4_k_m", description: "Smaller" }] },
+      { id: "where", prompt: "Where should it go?", allow_multiple: false, options: [] },
+    ]),
+  );
+  assert.match(markup, />Which quantization\?<\/span>.*>q4_k_m<\/span>/);
+  assert.match(markup, />Where should it go\?<\/span>.*>the export folder<\/span>/);
+  assert.doesNotMatch(markup, /Answered/);
+  assert.match(render(answer(null)), />Answered<\/span>.*>q4_k_m<\/span>/, "an answer saved without its questions reads alone");
 });
 
 test("an agent launch is its own inspectable card; calls about the agent stay rows with their output", () => {

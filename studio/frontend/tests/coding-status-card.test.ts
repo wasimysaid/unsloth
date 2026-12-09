@@ -100,6 +100,7 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     "./panel-controller": panelStub,
     "./status-background": background,
     "./subagent": subagent,
+    "./subagent-card": { useElapsed: (reported: number | null) => reported },
     "./ui": {
       DiffCount: ({
         added,
@@ -533,6 +534,26 @@ test("a finished turn with a verified goal says the reviewer accepted it and off
   const verified = goal({ checklist: [{ requirement: "Tests pass", evidence: "12 passed" }], limitations: null, completed_at: "2026-12-01T10:09:12Z" });
   assert.match(verified, /<button[^>]*aria-label="Goal verified, reviewer accepted. Show the goal"[^>]*>.*Goal verified.* · reviewer accepted/);
   assert.doesNotMatch(goal(null), /Goal verified|reviewer accepted/, "no review verdict reached Studio");
+});
+
+test("a subagent's command names the subagent and can be stopped like the main agent's", () => {
+  const view: BackgroundModule.BackgroundView = {
+    terminals: workspaceModel.toBackgroundTerminals(
+      [
+        { launch_id: "main", command: "pnpm dev", status: "running", duration_ms: 5_000, url: null, agent: { kind: "main" } },
+        { launch_id: "child", command: "pytest -f", status: "running", duration_ms: 5_000, url: null, agent: { kind: "child", handle: "runner", attempt: 1 } },
+      ],
+      Date.now(),
+    ),
+    stopping: [],
+    onStop() {},
+  };
+  const children = [childAttempt("runner", { profile: "test-runner", status: "completed" })];
+  const working = rowsOf(render(runState({}, running), { background: view, children }));
+  assert.doesNotMatch(working[0] ?? "", /Test runner/, "the main agent's command names no one");
+  assert.match(working[1] ?? "", /pytest -f<\/span>.*Test runner/);
+  const finished = rowsOf(render(finishedTurn(), { background: view, children }));
+  assert.match(finished[1] ?? "", /pytest -f<\/span>.*Test runner.*still running.*aria-label="Stop pytest -f"/);
 });
 
 test("a command being stopped says so in place of its Stop button", () => {

@@ -45,7 +45,7 @@ function host(rows: CodingListedConversation[]) {
   let hold: Promise<void> | null = null;
   const deletions: [string, { removeWorktree: boolean; discard: boolean }][] =
     [];
-  let deletion: CodingChatDeletion = { ok: true, history: "kept" };
+  let deletion: CodingChatDeletion = { ok: true };
   const api: CodingApi = {
     async deleteChat(id, options) {
       deletions.push([id, options]);
@@ -310,7 +310,7 @@ test("opening a project folder asks the host's file manager for that path", asyn
   });
 });
 
-test("deleting the open chat leaves a blank chat and drops it from the list; uncommitted work waits for the user", async () => {
+test("deleting the open chat leaves a blank chat and drops it from the list; uncommitted work and a chat open elsewhere wait for the user", async () => {
   const fake = host([chat("a"), chat("b")]);
   const session = createCodingSession(fake.api, { memory: null });
   await session.refreshConversations();
@@ -335,6 +335,21 @@ test("deleting the open chat leaves a blank chat and drops it from the list; unc
 
   fake.answerDeletion({
     ok: false,
+    code: "busy",
+    message: "This chat is open in another window or app.",
+  });
+  assert.equal(
+    await session.deleteChat("a", { removeWorktree: false, discard: false }),
+    "busy",
+  );
+  assert.deepEqual(
+    session.getSnapshot().conversations.map((row) => row.id),
+    ["a", "b"],
+    "the chat stays listed until the harness confirms the delete",
+  );
+
+  fake.answerDeletion({
+    ok: false,
     code: "locked",
     message: "The worktree is locked.",
   });
@@ -343,7 +358,7 @@ test("deleting the open chat leaves a blank chat and drops it from the list; unc
     /The worktree is locked\./,
   );
 
-  fake.answerDeletion({ ok: true, history: "kept" });
+  fake.answerDeletion({ ok: true });
   assert.equal(
     await session.deleteChat("a", { removeWorktree: true, discard: true }),
     "deleted",
