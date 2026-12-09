@@ -78,7 +78,8 @@ export function NumberedOptionCard({
   typing?: boolean;
   /** While an answer is on its way, nothing chooses again. */
   disabled?: boolean;
-  /** The title takes focus through this on arrival. */
+  /** The title takes focus through this on arrival, so a screen reader reads the question.
+   * It is not a control, so it shows no ring; the selected option shows where Enter goes. */
   headingRef?: Ref<HTMLHeadingElement>;
   headingId?: string;
   /** Status and errors under the options. */
@@ -134,7 +135,7 @@ export function NumberedOptionCard({
           ref={headingRef}
           id={headingId}
           tabIndex={-1}
-          className="min-w-0 break-words whitespace-pre-wrap rounded text-ui-13p5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 break-words whitespace-pre-wrap text-ui-13p5 font-medium focus:outline-none"
         >
           {title}
         </h3>
@@ -153,7 +154,8 @@ export function NumberedOptionCard({
         className="flex min-w-0 flex-col gap-0.5"
       >
         {options.map((option, index) => {
-          const isSelected = index === selected;
+          // While the person types, Enter sends their text, so no option claims it.
+          const isSelected = !typing && index === selected;
           const escHint = option.cancel && !isSelected;
           return (
             <div

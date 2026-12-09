@@ -208,6 +208,7 @@ function ApprovalDecision({
         }
         options={options}
         defaultSelected={selected}
+        typing={reason.length > 0}
         disabled={disabled}
         onChoose={(option) => void choose(option.id as ApprovalChoice)}
       >
