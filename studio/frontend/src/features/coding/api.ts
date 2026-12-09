@@ -101,6 +101,7 @@ function chatGit(value: unknown): CodingChatGit | null {
     branch: typeof value.branch === "string" ? value.branch : null,
     additions: count(value.additions),
     deletions: count(value.deletions),
+    worktree: value.worktree === true,
   };
 }
 
@@ -163,6 +164,29 @@ export const codingApi: CodingApi = {
       },
     );
     return chatMeta(await response.json());
+  },
+  async deleteChat(id, options) {
+    const response = await codingRequest(
+      `/conversations/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          remove_worktree: options.removeWorktree,
+          discard: options.discard,
+        }),
+      },
+    );
+    const body: unknown = await response.json();
+    if (isRecord(body) && body.ok === true) return { ok: true };
+    if (
+      isRecord(body) &&
+      body.ok === false &&
+      typeof body.code === "string" &&
+      typeof body.message === "string"
+    )
+      return { ok: false, code: body.code, message: body.message };
+    throw new Error("Studio sent a deletion result it could not read.");
   },
   async createConversation(cwd, configuration, planSource) {
     const response = await codingRequest("/conversations", {

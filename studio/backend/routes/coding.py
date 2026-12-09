@@ -801,14 +801,15 @@ async def delete_conversation(request: Request, body: ChatDeletion,
             except (ValueError, KeyError, TypeError) as exc:
                 raise HTTPException(502, "Studio could not read this chat's worktree.") from exc
             if removed.get("ok") is not True:
-                raise HTTPException(409, {"code": str(removed.get("code") or "failed"),
-                                          "message": str(removed.get("message") or "The worktree could not be removed.")})
+                # The Git plugin's own refusal, for example uncommitted work; the chat stays.
+                return {"ok": False, "code": str(removed.get("code") or "failed"),
+                        "message": str(removed.get("message") or "The worktree could not be removed.")}
         if state is not None:
             await runtime.command("close", {"conversation_id": conversation_id})
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
-    return {"deleted": True}
+    return {"ok": True}
 
 
 def _chat_workspaces() -> Path:

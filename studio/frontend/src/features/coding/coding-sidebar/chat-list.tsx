@@ -51,7 +51,7 @@ export interface ChatListActions {
   /** Null when this host cannot open a file manager for the user. */
   openFolder: ((path: string) => void) | null;
   /** Null while chats cannot be deleted. */
-  deleteChat: DeleteChat | null;
+  deleteChat: DeleteChat;
   toggleProject(path: string): void;
   /** A chat row is on screen; stable across renders. */
   wantGit(id: string, running: boolean): void;
@@ -349,11 +349,9 @@ function ChatRowView({
       >
         {chat.archived ? "Unarchive" : "Archive"}
       </MenuItem>,
-      actions.deleteChat && (
-        <MenuItem key="delete" destructive={true} onSelect={onDelete}>
-          Delete chat…
-        </MenuItem>
-      ),
+      <MenuItem key="delete" destructive={true} onSelect={onDelete}>
+        Delete chat…
+      </MenuItem>,
     ].filter(Boolean),
   ];
 
@@ -750,10 +748,10 @@ export function ChatList({
           </div>
         );
       })}
-      {deleting && actions.deleteChat && (
+      {deleting && (
         <DeleteChatDialog
           chat={deleting}
-          worktreeBranch={deleting.branch}
+          worktree={deleting.worktree ? { branch: deleting.branch } : null}
           onDelete={actions.deleteChat}
           onClose={() => setDeleting(null)}
         />

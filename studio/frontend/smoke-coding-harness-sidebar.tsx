@@ -346,7 +346,7 @@ function DeleteDialog({ discard }: { discard: boolean }) {
             subagents: [],
             finishedSubagents: 0,
           }}
-          worktreeBranch="feat/gguf-export"
+          worktree={{ branch: "feat/gguf-export" }}
           onDelete={async () => "uncommitted_changes"}
           onClose={noop}
           container={container}

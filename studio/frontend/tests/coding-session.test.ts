@@ -41,6 +41,7 @@ const listed = (row: CodingConversation): CodingListedConversation => ({
 function nativeApi(overrides: Partial<CodingApi> = {}): CodingApi {
   return {
     listConversations: async () => [],
+    deleteChat: async () => ({ ok: true }),
     changeChatMeta: async () => unmarked,
     createConversation: async () => ({ id: "native-new", cwd: "/canonical" }),
     openConversation: async (id) => ({ id, cwd: "/saved" }),

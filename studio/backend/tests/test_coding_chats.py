@@ -304,7 +304,7 @@ async def test_uncommitted_work_is_kept_until_the_user_discards_it(chats_app):
     refusal = {"ok": False, "code": "uncommitted_changes", "message": "The worktree has uncommitted changes."}
     runtime = DeletableChats(removal = refusal)
     response, listed = await delete_chat(app, owner, runtime, {"remove_worktree": True})
-    assert response.status_code == 409 and response.json()["detail"]["code"] == "uncommitted_changes"
+    assert response.status_code == 200 and response.json() == {"ok": False, **{k: refusal[k] for k in ("code", "message")}}
     assert listed == ["first", "second"] and "close" not in runtime.calls
 
     discarding = DeletableChats()

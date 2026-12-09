@@ -24,14 +24,14 @@ const errorText = (error: unknown) =>
 
 export function DeleteChatDialog({
   chat,
-  worktreeBranch,
+  worktree,
   onDelete,
   onClose,
   container,
 }: {
   chat: ChatRow;
-  /** The branch of the worktree Studio made for this chat, if any. */
-  worktreeBranch: string | null;
+  /** The chat's task worktree and its branch, when it has one. */
+  worktree: { branch: string | null } | null;
   onDelete: DeleteChat;
   onClose: () => void;
   /** Draws the dialog in place inside this element, without a backdrop. */
@@ -48,7 +48,7 @@ export function DeleteChatDialog({
     setError(null);
     try {
       const outcome = await onDelete(chat, {
-        removeWorktree: Boolean(worktreeBranch) && removeWorktree,
+        removeWorktree: worktree !== null && removeWorktree,
         discardChanges: discard,
       });
       if (outcome === "deleted") onClose();
@@ -79,16 +79,23 @@ export function DeleteChatDialog({
         </DialogTitle>
         {discard ? (
           <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
-            The worktree{" "}
-            <span className="font-mono text-ui-11p5">{worktreeBranch}</span> has
-            changes that are not committed. Deleting it loses them.
+            The worktree
+            {worktree?.branch && (
+              <>
+                {" "}
+                <span className="font-mono text-ui-11p5">
+                  {worktree.branch}
+                </span>
+              </>
+            )}{" "}
+            has changes that are not committed. Deleting it loses them.
           </DialogDescription>
         ) : (
           <DialogDescription className="sr-only">
             {chat.title}
           </DialogDescription>
         )}
-        {!discard && worktreeBranch && (
+        {!discard && worktree && (
           // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox inside is the control.
           <label className="flex items-start gap-2 text-ui-13 leading-[18px] text-nav-fg">
             <Checkbox
@@ -97,10 +104,15 @@ export function DeleteChatDialog({
               className="mt-0.5 data-checked:border-action data-checked:bg-action data-checked:text-background dark:data-checked:bg-action"
             />
             <span>
-              Also remove the worktree{" "}
-              <span className="inline-block break-all font-mono text-ui-11p5">
-                {worktreeBranch}
-              </span>
+              Also remove the worktree
+              {worktree.branch && (
+                <>
+                  {" "}
+                  <span className="inline-block break-all font-mono text-ui-11p5">
+                    {worktree.branch}
+                  </span>
+                </>
+              )}
             </span>
           </label>
         )}

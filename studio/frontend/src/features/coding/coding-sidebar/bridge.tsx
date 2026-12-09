@@ -34,6 +34,7 @@ function Bridge({
     branch: panel.git.branch,
     additions: panel.git.additions,
     deletions: panel.git.deletions,
+    worktree: panel.git.worktree,
   };
   // Reports only what changed, so every render may report.
   useEffect(() => reportChat(conversationId, { activity, git }));

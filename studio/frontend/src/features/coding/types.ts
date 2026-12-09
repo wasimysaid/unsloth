@@ -43,7 +43,14 @@ export interface CodingChatGit {
   branch: string | null;
   additions: number | null;
   deletions: number | null;
+  /** The checkout is a task worktree the Git plugin made, so it can be removed. */
+  worktree: boolean;
 }
+
+/** The Git plugin's refusal to remove a worktree; the chat is kept. */
+export type CodingChatDeletion =
+  | { ok: true }
+  | { ok: false; code: string; message: string };
 
 export interface CodingProjectDirectory {
   path: string;
@@ -68,6 +75,12 @@ export interface CodingApi {
     id: string,
     change: CodingChatMetaChange,
   ): Promise<CodingChatMeta>;
+  /** Releases the chat and drops it from this account's list. `removeWorktree`
+   * removes its task worktree first; uncommitted work needs `discard`. */
+  deleteChat(
+    id: string,
+    options: { removeWorktree: boolean; discard: boolean },
+  ): Promise<CodingChatDeletion>;
   /** The first request's model, chosen before the conversation existed. */
   createConversation(
     cwd: string | null,

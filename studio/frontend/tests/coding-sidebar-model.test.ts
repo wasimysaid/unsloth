@@ -207,7 +207,7 @@ test("the chat's own need names what it waits for", () => {
 
 test("the comfortable second line shows the first enabled match; compact has none", () => {
   const git: Record<string, CodingChatGit> = {
-    a: { branch: "fix/cache", additions: 42, deletions: 0 },
+    a: { branch: "fix/cache", additions: 42, deletions: 0, worktree: true },
   };
   const line = (
     secondLine: Partial<DisplayPrefs["secondLine"]>,
@@ -265,7 +265,9 @@ test("the comfortable second line shows the first enabled match; compact has non
   assert.equal(
     find(
       sections([chat("z")], {
-        git: { z: { branch: null, additions: 0, deletions: null } },
+        git: {
+          z: { branch: null, additions: 0, deletions: null, worktree: false },
+        },
       }),
       "z",
     ).secondLine,
@@ -586,7 +588,12 @@ test("branch summaries are read once per chat within a minute and again when its
       new Promise((resolve) => {
         reads.push(id);
         release = () =>
-          resolve({ branch: `${id}-branch`, additions: null, deletions: null });
+          resolve({
+            branch: `${id}-branch`,
+            additions: null,
+            deletions: null,
+            worktree: false,
+          });
       }),
     () => clock,
   );

@@ -9,6 +9,7 @@ import { consumeCodingEvents } from "../src/features/coding/events.ts";
 import { createCodingSession } from "../src/features/coding/session.ts";
 import type {
   CodingApi,
+  CodingChatDeletion,
   CodingChatMeta,
   CodingChatMetaChange,
   CodingListedConversation,
@@ -41,7 +42,14 @@ function host(rows: CodingListedConversation[]) {
   const marks = new Map(rows.map((row) => [row.id, { ...row.meta }]));
   let refuse: Error | null = null;
   let hold: Promise<void> | null = null;
+  const deletions: [string, { removeWorktree: boolean; discard: boolean }][] =
+    [];
+  let deletion: CodingChatDeletion = { ok: true };
   const api: CodingApi = {
+    async deleteChat(id, options) {
+      deletions.push([id, options]);
+      return deletion;
+    },
     listConversations: async () =>
       rows.map((row) => ({
         ...row,
@@ -75,6 +83,10 @@ function host(rows: CodingListedConversation[]) {
   return {
     api,
     sent,
+    deletions,
+    answerDeletion: (result: CodingChatDeletion) => {
+      deletion = result;
+    },
     refuse: (error: Error | null) => {
       refuse = error;
     },
@@ -262,7 +274,7 @@ test("a list whose chat marks cannot be read fails instead of showing guesses", 
 test("a chat's branch summary keeps unknown counts unknown", async () => {
   const replies: unknown[] = [
     null,
-    { branch: "fix/cache", additions: 42, deletions: 8 },
+    { branch: "fix/cache", additions: 42, deletions: 8, worktree: true },
     { branch: null, additions: null, deletions: -1 },
   ];
   const c = client(() => Response.json(replies.shift()));
@@ -271,11 +283,13 @@ test("a chat's branch summary keeps unknown counts unknown", async () => {
     branch: "fix/cache",
     additions: 42,
     deletions: 8,
+    worktree: true,
   });
   assert.deepEqual(await c.api.readChatGit("a"), {
     branch: null,
     additions: null,
     deletions: null,
+    worktree: false,
   });
   assert.equal(c.requests[0].path, "/api/coding/conversations/a/git-summary");
 });
@@ -288,4 +302,59 @@ test("opening a project folder asks the host's file manager for that path", asyn
   assert.deepEqual(JSON.parse(String(c.requests[0].init?.body)), {
     path: "/work/repo",
   });
+});
+
+test("deleting the open chat leaves a blank chat and drops it from the list; uncommitted work waits for the user", async () => {
+  const fake = host([chat("a"), chat("b")]);
+  const session = createCodingSession(fake.api, { memory: null });
+  await session.refreshConversations();
+  await session.openConversation("a");
+  await settle();
+  const seenBefore = fake.sent.length;
+
+  fake.answerDeletion({
+    ok: false,
+    code: "uncommitted_changes",
+    message: "The worktree has uncommitted changes.",
+  });
+  assert.equal(
+    await session.deleteChat("a", { removeWorktree: true, discard: false }),
+    "uncommitted_changes",
+  );
+  assert.equal(session.getSnapshot().active?.id, "a");
+  assert.deepEqual(
+    session.getSnapshot().conversations.map((row) => row.id),
+    ["a", "b"],
+  );
+
+  fake.answerDeletion({
+    ok: false,
+    code: "locked",
+    message: "The worktree is locked.",
+  });
+  await assert.rejects(
+    session.deleteChat("a", { removeWorktree: true, discard: true }),
+    /The worktree is locked\./,
+  );
+
+  fake.answerDeletion({ ok: true });
+  assert.equal(
+    await session.deleteChat("a", { removeWorktree: true, discard: true }),
+    "deleted",
+  );
+  await settle();
+  assert.equal(session.getSnapshot().active, null);
+  assert.deepEqual(
+    session.getSnapshot().conversations.map((row) => row.id),
+    ["b"],
+  );
+  assert.equal(
+    fake.sent.length,
+    seenBefore,
+    "a deleted chat is not marked seen",
+  );
+  assert.deepEqual(fake.deletions.at(-1), [
+    "a",
+    { removeWorktree: true, discard: true },
+  ]);
 });

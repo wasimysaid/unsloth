@@ -185,6 +185,44 @@ export function createCodingSession(
     }
   }
 
+  function startNew(leavingSeen: boolean) {
+    if (!supersede()) return false;
+    if (leavingSeen && state.active)
+      void changeMeta(state.active.id, { seen: true }, false);
+    // New work starts where the open conversation is.
+    const project = state.active ? state.active.cwd : state.project;
+    remember(PROJECT_KEY, project);
+    update({
+      active: null,
+      pending: null,
+      openingError: null,
+      reopened: false,
+      openingGeneration: state.openingGeneration + 1,
+      draft: createInputDraft(),
+      autoSend: false,
+      terminalMode: "auto",
+      project,
+    });
+    return true;
+  }
+
+  /** The open chat gives way to a blank one once it is gone. */
+  async function deleteChat(
+    id: string,
+    options: { removeWorktree: boolean; discard: boolean },
+  ): Promise<"deleted" | "uncommitted_changes"> {
+    const result = await api.deleteChat(id, options);
+    if (!result.ok) {
+      if (result.code === "uncommitted_changes") return "uncommitted_changes";
+      throw new Error(result.message);
+    }
+    if (state.active?.id === id) startNew(false);
+    update({
+      conversations: state.conversations.filter((item) => item.id !== id),
+    });
+    return "deleted";
+  }
+
   async function refreshConversations() {
     const revision = ++historyRevision;
     update({ loadingConversations: true, historyError: null });
@@ -395,25 +433,7 @@ export function createCodingSession(
       open((signal) => api.openConversation(id, signal), "open", id),
     /** A blank landing at once: a pending open is abandoned, never awaited.
      * A pending create is never withdrawn (false): it opens what it created. */
-    startNew() {
-      if (!supersede()) return false;
-      if (state.active) void changeMeta(state.active.id, { seen: true }, false);
-      // New work starts where the open conversation is.
-      const project = state.active ? state.active.cwd : state.project;
-      remember(PROJECT_KEY, project);
-      update({
-        active: null,
-        pending: null,
-        openingError: null,
-        reopened: false,
-        openingGeneration: state.openingGeneration + 1,
-        draft: createInputDraft(),
-        autoSend: false,
-        terminalMode: "auto",
-        project,
-      });
-      return true;
-    },
+    startNew: () => startNew(true),
     selectDraftTerminalMode(mode: PermissionMode) {
       if (state.project && !state.active && !state.pending) update({ terminalMode: mode });
     },
@@ -455,6 +475,7 @@ export function createCodingSession(
     /** Reading a chat also counts as having seen its latest turn. */
     markUnread: (id: string, unread: boolean) =>
       changeMeta(id, unread ? { unread } : { unread, seen: true }, true),
+    deleteChat,
     clearChatError: () => update({ chatError: null }),
     /** The page is going away: the open chat was seen until now. */
     leave() {

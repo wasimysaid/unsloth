@@ -12,7 +12,10 @@ import type * as CodingSidebarModule from "../src/features/coding/coding-sidebar
 import { createChatGitCache } from "../src/features/coding/coding-sidebar/git-cache.ts";
 import * as live from "../src/features/coding/coding-sidebar/live.ts";
 import * as model from "../src/features/coding/coding-sidebar/model.ts";
-import type { CodingListedConversation } from "../src/features/coding/types.ts";
+import type {
+  CodingChatGit,
+  CodingListedConversation,
+} from "../src/features/coding/types.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 const source = (path: string) =>
@@ -104,7 +107,7 @@ const actions = (
   setArchived: noop,
   copyBranch: noop,
   openFolder: null,
-  deleteChat: null,
+  deleteChat: async () => "deleted",
   toggleProject: noop,
   wantGit: noop,
   ...overrides,
@@ -122,14 +125,7 @@ function list(
     with: given = {},
   }: {
     activity?: Record<string, ChatActivity>;
-    git?: Record<
-      string,
-      {
-        branch: string | null;
-        additions: number | null;
-        deletions: number | null;
-      }
-    >;
+    git?: Record<string, CodingChatGit>;
     openId?: string | null;
     prefs?: Partial<model.DisplayPrefs>;
     pendingId?: string | null;
@@ -209,8 +205,15 @@ test("chats sit under their project, the open one current and an opening one bus
 
 test("a chat's menu offers only what it can do", () => {
   const capable = list([conversation("a", "/work/studio")], {
-    git: { a: { branch: "fix/cache", additions: null, deletions: null } },
-    with: { openFolder: noop, deleteChat: async () => "deleted" },
+    git: {
+      a: {
+        branch: "fix/cache",
+        additions: null,
+        deletions: null,
+        worktree: true,
+      },
+    },
+    with: { openFolder: noop },
   });
   assert.deepEqual(menuOf(capable, "a"), [
     "Rename F2",
@@ -236,6 +239,7 @@ test("a chat's menu offers only what it can do", () => {
     "Unpin",
     "Mark as read",
     "Unarchive",
+    "Delete chat…",
   ]);
   assert.match(row(marked, "a"), /aria-label="Finished, not opened yet"/);
   assert.match(row(marked, "a"), /<span class="sr-only">, archived<\/span>/);
@@ -265,7 +269,14 @@ test("the second line says what needs you, what it does, or its branch; compact 
       turnEndedAt: null,
     },
   };
-  const git = { branch: { branch: "fix/cache", additions: 42, deletions: 8 } };
+  const git = {
+    branch: {
+      branch: "fix/cache",
+      additions: 42,
+      deletions: 8,
+      worktree: false,
+    },
+  };
   const comfortable = list(conversations, { activity, git });
   assert.match(row(comfortable, "ask"), /aria-label="Needs you"/);
   assert.match(

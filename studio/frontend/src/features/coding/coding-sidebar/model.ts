@@ -82,6 +82,8 @@ export interface ChatRow {
   archived: boolean;
   updatedAt: number | null;
   branch: string | null;
+  /** Its checkout is a task worktree that deleting the chat can remove. */
+  worktree: boolean;
   /** Comfortable density only. */
   secondLine: SecondLine | null;
   /** Running, waiting, or of unknown state; empty when switched off. */
@@ -227,6 +229,7 @@ function chatRow(
     archived: meta.archived,
     updatedAt: conversation.updated_at,
     branch: git?.branch ?? null,
+    worktree: git?.worktree ?? false,
     secondLine:
       input.prefs.density === "comfortable"
         ? secondLine(status, activity, git, input.prefs)

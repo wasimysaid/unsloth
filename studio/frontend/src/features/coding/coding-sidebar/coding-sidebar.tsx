@@ -109,7 +109,11 @@ export function CodingSidebar({ rowPadding }: { rowPadding: string }) {
             }),
           )
       : null,
-    deleteChat: null,
+    deleteChat: (chat, { removeWorktree, discardChanges }) =>
+      codingSession.deleteChat(chat.id, {
+        removeWorktree,
+        discard: discardChanges,
+      }),
     toggleProject,
     wantGit,
   };
