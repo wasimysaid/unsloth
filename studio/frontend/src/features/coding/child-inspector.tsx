@@ -30,6 +30,7 @@ import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
 import { type PanelView, useCodingPanel } from "./panel-controller";
 import { agentInput, agentLine, canDirect, statusWords } from "./subagent";
 import type { CodingRun } from "./run-session";
+import { useCodingTargets } from "./model-targets";
 import { chatName } from "./session";
 import { codingSession } from "./shared-session";
 import type { CodingConversation } from "./types";
@@ -242,6 +243,29 @@ function AgentComposer({
   );
 }
 
+/** The agent's model by its catalog name, as the composer shows it; hidden until the catalog names it. */
+function ModelChip({
+  conversationId,
+  route,
+}: {
+  conversationId: string | null;
+  route: string;
+}) {
+  const slash = route.indexOf("/");
+  const origin =
+    slash > 0
+      ? { provider: route.slice(0, slash), model: route.slice(slash + 1) }
+      : null;
+  const { loaded, originName } = useCodingTargets(
+    conversationId,
+    origin,
+    origin !== null,
+  );
+  return loaded && origin && originName !== origin.model ? (
+    <Chip variant="meta">{originName.split(" · ")[0]}</Chip>
+  ) : null;
+}
+
 function SubagentView({
   view,
   run,
@@ -439,7 +463,9 @@ function SubagentView({
             status={status}
             connected={state.connected}
           />
-          {agent.model && <Chip variant="meta">{agent.model}</Chip>}
+          {agent.model && (
+            <ModelChip conversationId={chat?.id ?? null} route={agent.model} />
+          )}
           {agent.permissions && <Chip variant="meta">{agent.permissions}</Chip>}
           {agent.tokens !== null && (
             <Chip variant="meta">{tokenCount(agent.tokens)} tokens</Chip>
