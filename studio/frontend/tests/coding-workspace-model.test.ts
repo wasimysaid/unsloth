@@ -5,7 +5,6 @@ import test from "node:test";
 import type { NativePlan } from "../src/features/coding/plan-types.ts";
 import type { QuestionAnswerForm } from "../src/features/coding/run-session.ts";
 import type {
-  CodingRow,
   NativeGoal,
   NativeUserRequest,
 } from "../src/features/coding/run-types.ts";
@@ -17,8 +16,10 @@ import {
   panelTabId,
   toContextUsage,
   toGitSummary,
+  toTurnTiming,
 } from "../src/features/coding/workspace-model.ts";
-import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
+import { onBrowserClock } from "../src/features/coding/command-types.ts";
+import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
 
 function workspace(sources: Partial<WorkspaceSources> = {}) {
   return deriveWorkspace({
@@ -50,10 +51,10 @@ const shellApproval: NativeUserRequest = {
       ],
     },
   ],
+  source: { kind: "main" },
 };
 const target = (userRequest: string) => ({
   subscription: "s",
-  request_id: "r1",
   user_request_id: userRequest,
 });
 const form = (
@@ -86,26 +87,9 @@ const goal = (overrides: Partial<NativeGoal>): NativeGoal => ({
   completion: null,
   ...overrides,
 });
-const statusReport = (output: string, request = "r1"): CodingRow => ({
-  id: `row-${output.length}`,
-  kind: "tool",
-  request_id: request,
-  tool: {
-    invocation_id: "i",
-    call_id: "c",
-    request_id: request,
-    name: "update_status",
-    title: "Update status",
-    status: "completed",
-    output,
-    clipped: false,
-    quiet: true,
-    row_group: null,
-  },
-});
 
 test("a chat needing the user outranks running work, and running outranks an unread finish", () => {
-  const approval = { kind: "approval", from: "main" } as const;
+  const approval = { kind: "approval", from: "main", requestId: "u" } as const;
   assert.equal(
     chatStatus({ waits: [approval], running: true, finishedUnread: true }).kind,
     "waiting",
@@ -127,16 +111,15 @@ test("a chat needing the user outranks running work, and running outranks an unr
 test("a running request shows a working pill with running agents and task progress", () => {
   const view = workspace({
     run: runState(
-      {
-        rows: [
-          statusReport(
-            "Status updated (3 items):\n1. [x] Find it\n2. [>] Fix it\n3. [ ] Test it",
-          ),
-        ],
-      },
+      {},
       {
         active_request: "r1",
         requests: [{ id: "r1", status: "running", submission_key: null }],
+        todos: todoList([
+          ["completed", "Find it"],
+          ["in_progress", "Fix it"],
+          ["pending", "Test it"],
+        ]),
       },
     ),
     children: [
@@ -191,8 +174,7 @@ test("a pending shell approval owns the composer and makes the chat wait on the 
       { answerForms: [form(shellApproval)] },
       {
         active_request: "r1",
-        pending_user_request: true,
-        user_request: shellApproval,
+        user_requests: [shellApproval],
         plan: plan("review_pending"),
       },
     ),
@@ -215,7 +197,7 @@ test("a pending shell approval owns the composer and makes the chat wait on the 
   assert.deepEqual(view.status, {
     kind: "waiting",
     reasons: [
-      { kind: "approval", from: "main" },
+      { kind: "approval", from: "main", requestId: "ur-1" },
       { kind: "plan", from: "main" },
     ],
   });
@@ -228,7 +210,7 @@ test("an answered approval leaves the composer empty rather than falling through
       { answerForms: [form(shellApproval, "accepted")] },
       {
         active_request: "r1",
-        user_request: shellApproval,
+        user_requests: [shellApproval],
         plan: plan("review_pending"),
       },
     ),
@@ -249,7 +231,7 @@ test("a non-shell tool approval keeps its raw input", () => {
   const view = workspace({
     run: runState(
       { answerForms: [form(request)] },
-      { active_request: "r1", user_request: request },
+      { active_request: "r1", user_requests: [request] },
     ),
   });
   assert.equal(
@@ -264,13 +246,14 @@ test("an open question asks in the composer before a plan decision", () => {
     questions: [
       { id: "q", prompt: "Which?", allow_multiple: false, options: [] },
     ],
+    source: { kind: "main" },
   };
   const view = workspace({
     run: runState(
       { answerForms: [form(question)] },
       {
         active_request: "r1",
-        user_request: question,
+        user_requests: [question],
         plan: plan("review_pending"),
       },
     ),
@@ -280,6 +263,81 @@ test("an open question asks in the composer before a plan decision", () => {
     view.status.kind === "waiting" && view.status.reasons[0].kind,
     "question",
   );
+});
+
+const childApproval: NativeUserRequest = {
+  ...shellApproval,
+  id: "ur-child",
+  source: { kind: "child", handle: "agent-a", attempt: 2 },
+};
+
+test("every pending request waits, oldest first, and the composer pages through them", () => {
+  const question: NativeUserRequest = {
+    id: "ur-q",
+    questions: [{ id: "q", prompt: "Which?", allow_multiple: false, options: [] }],
+    source: { kind: "main" },
+  };
+  const requests = [shellApproval, childApproval, question];
+  const run = (shownRequest: string | null) =>
+    runState(
+      { answerForms: requests.map((item) => form(item)), shownRequest },
+      { active_request: "r1", user_requests: requests },
+    );
+  const view = workspace({ run: run(null) });
+  assert.deepEqual(
+    view.status.kind === "waiting" && view.status.reasons,
+    [
+      { kind: "approval", from: "main", requestId: "ur-1" },
+      {
+        kind: "approval",
+        from: { subagentId: '["agent-a",2]' },
+        requestId: "ur-child",
+      },
+      { kind: "question", from: "main", requestId: "ur-q" },
+    ],
+  );
+  assert.deepEqual(
+    view.decision?.kind === "approval" && view.decision.queue,
+    { index: 0, total: 3, previous: null, next: "ur-child" },
+  );
+  const paged = workspace({ run: run("ur-child") }).decision;
+  assert.equal(paged?.kind === "approval" && paged.approval.id, "ur-child");
+  assert.deepEqual(paged?.kind === "approval" && paged.approval.from, {
+    subagentId: '["agent-a",2]',
+  });
+  assert.deepEqual(paged?.kind === "approval" && paged.queue, {
+    index: 1,
+    total: 3,
+    previous: "ur-1",
+    next: "ur-q",
+  });
+  const last = workspace({ run: run("ur-q") }).decision;
+  assert.equal(last?.kind, "question");
+  // A shown request that was answered falls back to the oldest still pending.
+  const gone = workspace({ run: run("answered-elsewhere") }).decision;
+  assert.equal(gone?.kind === "approval" && gone.approval.id, "ur-1");
+});
+
+test("a subagent with a pending request reads as waiting and needs the user", () => {
+  const view = workspace({
+    run: runState(
+      { answerForms: [form(childApproval)] },
+      { user_requests: [childApproval] },
+    ),
+    children: [
+      childAttempt("agent-a", { attempt: 2, profile: "Test runner" }),
+      childAttempt("agent-b", { profile: "Explore" }),
+    ],
+  });
+  assert.deepEqual(
+    view.subagents.map((agent) => [agent.name, agent.status]),
+    [
+      ["Test runner", "waiting"],
+      ["Explore", "running"],
+    ],
+  );
+  assert.equal(view.status.kind, "waiting");
+  assert.equal(view.pill.kind, "waiting");
 });
 
 test("a plan awaiting review is a composer decision; a plan being built is a strip", () => {
@@ -476,13 +534,27 @@ test("unknown usage and line counts stay unknown, never zero", () => {
   });
 });
 
-test("tasks are unknown while reading earlier history", () => {
-  const rows = [statusReport("Status updated (1 items):\n1. [>] Fix it")];
-  assert.equal(workspace({ run: runState({ rows }) }).todos?.items.length, 1);
-  assert.equal(
-    workspace({ run: runState({ rows, viewingEarlier: true }) }).todos,
-    null,
+test("tasks are the harness's list: the active form while in progress, blockers kept", () => {
+  assert.equal(workspace().todos, null, "no list until the model publishes one");
+  const todos = todoList(
+    [
+      ["in_progress", "Write tests", "Writing tests"],
+      ["pending", "Ship", "Shipping"],
+    ],
+    "Run the suite",
   );
+  todos.items[1].blocked_by = [1];
+  // Live state, so reading earlier history does not hide it.
+  const view = workspace({
+    run: runState({ viewingEarlier: true }, { todos }),
+  });
+  assert.deepEqual(view.todos, {
+    items: [
+      { number: 1, label: "Writing tests", status: "in_progress", blockedBy: [] },
+      { number: 2, label: "Ship", status: "pending", blockedBy: [1] },
+    ],
+    nextStep: "Run the suite",
+  });
 });
 
 test("a file or agent opens in one tab; each New tab is its own", () => {
@@ -503,4 +575,44 @@ test("a file or agent opens in one tab; each New tab is its own", () => {
     panelTabId({ kind: "changes" }),
     panelTabId({ kind: "changes" }),
   );
+});
+
+test("a running request's start moves to the browser's clock; a finished one keeps only its duration", () => {
+  const running = onBrowserClock(
+    { usage: { execution: { started_at_ms: 1, duration_ms: null, elapsed_ms: 5_000 } } },
+    100_000,
+  );
+  assert.deepEqual(running.usage?.execution, { started_at_ms: 95_000, duration_ms: null });
+  const finished = onBrowserClock(
+    { usage: { execution: { started_at_ms: 1, duration_ms: 9_000 } } },
+    100_000,
+  );
+  assert.deepEqual(finished.usage?.execution, { started_at_ms: null, duration_ms: 9_000 });
+  const unannotated = onBrowserClock(
+    { usage: { execution: { started_at_ms: 1, duration_ms: null } } },
+    100_000,
+  );
+  assert.equal(unannotated.usage?.execution?.started_at_ms, null, "never mixes the plugin's clock with the browser's");
+});
+
+test("output speed comes from the last response; a missing or zero-length one shows nothing", () => {
+  assert.deepEqual(
+    toTurnTiming({
+      execution: { started_at_ms: 95_000, duration_ms: null },
+      last_response: { output_tokens: 812, duration_ms: 9_400 },
+    }),
+    { startedAt: 95_000, durationMs: null, tokensPerSecond: (812 * 1000) / 9_400 },
+  );
+  assert.equal(toTurnTiming({ last_response: { output_tokens: 5, duration_ms: 0 } }).tokensPerSecond, null);
+  assert.deepEqual(toTurnTiming(null), { startedAt: null, durationMs: null, tokensPerSecond: null });
+  const finished = workspace({
+    run: runState(
+      { completion: { request_id: "r1", stop_reason: "end", error: null } },
+      {
+        requests: [{ id: "r1", status: "completed", submission_key: null }],
+        usage: { execution: { started_at_ms: null, duration_ms: 552_000 } },
+      },
+    ),
+  });
+  assert.deepEqual(finished.pill, { kind: "finished", elapsedMs: 552_000, branch: null });
 });

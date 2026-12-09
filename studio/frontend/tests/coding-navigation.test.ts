@@ -35,7 +35,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function sessionApi(open: CodingApi["openConversation"]): CodingApi {
   return {
     listConversations: async () => [],
-    deleteChat: async () => ({ ok: true }),
+    deleteChat: async () => ({ ok: true, history: "kept" }),
     changeChatMeta: async () => ({
       title: null,
       pinned: false,
@@ -304,7 +304,7 @@ function runHarness(entries: () => Promise<EntryPage>) {
           },
           active_request: "R",
           requests: [{ id: "R", status: "running", submission_key: "k" }],
-          pending_user_request: false,
+          user_requests: [],
         },
       },
     });

@@ -350,7 +350,7 @@ function ChatRowView({
         {chat.archived ? "Unarchive" : "Archive"}
       </MenuItem>,
       <MenuItem key="delete" destructive={true} onSelect={onDelete}>
-        Delete chat…
+        Remove from list…
       </MenuItem>,
     ].filter(Boolean),
   ];
@@ -549,7 +549,9 @@ function SubagentRowView({
             waiting ? "text-coding-amber-text" : "text-coding-sidebar-muted",
           )}
         >
-          {waiting ? subagentNeedText(subagent.wait) : subagent.task}
+          {waiting
+            ? subagentNeedText(subagent.wait)
+            : (subagent.activity ?? subagent.task)}
         </span>
       )}
       {trailing && (

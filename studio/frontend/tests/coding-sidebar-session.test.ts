@@ -44,7 +44,7 @@ function host(rows: CodingListedConversation[]) {
   let hold: Promise<void> | null = null;
   const deletions: [string, { removeWorktree: boolean; discard: boolean }][] =
     [];
-  let deletion: CodingChatDeletion = { ok: true };
+  let deletion: CodingChatDeletion = { ok: true, history: "kept" };
   const api: CodingApi = {
     async deleteChat(id, options) {
       deletions.push([id, options]);
@@ -337,7 +337,7 @@ test("deleting the open chat leaves a blank chat and drops it from the list; unc
     /The worktree is locked\./,
   );
 
-  fake.answerDeletion({ ok: true });
+  fake.answerDeletion({ ok: true, history: "kept" });
   assert.equal(
     await session.deleteChat("a", { removeWorktree: true, discard: true }),
     "deleted",

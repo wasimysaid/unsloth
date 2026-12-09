@@ -39,6 +39,41 @@ export interface SessionUsage {
     provider_confirmed: boolean;
   } | null;
   request_usage?: { input_tokens: number; output_tokens: number } | null;
+  /** The current or last request of the main conversation; null until one runs. */
+  execution?: {
+    /** On this browser's clock: the run rebases Studio's `elapsed_ms` on receipt.
+     * Null when unknown or finished. */
+    started_at_ms: number | null;
+    /** Null while it runs; then Mimir's consumed time for the request. */
+    duration_ms: number | null;
+    /** Added by Studio's backend while it runs: how long it had run when sent. */
+    elapsed_ms?: number;
+  } | null;
+  /** The last completed model response, from its first streamed byte to its end. */
+  last_response?: { output_tokens: number; duration_ms: number } | null;
+}
+
+/** Puts a running request's start on this browser's clock; the plugin's clock may be another machine's. */
+export function onBrowserClock<T extends { usage?: SessionUsage | null }>(
+  holder: T,
+  now: number,
+): T {
+  const execution = holder.usage?.execution;
+  if (!execution) return holder;
+  const { elapsed_ms: elapsed, ...rest } = execution;
+  return {
+    ...holder,
+    usage: {
+      ...holder.usage,
+      execution: {
+        ...rest,
+        started_at_ms:
+          elapsed === undefined || rest.duration_ms !== null
+            ? null
+            : now - elapsed,
+      },
+    },
+  };
 }
 
 /** Any leading slash is a command attempt, including unknown/terminal-only names. */

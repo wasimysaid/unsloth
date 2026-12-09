@@ -104,7 +104,9 @@ const activity: Record<string, ChatActivity> = {
   resume: {
     ...quiet,
     running: true,
-    waits: [{ kind: "approval", from: { subagentId: "runner" } }],
+    waits: [
+      { kind: "approval", from: { subagentId: "runner" }, requestId: "u1" },
+    ],
     subagents: [
       agent("runner", "Test runner", "Run the hub tests", "waiting"),
       agent("explore", "Explore", "other retry paths", "running"),
@@ -112,7 +114,10 @@ const activity: Record<string, ChatActivity> = {
     ],
   },
   gguf: { ...quiet, running: true, doing: "Building · step 2 of 4" },
-  notebook: { ...quiet, waits: [{ kind: "question", from: "main" }] },
+  notebook: {
+    ...quiet,
+    waits: [{ kind: "question", from: "main", requestId: "u2" }],
+  },
 };
 const git: Record<string, CodingChatGit> = {
   tokenizer: { branch: "fix/tok-cache", additions: 42, deletions: 8 },
@@ -322,7 +327,7 @@ function DeleteDialog({ discard }: { discard: boolean }) {
     if (!(discard && container)) return;
     const timer = setTimeout(() => {
       for (const button of container.querySelectorAll("button"))
-        if (button.textContent === "Delete") button.click();
+        if (button.textContent === "Remove") button.click();
     }, 100);
     return () => clearTimeout(timer);
   }, [discard, container]);
@@ -392,13 +397,13 @@ export const chatListSections: SmokeSection[] = [
   },
   {
     id: "sidebar-delete",
-    title: "Chat list · delete asks about the worktree",
+    title: "Chat list · removing asks about the worktree",
     width: 312,
     render: () => <DeleteDialog discard={false} />,
   },
   {
     id: "sidebar-delete-discard",
-    title: "Chat list · delete with uncommitted changes",
+    title: "Chat list · removing with uncommitted changes",
     width: 312,
     render: () => <DeleteDialog discard={true} />,
   },

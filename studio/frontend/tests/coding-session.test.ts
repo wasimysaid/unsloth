@@ -41,7 +41,7 @@ const listed = (row: CodingConversation): CodingListedConversation => ({
 function nativeApi(overrides: Partial<CodingApi> = {}): CodingApi {
   return {
     listConversations: async () => [],
-    deleteChat: async () => ({ ok: true }),
+    deleteChat: async () => ({ ok: true, history: "kept" }),
     changeChatMeta: async () => unmarked,
     createConversation: async () => ({ id: "native-new", cwd: "/canonical" }),
     openConversation: async (id) => ({ id, cwd: "/saved" }),
@@ -543,6 +543,7 @@ function handoffSource() {
       info: { id: "source", cwd: "/saved" },
       configuration: { provider: "studio-local", model: "original", mode: "plan" },
       requests: [],
+      user_requests: [],
     },
     rows: [],
     terminalPermissions: { kind: "ready", permissions: { terminal: "ask", edits: "allow", allowEditsUntilGoalEnds: false } },

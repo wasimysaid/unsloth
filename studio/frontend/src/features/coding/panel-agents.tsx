@@ -7,8 +7,10 @@ import type { ChildView } from "./child-view";
 import { duration } from "./format";
 import type { CodingPanelController, PanelView } from "./panel-controller";
 import { PanelEmpty } from "./panel-empty";
+import type { CodingRun } from "./run-session";
+import type { NativeUserRequest } from "./run-types";
 import { StatusIcon, type StatusKind } from "./ui";
-import { type SubagentStatus, toSubagent } from "./workspace-model";
+import { type SubagentStatus, toSubagents } from "./workspace-model";
 
 const icons: Record<SubagentStatus, StatusKind> = {
   running: "running",
@@ -18,12 +20,17 @@ const icons: Record<SubagentStatus, StatusKind> = {
   unknown: "idle",
 };
 
+const NO_REQUESTS: NativeUserRequest[] = [];
+const unsubscribed = () => () => undefined;
+
 function AgentList({
   view,
+  run,
   panel,
   chat,
 }: {
   view: ChildView;
+  run: CodingRun | null;
   panel: CodingPanelController;
   chat: string;
 }) {
@@ -32,7 +39,14 @@ function AgentList({
     view.getSnapshot,
     view.getSnapshot,
   );
-  const agents = state.attempts.map((child) => toSubagent(chat, child));
+  const readRequests = () =>
+    run?.getSnapshot().native?.user_requests ?? NO_REQUESTS;
+  const requests = useSyncExternalStore(
+    run?.subscribe ?? unsubscribed,
+    readRequests,
+    readRequests,
+  );
+  const agents = toSubagents(chat, state.attempts, requests);
   if (!agents.length)
     return <PanelEmpty icon={Bot} title="No subagents in this chat yet" />;
   return (
@@ -75,6 +89,7 @@ export const agentsPanel: PanelView<"agents"> = {
     host.children ? (
       <AgentList
         view={host.children}
+        run={host.run}
         panel={host.panel}
         chat={host.conversation?.id ?? ""}
       />

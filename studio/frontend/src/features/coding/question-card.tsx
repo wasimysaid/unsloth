@@ -24,10 +24,11 @@ import {
   pickOption,
   questionLive,
   questionStatus,
+  requestPager,
 } from "./question-flow";
 import type { CodingRun } from "./run-session";
 import type { NativeAnswer, NativeQuestion } from "./run-types";
-import { type NumberedOption, NumberedOptionCard } from "./ui";
+import { type NumberedOption, NumberedOptionCard, type OptionPager } from "./ui";
 
 // A pointer or digit pick on a single-choice page moves on after this beat, so
 // the selection is seen before the next question replaces it.
@@ -80,9 +81,7 @@ export function useQuestionWizard({
   onReleaseFocus: (questionId: string) => void;
 }): QuestionWizard | null {
   const prefix = useId();
-  const identity = form
-    ? `${form.target.request_id}:${form.target.user_request_id}`
-    : null;
+  const identity = form?.target.user_request_id ?? null;
   // Paging belongs to one exact question, across reconnects (new subscriptions).
   const [paging, setPaging] = useState({ identity, page: 0 });
   const page = paging.identity === identity ? paging.page : 0;
@@ -276,8 +275,23 @@ export function useQuestionWizard({
 }
 
 /** The top of the composer shell while a question is open: prompt and choices. */
-export function QuestionPrompt({ wizard }: { wizard: QuestionWizard }) {
+export function QuestionPrompt({
+  wizard,
+  requests = null,
+}: {
+  wizard: QuestionWizard;
+  /** Pages through the pending requests; it takes the pager from the question pages. */
+  requests?: OptionPager | null;
+}) {
   const { form, question, answer, index, count, ids } = wizard;
+  const subtitle = [
+    requests && count > 1 ? `Question ${index + 1} of ${count}` : null,
+    question.allow_multiple && question.options.length > 0
+      ? "Select any that apply"
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const options: NumberedOption[] = question.options.map((option) => ({
     id: option.label,
     label: option.label,
@@ -291,7 +305,6 @@ export function QuestionPrompt({ wizard }: { wizard: QuestionWizard }) {
       aria-describedby={ids.status}
       data-testid="coding-question-card"
       data-question-id={form.target.user_request_id}
-      data-request-id={form.target.request_id}
       data-subscription={form.target.subscription}
       data-question-page={index + 1}
       className="min-w-0"
@@ -302,13 +315,10 @@ export function QuestionPrompt({ wizard }: { wizard: QuestionWizard }) {
         headingId={ids.heading}
         icon={<MessageCircleQuestionMark strokeWidth={1.75} />}
         title={question.prompt}
-        subtitle={
-          question.allow_multiple && question.options.length > 0
-            ? "Select any that apply"
-            : null
-        }
+        subtitle={subtitle || null}
         pager={
-          count > 1
+          requests ??
+          (count > 1
             ? {
                 index,
                 total: count,
@@ -317,7 +327,7 @@ export function QuestionPrompt({ wizard }: { wizard: QuestionWizard }) {
                 onNext:
                   !wizard.last && wizard.canAdvance ? wizard.advance : null,
               }
-            : null
+            : null)
         }
         label={question.prompt}
         options={options}
@@ -443,7 +453,10 @@ function QuestionDecision({
   if (!wizard) return null;
   return (
     <div className="contents" onKeyDown={wizard.onKeyDown}>
-      <QuestionPrompt wizard={wizard} />
+      <QuestionPrompt
+        wizard={wizard}
+        requests={requestPager(decision.queue, run.showRequest)}
+      />
       {slots.input &&
         createPortal(<QuestionAnswerInput wizard={wizard} />, slots.input)}
       {slots.action &&

@@ -8,6 +8,7 @@ import { createChildView } from "./child-view.ts";
 import {
   type CodingCommand,
   type CommandOutcome,
+  onBrowserClock,
   parseCodingCommand,
 } from "./command-types.ts";
 import { CodingOverlapError, needsReopen } from "./errors.ts";
@@ -110,8 +111,11 @@ export interface CodingRunState {
   goalChanging: GoalAction | null;
   reconcilingGoal: GoalAction | null;
   goalNotice: string | null;
-  answerTarget: AnswerTarget | null;
+  /** The pending requests this live view may answer, oldest first. */
+  answerTargets: AnswerTarget[];
   answerForms: QuestionAnswerForm[];
+  /** The pending request the composer shows; the oldest when unset or answered. */
+  shownRequest: string | null;
   terminalPermissions?: TerminalPermissions;
   confirmFullTerminalAccess?: boolean;
   commands: CodingCommand[] | null;
@@ -189,8 +193,9 @@ export function createCodingRun(
     goalChanging: null,
     reconcilingGoal: null,
     goalNotice: null,
-    answerTarget: null,
+    answerTargets: [],
     answerForms: [],
+    shownRequest: null,
     commands: null,
     discoveringCommands: false,
     commandBusy: false,
@@ -255,10 +260,11 @@ export function createCodingRun(
     update({ terminalPermissions }),
   );
   const sameQuestion = (left: AnswerTarget, right: AnswerTarget) =>
-    left.request_id === right.request_id &&
     left.user_request_id === right.user_request_id;
   const sameTarget = (left: AnswerTarget, right: AnswerTarget) =>
     sameQuestion(left, right) && left.subscription === right.subscription;
+  const answerable = (target: AnswerTarget) =>
+    state.answerTargets.some((item) => sameTarget(item, target));
   const updateAnswer = (
     target: AnswerTarget,
     patch: Partial<QuestionAnswerForm>,
@@ -270,27 +276,28 @@ export function createCodingRun(
     });
   const reconcileAnswers = (freshCapture = false, deferred = false) => {
     if (state.connection !== "connected" || !subscription) return;
-    const pending = state.native?.user_request;
+    const listed = state.native?.user_requests ?? [];
     const request = state.native?.active_request;
-    const terminal =
-      request &&
-      (state.completion?.request_id === request ||
-        state.native?.requests.some(
-          (item) =>
-            item.id === request &&
-            ["completed", "cancelled", "failed", "interrupted"].includes(
-              item.status,
-            ),
-        ));
-    const target =
-      pending && request && !terminal && !state.stopping
-        ? { subscription, request_id: request, user_request_id: pending.id }
-        : null;
+    const mainSettled =
+      !request ||
+      state.completion?.request_id === request ||
+      state.native?.requests.some(
+        (item) =>
+          item.id === request &&
+          ["completed", "cancelled", "failed", "interrupted"].includes(
+            item.status,
+          ),
+      );
+    // A main-agent request ends with its turn; a subagent's lasts while the view lists it.
+    const pending = state.stopping
+      ? []
+      : listed.filter((item) => item.source.kind !== "main" || !mainSettled);
+    const view = subscription;
+    const pendingFor = (form: QuestionAnswerForm) =>
+      pending.find((item) => item.id === form.target.user_request_id);
     let forms = state.answerForms.map((form): QuestionAnswerForm => {
       const accepted = saved.find(
-        (row) =>
-          row.answer?.request_id === form.target.request_id &&
-          row.answer.user_request_id === form.target.user_request_id,
+        (row) => row.answer?.user_request_id === form.target.user_request_id,
       );
       if (accepted?.answer)
         return {
@@ -299,11 +306,13 @@ export function createCodingRun(
           status: "accepted",
           error: null,
         };
-      if (target && pending && sameQuestion(form.target, target)) {
+      const question = pendingFor(form);
+      if (question) {
+        const target = { subscription: view, user_request_id: question.id };
         if (freshCapture && ["uncertain", "submitting"].includes(form.status))
           return {
             ...form,
-            question: pending,
+            question,
             target,
             status: "error",
             error:
@@ -312,19 +321,19 @@ export function createCodingRun(
         if (form.status === "inactive")
           return {
             ...form,
-            question: pending,
+            question,
             target,
             status: "error",
             error:
               "Native state confirms this exact question is still waiting. Review the retained draft before answering.",
           };
-        return { ...form, question: pending, target };
+        return { ...form, question, target };
       }
       // Stop disables controls provisionally; it is not question cancellation.
       if (
-        state.stopping === form.target.request_id &&
-        pending?.id === form.target.user_request_id &&
-        !terminal
+        state.stopping &&
+        !mainSettled &&
+        listed.some((item) => item.id === form.target.user_request_id)
       )
         return form;
       if (form.status === "accepted") return form;
@@ -337,28 +346,33 @@ export function createCodingRun(
           "This question is no longer live. Its answer was not confirmed in the available native history. This draft cannot answer another question.",
       };
     });
-    if (
-      target &&
-      pending &&
-      !forms.some((form) => sameQuestion(form.target, target))
-    ) {
-      forms = [
-        ...forms,
-        {
-          target,
-          question: pending,
-          answers: pending.questions.map((question) => ({
-            question_id: question.id,
+    for (const question of pending)
+      if (!forms.some((form) => form.target.user_request_id === question.id))
+        forms.push({
+          target: { subscription: view, user_request_id: question.id },
+          question,
+          answers: question.questions.map((item) => ({
+            question_id: item.id,
             selected_options: [],
             freeform_text: null,
           })),
           status: "waiting",
           error: null,
-        },
-      ];
-    }
-    // These are bounded, ephemeral form drafts, not a transcript/history store.
-    update({ answerTarget: target, answerForms: forms.slice(-8) }, deferred);
+        });
+    // Bounded, ephemeral drafts, not a history store: every pending one and the last few others.
+    forms = forms.filter(
+      (form, index) => pendingFor(form) || index >= forms.length - 8,
+    );
+    update(
+      {
+        answerTargets: pending.map((item) => ({
+          subscription: view,
+          user_request_id: item.id,
+        })),
+        answerForms: forms,
+      },
+      deferred,
+    );
     answersAwaitCapture = false;
   };
   const clearPending = (key: string) => {
@@ -831,7 +845,7 @@ export function createCodingRun(
       contentAbort.abort();
       contentAbort = new AbortController();
       answersAwaitCapture = true;
-      const native = event.state as NativeState;
+      const native = onBrowserClock(event.state as NativeState, Date.now());
       if (native.info.id !== id)
         throw new Error("Native view belongs to another conversation.");
       childView.setConnected(false);
@@ -897,7 +911,7 @@ export function createCodingRun(
       });
       reconcileAction();
     } else if (event.type === "state") {
-      const native = event.state as NativeState;
+      const native = onBrowserClock(event.state as NativeState, Date.now());
       if (native.info.id !== id)
         throw new Error("Native state belongs to another conversation.");
       update({
@@ -947,7 +961,10 @@ export function createCodingRun(
           native: {
             ...state.native,
             ...("usage" in event
-              ? { usage: event.usage as NativeState["usage"] }
+              ? onBrowserClock(
+                  { usage: event.usage as NativeState["usage"] },
+                  Date.now(),
+                )
               : {}),
             ...("compression" in event
               ? { compression: event.compression as NativeState["compression"] }
@@ -1015,7 +1032,7 @@ export function createCodingRun(
       connection: "disconnected",
       disconnected: true,
       reopenRequired: true,
-      answerTarget: null,
+      answerTargets: [],
       loadingEarlier: false,
     }); // Retain saved rows, model identity, errors and pending delivery keys.
   }
@@ -1034,7 +1051,7 @@ export function createCodingRun(
     commandDiscovery = null;
     update({
       connection: "loading",
-      answerTarget: null,
+      answerTargets: [],
       error: state.reconcilingAction ? state.error : null,
       loadingEarlier: false,
       reconcilingGoal: state.reconcilingGoal ?? state.goalChanging,
@@ -1072,7 +1089,7 @@ export function createCodingRun(
         childView.setConnected(false);
         update({
           connection: "disconnected",
-          answerTarget: null,
+          answerTargets: [],
           disconnected: true,
           reopenRequired: requiresReopen,
           rows: requiresReopen
@@ -1104,7 +1121,7 @@ export function createCodingRun(
     if (
       state.connection !== "connected" ||
       state.submitting ||
-      state.native?.pending_user_request ||
+      state.native?.user_requests.length ||
       state.configuring ||
       state.configurationUncertain ||
       state.stopping ||
@@ -1592,13 +1609,15 @@ export function createCodingRun(
         sameTarget(item.target, target),
       );
       if (
-        !state.answerTarget ||
-        !sameTarget(state.answerTarget, target) ||
+        !answerable(target) ||
         !form ||
         !["waiting", "error"].includes(form.status)
       )
         return;
       updateAnswer(target, { answers, error: null });
+    },
+    showRequest(id: string) {
+      update({ shownRequest: id });
     },
     async answer(target: AnswerTarget) {
       const form = state.answerForms.find((item) =>
@@ -1606,8 +1625,7 @@ export function createCodingRun(
       );
       if (
         !form ||
-        !state.answerTarget ||
-        !sameTarget(state.answerTarget, target) ||
+        !answerable(target) ||
         state.connection !== "connected" ||
         state.stopping ||
         !["waiting", "error"].includes(form.status)
@@ -1701,7 +1719,7 @@ export function createCodingRun(
       reconnectTimer = null;
       abort?.abort();
       abort = null;
-      update({ answerTarget: null });
+      update({ answerTargets: [] });
       childView.detach();
     },
     /** Mode-only: the reply is not authority. The already-ordered native view
@@ -2046,7 +2064,7 @@ export function createCodingRun(
         stopping: request,
         retryStop: null,
         error: null,
-        answerTarget: null,
+        answerTargets: [],
       });
       try {
         const result = await api.cancel(id, request);
@@ -2147,7 +2165,7 @@ export function codingCanContinue(state: CodingRunState | null): boolean {
       request &&
       state.connection === "connected" &&
       !state.native?.active_request &&
-      !state.native?.pending_user_request &&
+      !state.native?.user_requests.length &&
       !state.native?.requests.some(
         (item) => item.status === "queued" || item.status === "running",
       ) &&
@@ -2203,7 +2221,7 @@ export function codingSendBlockedReason(
   if (state.commandBusy || state.uncertainCommand)
     return "Waiting for the native command outcome.";
   if (state.overlapWarning) return "Resolve the project overlap warning.";
-  if (state.native?.pending_user_request)
+  if (state.native?.user_requests.length)
     return "Answer the native question first.";
   if (state.native?.execution_preparation?.phase === "cleanup_pending")
     return "Waiting for local model cleanup.";
@@ -2246,7 +2264,7 @@ export function codingModeControlReason(
 export function codingPlanControlReason(
   state: CodingRunState | null,
 ): string | null {
-  if (state?.native?.pending_user_request)
+  if (state?.native?.user_requests.length)
     return "Resolve the native question or approval before deciding a plan.";
   return (
     codingModeControlReason(state) ??
@@ -2297,7 +2315,7 @@ export function codingRunLabel(state: CodingRunState): string {
   if (preparation?.phase === "busy")
     return "Studio busy · retry when it's free";
   if (preparation?.phase === "failed") return "Local model didn't load";
-  if (state.native?.pending_user_request) return "Waiting for user input";
+  if (state.native?.user_requests.length) return "Waiting for user input";
   if (state.native?.active_request) return "Running";
   if (state.native?.requests.some((request) => request.status === "queued"))
     return "Queued";
