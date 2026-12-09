@@ -11,7 +11,7 @@ import {
   childKey,
 } from "./child-types.ts";
 import type { SessionUsage } from "./command-types.ts";
-import type { GitWorkspace } from "./git-workspace-client.ts";
+import type { GitChanges, GitWorkspace } from "./git-workspace-client.ts";
 import { goalActionDisabledReason } from "./goal.ts";
 import type { NativePlan } from "./plan-types.ts";
 import {
@@ -354,24 +354,24 @@ export interface GitSummary {
   changedFiles: number | null;
   additions: number | null;
   deletions: number | null;
-  /** The branch the work merges into; not on the wire yet. */
+  /** The branch the work merges into, when the worktree recorded it. */
   baseBranch: string | null;
-  /** Whether the checkout is a worktree Studio created for this chat. */
+  /** Whether the checkout is a linked worktree rather than the main one. */
   worktree: boolean;
 }
 
 export function toGitSummary(
   workspace: GitWorkspace | null,
-  changedFiles: number | null,
+  changes: Pick<GitChanges, "total" | "additions" | "deletions"> | null,
 ): GitSummary | null {
   if (!workspace) return null;
   return {
     branch: workspace.branch ?? workspace.head?.slice(0, 8) ?? null,
-    changedFiles,
-    additions: null,
-    deletions: null,
-    baseBranch: null,
-    worktree: workspace.id !== null,
+    changedFiles: changes?.total ?? null,
+    additions: changes?.additions ?? null,
+    deletions: changes?.deletions ?? null,
+    baseBranch: workspace.base_branch,
+    worktree: workspace.linked_worktree,
   };
 }
 

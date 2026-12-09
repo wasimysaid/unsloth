@@ -71,6 +71,7 @@ def coding_app(monkeypatch, tmp_path):
     ("GET", "/conversations/known-id/commands", None),
     ("POST", "/conversations/known-id/commands", {"operation_id": "command-op", "name": "compress", "tail": ""}),
     ("GET", "/conversations/known-id/commands/command-op", None),
+    ("POST", "/conversations/known-id/commit-message", {"comparison": "task"}),
     ("GET", "/conversations/known-id/children/agent-exact/attempts/1", None),
 ])
 async def test_every_surface_requires_existing_studio_auth(coding_app, method, path, body):

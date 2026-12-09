@@ -11,5 +11,6 @@ export {
 } from "./numbered-option-card";
 export { ProgressSegments } from "./progress-segments";
 export { SegmentedToggle } from "./segmented-toggle";
+export { isAddToChatKey, SelectionToolbar } from "./selection-toolbar";
 export { StatusIcon, type StatusKind } from "./status-icon";
 export { Strip } from "./strip";
