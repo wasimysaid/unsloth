@@ -357,8 +357,9 @@ export function goalActions(state: CodingRunState): GoalAction[] {
 
 // Plan
 
-/** A saved plan from an earlier session is still a plan awaiting review. */
-export type PlanStatus = "ready" | "building" | "done" | "abandoned";
+/** A saved plan from an earlier session is still a plan awaiting review, unless
+ * it was handed to another chat to implement (`elsewhere`). */
+export type PlanStatus = "ready" | "building" | "done" | "abandoned" | "elsewhere";
 export interface PlanStep extends PlanStage {
   /** From the task list while it is this plan's; null otherwise. */
   status: StepStatus | null;
@@ -394,7 +395,7 @@ export function toPlan(
 ): Plan | null {
   const plan = state.native?.plan;
   if (!plan) return null;
-  const status = planStatus[plan.status];
+  const status = plan.implemented_in ? "elsewhere" : planStatus[plan.status];
   const document = parsePlan(plan.markdown);
   // Version numbers count from the first revision, so they need the whole history.
   const history =

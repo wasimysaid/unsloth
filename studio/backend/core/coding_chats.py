@@ -9,15 +9,24 @@ from typing import TypedDict
 from storage.studio_db import get_app_setting, upsert_app_settings
 
 
+class PlanHandoff(TypedDict):
+    """This chat's plan revision, saved here and implemented in the chat `conversation_id`."""
+    plan_id: str
+    revision: str
+    conversation_id: str
+
+
 class ChatMeta(TypedDict):
     title: str | None
     pinned: bool
     archived: bool
     unread: bool
     seen_at: int | None
+    plan_handoff: PlanHandoff | None
 
 
-DEFAULT_META: ChatMeta = {"title": None, "pinned": False, "archived": False, "unread": False, "seen_at": None}
+DEFAULT_META: ChatMeta = {"title": None, "pinned": False, "archived": False, "unread": False, "seen_at": None,
+                          "plan_handoff": None}
 _update_lock = threading.Lock()
 
 

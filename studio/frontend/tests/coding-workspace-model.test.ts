@@ -15,10 +15,12 @@ import {
   composerDecision,
   composerPlaceholder,
   deriveWorkspace,
+  dockStrips,
   goalActions,
   panelTabId,
   toContextUsage,
   toGitSummary,
+  toPlan,
   toTurnTiming,
 } from "../src/features/coding/workspace-model.ts";
 import { onBrowserClock } from "../src/features/coding/command-types.ts";
@@ -755,4 +757,18 @@ test("output speed comes from the last response; a missing or zero-length one sh
     ),
   });
   assert.deepEqual(finished.pill, { kind: "finished", elapsedMs: 552_000, branch: null });
+});
+
+test("a plan handed to another chat to implement waits on no one and offers no decision here", () => {
+  const plan = {
+    id: "p", name: "Parser", path: "/p.md", markdown: "# Parser", revision: "r1",
+    status: "saved_stopped" as const,
+  };
+  const saved = runState({}, { plan });
+  assert.equal(composerDecision(saved)?.kind, "plan", "a plan saved here is still decided here");
+  const handed = runState({}, { plan: { ...plan, implemented_in: "fresh" } });
+  assert.equal(toPlan(handed)?.status, "elsewhere");
+  assert.equal(composerDecision(handed), null);
+  assert.deepEqual(dockStrips(handed), []);
+  assert.equal(workspace({ run: handed }).status.kind, "idle");
 });

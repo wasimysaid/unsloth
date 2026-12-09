@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import {
+  ArrowUpRight,
   Check,
   ChevronDown,
   Copy,
@@ -20,6 +21,7 @@ import {
 import {
   Fragment,
   type ReactNode,
+  useSyncExternalStore,
   useEffect,
   useId,
   useLayoutEffect,
@@ -28,6 +30,8 @@ import {
   useState,
 } from "react";
 import { useCodingPanel } from "./panel-controller";
+import { chatName } from "./session";
+import { codingSession } from "./shared-session";
 import {
   type PlanDocument,
   type PlanStage,
@@ -88,9 +92,11 @@ export function PlanCard({
   // Only the current plan can still be decided; an older saved one was set aside.
   const status = superseded
     ? "Revised"
-    : !current && plan.status === "saved_stopped"
-      ? "Saved"
-      : planStatusLabel[plan.status];
+    : plan.implemented_in
+      ? "Implementing in another chat"
+      : !current && plan.status === "saved_stopped"
+        ? "Saved"
+        : planStatusLabel[plan.status];
   return current && !finished && !superseded ? (
     <CurrentPlan
       key={identity}
@@ -110,6 +116,27 @@ export function PlanCard({
       superseded={superseded}
       actions={actions}
     />
+  );
+}
+
+/** Opens the chat that implements this plan, by its name. */
+function OpenImplementer({ id }: { id: string }) {
+  const session = useSyncExternalStore(
+    codingSession.subscribe,
+    codingSession.getSnapshot,
+    codingSession.getSnapshot,
+  );
+  const name = chatName(session, { id, cwd: null });
+  return (
+    <button
+      type="button"
+      title={name ?? undefined}
+      onClick={() => void codingSession.openConversation(id)}
+      className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-secondary px-2.75 font-heading text-ui-12p5 font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+    >
+      <ArrowUpRight aria-hidden="true" className="size-3.25 shrink-0" strokeWidth={1.75} />
+      <span className="truncate">{name ? `Open ${name}` : "Open that chat"}</span>
+    </button>
   );
 }
 
@@ -244,6 +271,7 @@ function CurrentPlan({
           />
           Open in panel
         </button>
+        {plan.implemented_in && <OpenImplementer id={plan.implemented_in} />}
         {actions}
       </div>
     </section>

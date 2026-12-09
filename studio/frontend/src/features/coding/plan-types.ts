@@ -18,6 +18,8 @@ export interface NativePlan {
   revision: string;
   clipped?: boolean;
   action_disabled_reason?: string | null;
+  /** Added by Studio's backend: the chat this account implements this saved plan in. */
+  implemented_in?: string;
 }
 
 const planText = (plan: NativePlan) =>

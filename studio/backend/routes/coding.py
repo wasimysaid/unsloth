@@ -25,9 +25,12 @@ from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
 from core.coding_terminals import served_url
+from loggers import get_logger
 from models.model_load_config import ModelLoadConfig
 from utils.account_context import current_account_id
 from utils.paths import studio_root
+
+logger = get_logger(__name__)
 
 
 async def _coding_credential(request: Request, credential = Depends(get_current_credential)):
@@ -986,7 +989,37 @@ async def create_conversation(body: ProjectSelection, request: Request):
         # Shared native history must not carry an account's private routing choice.
         key = f"{_SUMMARY_DEFAULT}:{state['info']['id']}"
         await asyncio.to_thread(upsert_app_settings, {key: target}, read_back = False)
+    if source:
+        await _hand_off_plan(request, source, plan["status"], state["info"]["id"])
     return _conversation_info(state["info"])
+
+
+async def _hand_off_plan(request: Request, source: ReviewedPlanSource, status: str, implementer: str) -> None:
+    """The source chat's plan stops waiting for a decision: it is saved there and implemented in `implementer`."""
+    if status == "review_pending":
+        try:
+            await _command(request, "decide_plan", {
+                "conversation_id": source.conversation_id, "plan_id": source.plan_id,
+                "revision": source.revision, "decision": "save_and_stop",
+            }, generation = source.runtime_generation)
+        except HTTPException:
+            # The fresh chat exists and is the answer to this request; the source plan just keeps waiting.
+            logger.warning("Saving the handed-off plan in %s failed", source.conversation_id, exc_info = True)
+    handoff = {"plan_id": source.plan_id, "revision": source.revision, "conversation_id": implementer}
+    await asyncio.to_thread(coding_chats.update, current_account_id(), source.conversation_id,
+                            {"plan_handoff": handoff})
+
+
+def _attach_plan_handoff(event, handoff: coding_chats.PlanHandoff | None) -> None:
+    """A saved plan this account implements in another chat names that chat."""
+    try:
+        plan = event["state"]["plan"]
+        handed_off = (handoff is not None and plan["status"] == "saved_stopped"
+                      and plan["id"] == handoff["plan_id"] and plan["revision"] == handoff["revision"])
+    except (KeyError, TypeError):
+        return
+    if handed_off:
+        plan["implemented_in"] = handoff["conversation_id"]
 
 
 @router.post("/conversations/{conversation_id}/open")
@@ -1363,6 +1396,8 @@ async def conversation_events(conversation_id: str, request: Request,
         observation_epoch = runtime.observation_epoch
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
+    metas = await asyncio.to_thread(coding_chats.read, current_account_id())
+    handoff = metas.get(conversation_id, coding_chats.DEFAULT_META)["plan_handoff"]
 
     async def events():
         while not await request.is_disconnected():
@@ -1376,6 +1411,7 @@ async def conversation_events(conversation_id: str, request: Request,
                 return
             _attach_command_policy(item.get("event"))
             _attach_turn_elapsed(item.get("event"))
+            _attach_plan_handoff(item.get("event"), handoff)
             # Positions are only comparable within the epoch this view was opened in.
             envelope = {**item, "observation_epoch": observation_epoch}
             yield "event: view\ndata: " + json.dumps(envelope, separators = (",", ":")) + "\n\n"

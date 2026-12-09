@@ -14,6 +14,7 @@ import {
 import type { NativePlan } from "@/features/coding/plan-types";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
 import type { CodingRow } from "@/features/coding/run-types";
+import { PlanCard } from "@/features/coding/plan-card";
 import { TranscriptBlocks } from "@/features/coding/transcript";
 import {
   latestWindow,
@@ -338,6 +339,21 @@ export const planSections: SmokeSection[] = [
     title: "Plan in the transcript",
     width: 732,
     render: () => <Transcript />,
+  },
+  {
+    id: "plan-implemented-elsewhere",
+    title: "Plan handed to a fresh chat, as the source chat shows it",
+    width: 732,
+    render: () => (
+      <PlanCard
+        plan={{
+          ...plan(revised, "saved_stopped"),
+          implemented_in: "fresh-chat",
+        }}
+        version={2}
+        current={true}
+      />
+    ),
   },
   {
     id: "transcript-denials",

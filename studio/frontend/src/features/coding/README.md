@@ -507,9 +507,14 @@ draft in the new conversation.
 In the plan decision, **Implement in a fresh chat** starts a separate Build
 conversation from the complete reviewed plan in the same project, on the current
 model (keeping its reasoning settings) or the one chosen under Change model. Studio
-checks the source runtime generation and plan revision before creating it. The
-planning conversation keeps its plan, still ready for review, for reference or
-another handoff.
+checks the source runtime generation and plan revision before creating it. Once the
+fresh chat exists the backend decides `save_and_stop` on the source's plan (the only
+plan decision that ends the review without implementing there), so it no longer
+waits on the person, and records the handoff in the source chat's meta
+(`plan_handoff`). The source's events then carry `plan.implemented_in`: its plan
+card reads "Implementing in another chat" with a button that opens that chat, the
+plan's status is `elsewhere`, and no decision or plan strip is offered for it. The
+fresh chat is named by the plan.
 
 Before **any** prompt HTTP send,
 `pending-submission.ts` writes and verifies one conversation-scoped delivery record

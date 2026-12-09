@@ -1055,6 +1055,8 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
             calls.append((method, params, expected_generation))
             if method == "state":
                 return state
+            if method == "decide_plan":
+                return {"conversation_id": "source", "plan_id": "plan", "decision": "save_and_stop", "request_id": None}
             assert method == "create"
             return {"info": {"id": "destination", "cwd": "/project", "runtime_generation": 7}}
 
@@ -1065,13 +1067,47 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers) as client:
         response = await client.post("/api/coding/conversations", json=body)
         assert response.status_code == 201
+        # The source's plan stops waiting: saved there, implemented in the fresh chat.
         assert calls == [("state", {"conversation_id": "source"}, 7),
-                         ("create", {"cwd": "/project", "configuration": target}, 7)]
+                         ("create", {"cwd": "/project", "configuration": target}, 7),
+                         ("decide_plan", {"conversation_id": "source", "plan_id": "plan", "revision": "rev",
+                                          "decision": "save_and_stop"}, 7)]
+        calls.clear()
+        # A plan already saved is not saved again.
+        state["plan"] = {"id": "plan", "revision": "rev", "status": "saved_stopped"}
+        assert (await client.post("/api/coding/conversations", json=body)).status_code == 201
+        assert [method for method, _, _ in calls] == ["state", "create"]
         calls.clear()
         for patch in ({"revision": "updated"}, {"clipped": True}, {"status": "implementing"}):
             state["plan"] = {"id": "plan", "revision": "rev", "status": "review_pending", **patch}
             assert (await client.post("/api/coding/conversations", json=body)).status_code == 409
         assert all(method == "state" for method, _, _ in calls)
+
+        # Reopened, the source's saved plan names the chat implementing it; another revision does not.
+        plans = [{"id": "plan", "revision": "rev", "status": "saved_stopped"},
+                 {"id": "plan", "revision": "later", "status": "saved_stopped"},
+                 {"id": "plan", "revision": "rev", "status": "implementing"}]
+        events = [{"type": "state", "state": {"plan": dict(plan)}} for plan in plans] + [{"type": "closed"}]
+
+        class Viewer:
+            observation_epoch = "epoch"
+
+            async def configure_local_serving(self, request):
+                pass
+
+            async def subscribe(self, conversation, *, expected_generation = None):
+                queue = asyncio.Queue()
+                for n, event in enumerate(events):
+                    queue.put_nowait({"subscription": "view", "position": n, "event": event})
+                return "view", queue
+
+            async def unsubscribe(self, subscription):
+                pass
+
+        app.state.coding_runtime = Viewer()
+        response = await client.get("/api/coding/conversations/source/events")
+        seen = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
+        assert [event["state"]["plan"].get("implemented_in") for event in seen[:3]] == ["destination", None, None]
 
 
 @pytest.mark.asyncio
