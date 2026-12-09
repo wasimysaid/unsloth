@@ -814,10 +814,14 @@ export function CodingComposer({
                     menu?.kind === "command"
                       ? parseCodingCommand(event.currentTarget.value)
                       : null;
+                  // A bare /goal on the landing opens its draft: there is no chat to ask yet.
+                  const landingGoalDraft =
+                    landing && onStartGoal && command?.name === "goal" && !command.tail.trim();
                   const typed =
                     event.key === "Enter" &&
                     command !== null &&
                     command.name.length > 0 &&
+                    !landingGoalDraft &&
                     (!(landing || state?.commands) ||
                       commands.some(
                         ({ name, aliases }) =>

@@ -171,7 +171,10 @@ function harness(storage = memorySubmissionStorage()) {
   };
 }
 
-function commandComposer(run: ReturnType<typeof createCodingRun>) {
+function commandComposer(
+  run: ReturnType<typeof createCodingRun> | null,
+  landing: Record<string, unknown> = {},
+) {
   let text = "";
   let hook = 0;
   const hooks: unknown[] = [];
@@ -260,9 +263,10 @@ function commandComposer(run: ReturnType<typeof createCodingRun>) {
     hook = 0;
     return nodes(
       composer.CodingComposer({
-        conversationId: "session",
+        conversationId: run ? "session" : null,
         run,
-        state: run.getSnapshot(),
+        state: run?.getSnapshot() ?? null,
+        ...landing,
         draft,
         canEdit: true,
         sendBlocked: null,
@@ -305,7 +309,7 @@ function commandComposer(run: ReturnType<typeof createCodingRun>) {
         },
       });
       // The primitive sends only when the production handler leaves Enter alone.
-      if (key === "Enter" && !shiftKey && !prevented) await run.send(text);
+      if (key === "Enter" && !shiftKey && !prevented) await run?.send(text);
       return { prevented, text };
     },
   };
@@ -352,6 +356,17 @@ test("cold Enter preserves /plan while native command discovery is pending", asy
     release();
     h.run.detach();
   }
+});
+
+test("a bare /goal typed on the landing opens the goal draft instead of starting a chat", async () => {
+  let started = 0;
+  const composer = commandComposer(null, {
+    onStart: () => started++,
+    onStartGoal: () => {},
+  });
+  composer.type("/goal");
+  assert.deepEqual(await composer.press("Enter"), { prevented: true, text: "" });
+  assert.equal(started, 0, "no chat is created for a goal without an objective");
 });
 
 test("a submitted /build waits for in-flight discovery and honors a native alias", async () => {
