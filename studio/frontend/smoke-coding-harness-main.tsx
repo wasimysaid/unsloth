@@ -10,6 +10,7 @@ import "./src/index.css";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { approvalSections } from "./smoke-coding-harness-approvals";
+import { browserSections } from "./smoke-coding-harness-browser";
 import { filesSections } from "./smoke-coding-harness-files";
 import { panelSections } from "./smoke-coding-harness-panel";
 import { primitiveSections } from "./smoke-coding-harness-primitives";
@@ -31,6 +32,7 @@ const sections: SmokeSection[] = [
   ...statusSections,
   ...approvalSections,
   ...chatListSections,
+  ...browserSections,
 ];
 
 if (new URLSearchParams(location.search).get("theme") === "dark") {

@@ -69,7 +69,7 @@ function Opens({ targets }: { targets: PanelTarget[] }) {
   return null;
 }
 
-function Shell({ targets }: { targets: PanelTarget[] }) {
+export function Shell({ targets }: { targets: PanelTarget[] }) {
   const [run] = useState(fixtureRun);
   return (
     <SidebarProvider className="min-h-0">
