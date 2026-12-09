@@ -704,3 +704,28 @@ test("the current model can implement the plan in a fresh chat too, keeping its 
   }]]);
   assert.equal(session.getSnapshot().draft.getSnapshot().text, "Implement the following reviewed plan.\n\nAdd a parser.");
 });
+
+test("a chat the address names that no longer exists leaves a blank landing, with no error", async () => {
+  const session = createCodingSession(
+    nativeApi({
+      openConversation: async (id) => {
+        if (id === "gone") throw new CodingHttpError(404, "Conversation not found.");
+        if (id === "refused") throw new CodingHttpError(403, "Not yours.");
+        return { id, cwd: "/saved" };
+      },
+    }),
+    { memory: null },
+  );
+  await session.openConversation("kept");
+  assert.equal(await session.openConversation("gone", { linked: true }), false);
+  assert.equal(session.getSnapshot().active, null);
+  assert.equal(session.getSnapshot().openingError, null);
+  // Opened any other way, a missing chat still says why.
+  await session.openConversation("kept");
+  await session.openConversation("gone");
+  assert.equal(session.getSnapshot().active?.id, "kept");
+  assert.equal(session.getSnapshot().openingError, "Conversation not found.");
+  // A linked chat refused for another reason keeps its error too.
+  await session.openConversation("refused", { linked: true });
+  assert.equal(session.getSnapshot().openingError, "Not yours.");
+});

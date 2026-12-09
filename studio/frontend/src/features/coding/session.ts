@@ -276,6 +276,7 @@ export function createCodingSession(
     id: string | null,
     terminalMode: PermissionMode = "auto",
     firstMessage?: string,
+    missingIsNew = false,
   ): Promise<boolean> {
     // Uncertain creation is never blindly repeated. Inspect the shared catalog,
     // then deliberately reopen a saved identity; folder equality is not identity.
@@ -347,7 +348,11 @@ export function createCodingSession(
         "admissionRejected" in error &&
         error.admissionRejected === true
       ) {
-        if (!superseded) update({ openingError: errorText(error) });
+        if (!superseded) {
+          if (missingIsNew && "status" in error && error.status === 404)
+            startNew(false);
+          else update({ openingError: errorText(error) });
+        }
       } else if (!superseded || kind === "create") {
         // An abandoned open's fate is irrelevant; an unconfirmed create is not.
         update({
@@ -443,8 +448,16 @@ export function createCodingSession(
       startHandoff(source, target, { kind: "brief", context }),
     implementPlanWithModel: (source: CodingRunState, plan: NativePlan, target: HandoffTarget) =>
       startHandoff(source, target, { kind: "plan", plan }),
-    openConversation: (id: string) =>
-      open((signal) => api.openConversation(id, signal), "open", id),
+    /** `linked`: the address named it, so a chat that no longer exists leaves a blank landing, with no error. */
+    openConversation: (id: string, { linked = false } = {}) =>
+      open(
+        (signal) => api.openConversation(id, signal),
+        "open",
+        id,
+        "auto",
+        undefined,
+        linked,
+      ),
     /** A blank landing at once: a pending open is abandoned, never awaited.
      * A pending create is never withdrawn (false): it opens what it created. */
     startNew: () => startNew(true),

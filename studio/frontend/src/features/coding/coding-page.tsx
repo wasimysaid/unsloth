@@ -14,7 +14,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { readCodingCatalog } from "./api";
+import { CHAT_PARAM, addressStep, firstAgreed } from "./chat-address";
 import { OpenChatBridge } from "./coding-sidebar/bridge";
 import { CodingWorkspace } from "./coding-workspace";
 import { CodingSurface } from "./coding-surface";
@@ -49,8 +51,52 @@ function PanelToggle() {
   );
 }
 
+/** Keeps `?chat=` and the open chat in step: an address that moves opens its chat, a chat that moves is written into the address. */
+function useChatInAddress(open: string | null, settling: boolean) {
+  const navigate = useNavigate();
+  const value = useRouterState({
+    select: (router) =>
+      (router.location.search as Record<string, unknown>)[CHAT_PARAM],
+  });
+  const address = typeof value === "string" && value ? value : null;
+  const agreed = useRef(firstAgreed(address, open));
+  const first = useRef(true);
+  useEffect(() => {
+    if (settling) return;
+    const write = (id: string | null, replace: boolean) =>
+      void navigate({
+        to: "/coding",
+        search: (id ? { [CHAT_PARAM]: id } : {}) as never,
+        replace,
+      });
+    const step = addressStep(address, open, agreed.current);
+    const replace = first.current;
+    first.current = false;
+    if (!step) return;
+    if (step.kind === "record") {
+      agreed.current = step.id;
+      if (step.id !== address) write(step.id, replace);
+    } else if (step.kind === "new") {
+      agreed.current = null;
+      if (open) session.startNew();
+    } else {
+      agreed.current = step.id;
+      void session
+        .openConversation(step.id, { linked: true })
+        .then((opened) => {
+          if (opened) return;
+          // Missing, or not openable: the address follows what is open now.
+          const now = session.getSnapshot().active?.id ?? null;
+          agreed.current = now;
+          write(now, true);
+        });
+    }
+  }, [address, open, settling, navigate]);
+}
+
 export function CodingPage() {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  useChatInAddress(state.active?.id ?? null, state.pending !== null);
   const runtime = useSyncExternalStore(
     maintenance.subscribe,
     maintenance.getSnapshot,

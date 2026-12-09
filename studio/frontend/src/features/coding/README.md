@@ -8,6 +8,12 @@ sidebar and the page are siblings in the shell, so they share one session
 (`shared-session.ts`) that lasts for the tab: leaving the route and coming back
 keeps the opened conversation.
 
+The address names the open chat as `/coding?chat=<id>` (`chat-address.ts`, kept in
+step by `useChatInAddress` in `coding-page.tsx`), the way New Chat uses `?thread=`.
+Opening a chat pushes it, so Back and Forward move between chats; a reload or a pasted
+link opens the chat it names, and a bare `/coding` keeps whatever chat is open. A chat
+the address names that no longer exists (404) leaves New conversation with no error.
+
 Mimir’s production `studio.frontend` plugin owns Session Control attachments and
 saved public history. The browser keeps only an ephemeral Session View projection;
 there is no second scheduler, inference loop, provider configuration or transcript
