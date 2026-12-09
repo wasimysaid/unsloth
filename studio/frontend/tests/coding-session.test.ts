@@ -9,6 +9,7 @@ import { createCodingSession } from "../src/features/coding/session.ts";
 import type {
   CodingApi,
   CodingConversation,
+  CodingListedConversation,
 } from "../src/features/coding/types.ts";
 
 function deferred<T>() {
@@ -25,9 +26,23 @@ function create(session: ReturnType<typeof createCodingSession>, cwd: string) {
   session.selectProject(cwd);
   return session.startConversation();
 }
+const unmarked = {
+  title: null,
+  pinned: false,
+  archived: false,
+  unread: false,
+  seen_at: null,
+};
+const listed = (row: CodingConversation): CodingListedConversation => ({
+  ...row,
+  meta: unmarked,
+  updated_at: null,
+});
 function nativeApi(overrides: Partial<CodingApi> = {}): CodingApi {
   return {
     listConversations: async () => [],
+    deleteChat: async () => ({ ok: true }),
+    changeChatMeta: async () => unmarked,
     createConversation: async () => ({ id: "native-new", cwd: "/canonical" }),
     openConversation: async (id) => ({ id, cwd: "/saved" }),
     browseProjects: async () => ({
@@ -69,7 +84,7 @@ test("every confirmed folder creates a distinct native conversation; only native
         records.push(row);
         return row;
       },
-      listConversations: async () => [...records],
+      listConversations: async () => records.map(listed),
     }),
   );
   await create(session, "/host/link");
@@ -91,7 +106,7 @@ test("history loading does not implicitly reopen; explicit reopening uses the na
   const session = createCodingSession(
     nativeApi({
       listConversations: async () => [
-        { id: "saved-native", cwd: "/host/project" },
+        listed({ id: "saved-native", cwd: "/host/project" }),
       ],
       openConversation: async (id) => {
         opened.push(id);
@@ -212,7 +227,7 @@ test("native validation/open failures preserve the open conversation and expose 
 });
 
 test("failed history refresh is visible, can recover, and cannot overwrite a newer read", async () => {
-  const oldRead = deferred<CodingConversation[]>();
+  const oldRead = deferred<CodingListedConversation[]>();
   let count = 0;
   const session = createCodingSession(
     nativeApi({
@@ -220,7 +235,7 @@ test("failed history refresh is visible, can recover, and cannot overwrite a new
         count++;
         if (count === 1) throw new Error("Native frontend unavailable");
         if (count === 2) return oldRead.promise;
-        return [{ id: "newer", cwd: "/newer" }];
+        return [listed({ id: "newer", cwd: "/newer" })];
       },
     }),
   );
@@ -231,14 +246,14 @@ test("failed history refresh is visible, can recover, and cannot overwrite a new
   );
   const pending = session.refreshConversations();
   await session.refreshConversations();
-  oldRead.resolve([{ id: "older", cwd: "/older" }]);
+  oldRead.resolve([listed({ id: "older", cwd: "/older" })]);
   await pending;
   assert.equal(session.getSnapshot().historyError, null);
   assert.equal(session.getSnapshot().conversations[0].id, "newer");
 });
 
 test("lost create acknowledgement inspects shared history before deliberate reopen, never fresh create replay", async () => {
-  const catalog = deferred<CodingConversation[]>();
+  const catalog = deferred<CodingListedConversation[]>();
   let creates = 0;
   const opens: string[] = [];
   const session = createCodingSession(
@@ -267,7 +282,7 @@ test("lost create acknowledgement inspects shared history before deliberate reop
   assert.equal(await session.openConversation("native-accepted"), false);
   assert.equal(creates, 1);
   assert.deepEqual(opens, []);
-  catalog.resolve([{ id: "native-accepted", cwd: "/canonical/saved" }]);
+  catalog.resolve([listed({ id: "native-accepted", cwd: "/canonical/saved" })]);
   assert.equal(
     await opening,
     false,
@@ -299,7 +314,7 @@ test("failed uncertainty inspection blocks mutation until explicit history refre
       },
       listConversations: async () => {
         if (offline) throw new Error("Catalog offline");
-        return [{ id: "accepted", cwd: "/saved" }];
+        return [listed({ id: "accepted", cwd: "/saved" })];
       },
       openConversation: async (id) => {
         opens++;
@@ -332,7 +347,7 @@ test("lost known-open acknowledgement preserves previous identity and requires i
         if (lose) throw new Error("Open ACK lost");
         return { id, cwd: "/native/canonical" };
       },
-      listConversations: async () => [{ id: "new", cwd: "/new" }],
+      listConversations: async () => [listed({ id: "new", cwd: "/new" })],
     }),
   );
   await session.openConversation("old");

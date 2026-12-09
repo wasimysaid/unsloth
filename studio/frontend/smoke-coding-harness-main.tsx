@@ -13,6 +13,7 @@ import { approvalSections } from "./smoke-coding-harness-approvals";
 import { filesSections } from "./smoke-coding-harness-files";
 import { panelSections } from "./smoke-coding-harness-panel";
 import { primitiveSections } from "./smoke-coding-harness-primitives";
+import { chatListSections } from "./smoke-coding-harness-sidebar";
 import { statusSections } from "./smoke-coding-harness-status";
 
 /** One screenshot each, in light and dark. A surface adds its own array below. */
@@ -29,6 +30,7 @@ const sections: SmokeSection[] = [
   ...filesSections,
   ...statusSections,
   ...approvalSections,
+  ...chatListSections,
 ];
 
 if (new URLSearchParams(location.search).get("theme") === "dark") {
