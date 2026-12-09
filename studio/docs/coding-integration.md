@@ -199,7 +199,7 @@ In `ask`, the check returns 10 unless a stored prefix covers the command. Then t
 | `off` | Run automatically | No check. The run starts in the sandbox. |
 | `full` | Full access | No check. In Build mode the run starts outside the sandbox. |
 
-`auto` is the plugin's default. An approval's reason reads `It runs in Studio's sandbox, which confines it to this project.` When the check printed something, the approval's reason and the denial both end with `Studio's check said:` and its first KiB, so a launcher refusal is visible before anyone approves. The plugin binds an admitted run to its tool call ID, its command and the mode. If the mode changes before the launch, Mimir refuses it with `Shell launch refused: Studio did not admit this exact command for this call, or its terminal permissions changed. Run it again.`
+`auto` is the plugin's default. An approval's reason reads `It runs in Studio's sandbox.` The plugin asks only in `ask` and `auto`, whose runs always start in the sandbox, and approving a command does not widen it: a write outside the project fails with `Read-only file system`, and `/tmp` is the sandbox's own. When the check printed something, the approval's reason and the denial both end with `Studio's check said:` and its first KiB, so a launcher refusal is visible before anyone approves. The plugin binds an admitted run to its tool call ID, its command and the mode. If the mode changes before the launch, Mimir refuses it with `Shell launch refused: Studio did not admit this exact command for this call, or its terminal permissions changed. Run it again.`
 
 ### Launch a command
 
