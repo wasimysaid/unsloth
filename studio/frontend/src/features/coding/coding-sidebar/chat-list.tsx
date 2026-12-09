@@ -307,7 +307,6 @@ function ChatRowView({
         hint="F2"
         onSelect={() => {
           renameAsked.current = true;
-          onRename();
         }}
       >
         Rename
@@ -359,7 +358,6 @@ function ChatRowView({
   ];
 
   return (
-    // The menu stays mounted while renaming so it can close without taking focus back.
     <ContextMenu>
       <ContextMenuTrigger asChild={true} disabled={renaming}>
         {renaming ? (
@@ -387,10 +385,12 @@ function ChatRowView({
       <ContextMenuContent
         aria-label="Chat actions"
         className="w-60 rounded-[14px] border border-black/6 p-1.5 font-heading shadow-[var(--popup-shadow)] ring-0 dark:border-white/6"
+        // The menu holds focus while open, so renaming starts once it has closed.
         onCloseAutoFocus={(event) => {
           if (!renameAsked.current) return;
           renameAsked.current = false;
           event.preventDefault();
+          onRename();
         }}
       >
         <div className="flex flex-col gap-2">

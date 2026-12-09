@@ -59,11 +59,13 @@ export function DisplayOptions({
   onChange,
   open,
   onOpenChange,
+  container,
 }: {
   prefs: DisplayPrefs;
   onChange: (change: Partial<DisplayPrefs>) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  container?: HTMLElement | null;
 }) {
   const order = orders.find((item) => item.value === prefs.orderBy);
   return (
@@ -78,9 +80,11 @@ export function DisplayOptions({
         </IconButton>
       </PopoverTrigger>
       <PopoverContent
-        side="right"
+        // Down from the button and out over the page, as chat's header menus open.
+        side="bottom"
         align="start"
-        sideOffset={8}
+        sideOffset={4}
+        container={container}
         aria-label="Display options"
         className="w-[280px] gap-3.5 rounded-2xl border border-black/6 px-3.5 pt-2 pb-3 font-heading shadow-[var(--popup-shadow)] dark:border-white/6"
       >

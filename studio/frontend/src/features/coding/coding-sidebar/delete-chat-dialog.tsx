@@ -98,7 +98,9 @@ export function DeleteChatDialog({
             />
             <span>
               Also remove the worktree{" "}
-              <span className="font-mono text-ui-11p5">{worktreeBranch}</span>
+              <span className="inline-block break-all font-mono text-ui-11p5">
+                {worktreeBranch}
+              </span>
             </span>
           </label>
         )}
