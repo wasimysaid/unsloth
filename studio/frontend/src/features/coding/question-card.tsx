@@ -19,9 +19,7 @@ import {
 import { createPortal } from "react-dom";
 import type { DecisionProps, DecisionView } from "./composer-decisions";
 import {
-  type AttentionForm,
   type OpenQuestionForm,
-  attentionLabels,
   hasAnswer,
   pickOption,
   questionLive,
@@ -508,32 +506,3 @@ export const questionDecision: DecisionView<"question"> = {
   Component: QuestionDecision,
   ownsInput: true,
 };
-
-/** A quiet transcript line for a question no longer asked by the composer whose
- * answer is unconfirmed or no longer live. */
-export function QuestionChip({ form }: { form: AttentionForm }) {
-  return (
-    <div
-      className="flex min-h-8 min-w-0 items-center gap-2 rounded-xl border border-border/70 px-3 py-1.5 text-[13px] leading-5"
-      data-testid="coding-question-chip"
-      data-question-id={form.target.user_request_id}
-      data-answer-status={form.status}
-      title={form.error ?? undefined}
-    >
-      <MessageCircleQuestionMark
-        aria-hidden="true"
-        className="size-3.5 shrink-0 text-muted-foreground"
-      />
-      <span className="shrink-0 font-medium text-muted-foreground">
-        Question
-      </span>
-      <span aria-hidden="true" className="text-muted-foreground/50">
-        ·
-      </span>
-      <span className="sr-only">, </span>
-      <span className="min-w-0 truncate text-foreground/85">
-        {attentionLabels[form.status]}
-      </span>
-    </div>
-  );
-}

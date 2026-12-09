@@ -1,56 +1,1168 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
 import { cn } from "@/lib/utils";
 import {
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   GitBranch,
   ListChecks,
   LoaderCircle,
+  PanelRight,
+  ShieldCheck,
   TriangleAlert,
+  X,
 } from "lucide-react";
-import { type ReactElement, useSyncExternalStore } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
-import { DiffCount, StatusIcon } from "./ui";
+import type { TodoItem, TodoSnapshot } from "./todos";
+import { DiffCount, PillButton, StatusIcon, type StatusKind } from "./ui";
 import {
+  type CodingWorkspaceView,
+  type ContextUsage,
+  type GitSummary,
   type PillBranch,
+  type Subagent,
+  type SubagentStatus,
   type WaitReason,
   deriveWorkspace,
+  toApproval,
 } from "./workspace-model";
 
-const waitLabels: Record<WaitReason["kind"], string> = {
-  approval: "Approval needed",
-  question: "Question for you",
-  plan: "Plan ready for review",
-  goal_blocked: "Goal blocked",
-};
-
-const SEGMENT =
-  "flex h-full items-center gap-1.5 rounded-full px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-const Divider = () => (
-  <span aria-hidden={true} className="h-3.5 w-px bg-coding-rule" />
+const useStatusCardPrefs = create<{
+  pinned: boolean;
+  setPinned: (pinned: boolean) => void;
+}>()(
+  persist(
+    (set) => ({ pinned: false, setPinned: (pinned) => set({ pinned }) }),
+    {
+      name: "unsloth_coding_status_card",
+      partialize: (state) => ({ pinned: state.pinned }),
+      merge: (persisted, current) => ({
+        ...current,
+        pinned:
+          (persisted as { pinned?: unknown } | undefined)?.pinned === true,
+      }),
+    },
+  ),
 );
 
-function Branch({ branch }: { branch: PillBranch }) {
+// Formatting
+
+export function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return minutes < 10 && seconds % 60
+    ? `${minutes}m ${seconds % 60}s`
+    : `${minutes}m`;
+}
+
+function tokenCount(tokens: number): string {
+  if (tokens < 1000) return String(tokens);
+  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}k`;
+  return `${(tokens / 1_000_000).toFixed(1)}M`;
+}
+
+// What each pending request is, in the pill and the Waiting list.
+
+interface RequestCopy {
+  /** The pill's label, naming what the user does. */
+  action: string;
+  /** The Waiting row's title. */
+  title: string;
+  detail: string | null;
+  mono: boolean;
+}
+
+const EDIT_TOOLS = new Set(["edit_file", "write_file"]);
+
+function requestCopy(
+  reason: WaitReason,
+  view: CodingWorkspaceView,
+  state: CodingRunState,
+): RequestCopy {
+  const request = state.native?.user_request;
+  switch (reason.kind) {
+    case "approval": {
+      const approval = request ? toApproval(request) : null;
+      if (approval?.kind === "command")
+        return {
+          action: "Approve a command",
+          title: "Run a command",
+          detail: approval.command,
+          mono: true,
+        };
+      const input = approval?.input as { path?: unknown } | null | undefined;
+      if (approval && EDIT_TOOLS.has(approval.tool))
+        return {
+          action: "Approve an edit",
+          title: "Edit a file",
+          detail: typeof input?.path === "string" ? input.path : null,
+          mono: true,
+        };
+      return {
+        action: "Approve a tool call",
+        title: approval ? `Use ${approval.tool}` : "Approve a tool call",
+        detail: null,
+        mono: false,
+      };
+    }
+    case "question":
+      return {
+        action: "Answer a question",
+        title: "Answer a question",
+        detail: request?.questions[0]?.prompt ?? null,
+        mono: false,
+      };
+    case "plan":
+      return {
+        action: "Review the plan",
+        title: "Review the plan",
+        detail: view.plan?.title ?? null,
+        mono: false,
+      };
+    case "goal_blocked":
+      return {
+        action: "Goal blocked",
+        title: "Goal blocked",
+        detail: view.goal?.status === "blocked" ? view.goal.reason : null,
+        mono: false,
+      };
+  }
+}
+
+/** The composer answers every request; the card only points at it. */
+function focusComposer() {
+  const surface = document.querySelector<HTMLElement>(
+    '[data-testid="coding-composer-surface"]',
+  );
+  if (!surface) return;
+  surface.scrollIntoView({ block: "nearest" });
+  surface
+    .querySelector<HTMLElement>(
+      "textarea:not(:disabled), button:not(:disabled)",
+    )
+    ?.focus({ preventScroll: true });
+}
+
+const subagentIcon: Record<SubagentStatus, StatusKind> = {
+  running: "running",
+  waiting: "waiting",
+  done: "done",
+  failed: "idle",
+  unknown: "idle",
+};
+
+// Shared bits
+
+const FOCUS =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const MONO = "font-mono text-[11.5px]";
+const SURFACE =
+  "pointer-events-auto border font-heading text-nav-fg shadow-(--popup-shadow)";
+
+const BranchIcon = ({ size = 13 }: { size?: number }) => (
+  <GitBranch
+    style={{ width: size, height: size }}
+    strokeWidth={2}
+    aria-hidden={true}
+    className="shrink-0"
+  />
+);
+
+const Divider = () => (
+  <span aria-hidden={true} className="h-3.5 w-px shrink-0 bg-coding-rule" />
+);
+
+function SectionHeader({
+  label,
+  trailing,
+}: { label: string; trailing?: string | null }) {
+  return (
+    <div className="mb-0.5 flex h-5 items-center justify-between text-[12px] font-medium text-muted-foreground">
+      <h3>{label}</h3>
+      {trailing && <span>{trailing}</span>}
+    </div>
+  );
+}
+
+function CollapseButton({ onCollapse }: { onCollapse: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Collapse status card"
+      aria-expanded={true}
+      className={cn(
+        "grid size-6.5 shrink-0 place-items-center rounded-full text-chat-icon-fg hover:bg-accent hover:text-foreground",
+        FOCUS,
+      )}
+      onClick={onCollapse}
+    >
+      <ChevronUp className="size-3.5" strokeWidth={2} aria-hidden={true} />
+    </button>
+  );
+}
+
+// Collapsed pill
+
+interface PillProps {
+  view: CodingWorkspaceView;
+  state: CodingRunState;
+  onExpand: () => void;
+}
+
+function BranchSegment({
+  branch,
+  counts,
+}: { branch: PillBranch; counts: boolean }) {
   const panel = useCodingPanel();
   return (
     <button
       type="button"
-      className={SEGMENT}
+      className={cn("flex h-full items-center gap-2.5 rounded-full", FOCUS)}
       aria-label={`Review changes on ${branch.name}`}
       onClick={() => panel.open({ kind: "changes" })}
     >
-      <GitBranch className="size-3.5" strokeWidth={1.75} aria-hidden={true} />
-      <span className="max-w-48 truncate font-mono text-[11.5px] text-foreground">
-        {branch.name}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <BranchIcon />
+        <span className={cn(MONO, "max-w-48 truncate text-foreground")}>
+          {branch.name}
+        </span>
       </span>
-      {branch.changedFiles === 0 ? (
-        <span className="text-muted-foreground">clean</span>
-      ) : (
-        <DiffCount added={branch.additions} removed={branch.deletions} />
+      {counts &&
+        (branch.changedFiles === 0 ? (
+          <span className="text-muted-foreground">clean</span>
+        ) : (
+          <DiffCount added={branch.additions} removed={branch.deletions} />
+        ))}
+    </button>
+  );
+}
+
+function AgentRows({
+  agents,
+  compact,
+}: { agents: readonly Subagent[]; compact: boolean }) {
+  const panel = useCodingPanel();
+  return agents.map((agent) => (
+    <button
+      key={agent.id}
+      type="button"
+      data-testid="coding-status-agent"
+      aria-label={`Open ${agent.name} in the side panel`}
+      className={cn(
+        "group/agent flex w-full min-w-0 items-center gap-2.25 text-left hover:bg-panel-input-surface",
+        compact
+          ? "h-7.5 rounded-lg px-1.5"
+          : "h-8.5 rounded-[10px] pr-1 pl-1.5",
+        FOCUS,
+      )}
+      onClick={() => panel.open({ kind: "agent", child: agent.identity })}
+    >
+      <StatusIcon kind={subagentIcon[agent.status]} />
+      <span
+        className={cn(
+          "shrink-0 font-semibold text-foreground",
+          compact ? "text-[12.5px]" : "text-[13px]",
+        )}
+      >
+        {agent.name}
+      </span>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate text-muted-foreground",
+          compact ? "text-[12px]" : "text-[12.5px]",
+        )}
+      >
+        {agent.status === "failed"
+          ? `Failed · ${agent.task}`
+          : (agent.activity ?? agent.task)}
+      </span>
+      {agent.elapsedMs !== null && (
+        <span
+          className={cn(
+            "shrink-0 text-muted-foreground",
+            compact
+              ? "text-[11.5px]"
+              : "text-[12px] group-hover/agent:hidden group-focus-visible/agent:hidden",
+          )}
+        >
+          {duration(agent.elapsedMs)}
+        </span>
+      )}
+      {!compact && (
+        <span
+          aria-hidden={true}
+          className="hidden size-6.5 shrink-0 place-items-center rounded-lg bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)] group-hover/agent:grid group-focus-visible/agent:grid"
+        >
+          <PanelRight className="size-3.25" strokeWidth={2} />
+        </span>
       )}
     </button>
+  ));
+}
+
+function AgentsSegment({
+  count,
+  agents,
+  popover,
+}: {
+  count: number;
+  agents: readonly Subagent[];
+  popover?: boolean;
+}) {
+  const panel = useCodingPanel();
+  return (
+    <HoverCard openDelay={150} closeDelay={150} defaultOpen={popover}>
+      <HoverCardTrigger asChild={true}>
+        <button
+          type="button"
+          data-status-segment="agents"
+          className={cn(
+            "-mx-1 flex h-6 items-center gap-1.5 rounded-full px-2 hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+            FOCUS,
+          )}
+          aria-label={`${count} ${count === 1 ? "agent" : "agents"} running. Open agents`}
+          onClick={() => panel.open({ kind: "agents" })}
+        >
+          <LoaderCircle
+            className="size-3.25 animate-spin"
+            strokeWidth={2.25}
+            aria-hidden={true}
+          />
+          {count}
+        </button>
+      </HoverCardTrigger>
+      <HoverCardContent
+        align="end"
+        sideOffset={6}
+        className="w-65 rounded-xl border border-coding-border bg-card p-1.5 font-heading text-nav-fg shadow-(--tooltip-shadow) ring-0"
+      >
+        <AgentRows agents={agents} compact={true} />
+        <p className="flex h-6.5 items-center px-1.5 text-[12px] text-muted-foreground">
+          Click to open in the side panel
+        </p>
+      </HoverCardContent>
+    </HoverCard>
+  );
+}
+
+function TasksSegment({
+  tasks,
+  onExpand,
+}: { tasks: { done: number; total: number }; onExpand: () => void }) {
+  return (
+    <button
+      type="button"
+      className={cn("flex h-full items-center gap-1.5 rounded-full", FOCUS)}
+      aria-label={`${tasks.done} of ${tasks.total} tasks done. Show tasks`}
+      onClick={onExpand}
+    >
+      <ListChecks className="size-3.25" strokeWidth={2} aria-hidden={true} />
+      {tasks.done}/{tasks.total}
+    </button>
+  );
+}
+
+function StatusPill({
+  view,
+  state,
+  onExpand,
+  agentsPopover,
+}: PillProps & { agentsPopover?: boolean }) {
+  const { pill } = view;
+  const segments: ReactElement[] = [];
+  const divided = (key: string, element: ReactElement) =>
+    segments.push(
+      ...(segments.length ? [<Divider key={`${key}-rule`} />] : []),
+      element,
+    );
+  switch (pill.kind) {
+    case "waiting":
+      segments.push(
+        <button
+          key="waiting"
+          type="button"
+          className={cn(
+            "flex h-full items-center gap-1.75 rounded-full font-semibold text-coding-amber-text",
+            FOCUS,
+          )}
+          onClick={focusComposer}
+        >
+          <span
+            aria-hidden={true}
+            className="size-2 shrink-0 rounded-full bg-coding-amber"
+          />
+          {requestCopy(pill.reasons[0], view, state).action}
+          {pill.reasons.length > 1 && (
+            <span className="font-medium">+{pill.reasons.length - 1}</span>
+          )}
+        </button>,
+      );
+      if (pill.branch)
+        segments.push(
+          <BranchSegment key="branch" branch={pill.branch} counts={false} />,
+        );
+      break;
+    case "goal_blocked":
+      segments.push(
+        <button
+          key="blocked"
+          type="button"
+          className={cn(
+            "flex h-full min-w-0 items-center gap-2.5 rounded-full",
+            FOCUS,
+          )}
+          onClick={focusComposer}
+        >
+          <span className="flex shrink-0 items-center gap-1.75 font-semibold text-coding-amber-text">
+            <TriangleAlert
+              className="size-3.25"
+              strokeWidth={2}
+              aria-hidden={true}
+            />
+            Goal blocked
+          </span>
+          {pill.reason && (
+            <span className="max-w-48 truncate text-muted-foreground">
+              {pill.reason}
+            </span>
+          )}
+        </button>,
+      );
+      break;
+    case "finished":
+      segments.push(
+        <button
+          key="finished"
+          type="button"
+          className={cn(
+            "flex h-full items-center gap-1.5 rounded-full font-semibold text-foreground",
+            FOCUS,
+          )}
+          onClick={onExpand}
+        >
+          <Check
+            className="size-3.25 text-primary"
+            strokeWidth={2.75}
+            aria-hidden={true}
+          />
+          {pill.elapsedMs === null
+            ? "Done"
+            : `Done · ${duration(pill.elapsedMs)}`}
+        </button>,
+      );
+      if (pill.branch)
+        divided(
+          "branch",
+          <BranchSegment key="branch" branch={pill.branch} counts={true} />,
+        );
+      break;
+    case "working":
+      if (pill.branch)
+        segments.push(
+          <BranchSegment key="branch" branch={pill.branch} counts={true} />,
+        );
+      if (pill.runningAgents > 0)
+        divided(
+          "agents",
+          <AgentsSegment
+            key="agents"
+            count={pill.runningAgents}
+            agents={view.subagents.filter(
+              (agent) => agent.status === "running",
+            )}
+            popover={agentsPopover}
+          />,
+        );
+      if (pill.tasks)
+        divided(
+          "tasks",
+          <TasksSegment key="tasks" tasks={pill.tasks} onExpand={onExpand} />,
+        );
+      break;
+    case "idle":
+      if (pill.branch)
+        segments.push(
+          <BranchSegment key="branch" branch={pill.branch} counts={true} />,
+        );
+      break;
+  }
+  if (!segments.length) return null;
+  const amber = pill.kind === "waiting" || pill.kind === "goal_blocked";
+  return (
+    <div
+      role="group"
+      aria-label="Workspace status"
+      data-testid="coding-status-pill"
+      data-status={pill.kind}
+      className={cn(
+        SURFACE,
+        "flex h-8.5 w-fit max-w-full items-center gap-2.5 rounded-full pr-2 pl-3 text-[12.5px]",
+        amber
+          ? "border-coding-amber-border bg-coding-amber-tint"
+          : "border-coding-border bg-card",
+      )}
+    >
+      {segments}
+      <button
+        type="button"
+        aria-label="Show workspace details"
+        aria-expanded={false}
+        className={cn(
+          "grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground",
+          FOCUS,
+        )}
+        onClick={onExpand}
+      >
+        <ChevronDown className="size-3.25" strokeWidth={2} aria-hidden={true} />
+      </button>
+    </div>
+  );
+}
+
+// Expanded card sections
+
+function BranchSection({
+  git,
+  onCollapse,
+}: { git: GitSummary | null; onCollapse: () => void }) {
+  const panel = useCodingPanel();
+  const files = git?.changedFiles ?? null;
+  return (
+    <section
+      aria-label="Branch"
+      className="flex flex-col gap-2 pt-2.5 pr-2 pb-3 pl-3.5"
+    >
+      <div className="flex h-6.5 items-center gap-2">
+        {git?.branch ? (
+          <>
+            <BranchIcon size={14} />
+            <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] font-medium text-foreground">
+              {git.branch}
+            </span>
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 text-[12.5px] font-medium text-foreground">
+            Workspace
+          </span>
+        )}
+        <CollapseButton onCollapse={onCollapse} />
+      </div>
+      {git && (files !== null || git.worktree) && (
+        <div className="flex min-h-6.5 items-center gap-2 pr-1.5 text-[12.5px]">
+          {files !== null && (
+            <span className="text-muted-foreground">
+              {files === 0
+                ? "No changes"
+                : `${files} ${files === 1 ? "file" : "files"}`}
+            </span>
+          )}
+          <DiffCount
+            added={git.additions}
+            removed={git.deletions}
+            className="text-[12px]"
+          />
+          {git.worktree && (
+            <span className="text-muted-foreground">· worktree</span>
+          )}
+          {files !== 0 && (
+            <PillButton
+              variant="secondary"
+              size="sm"
+              className="ml-auto"
+              onClick={() => panel.open({ kind: "changes" })}
+            >
+              Review
+            </PillButton>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const taskIcon: Record<TodoItem["status"], ReactNode> = {
+  completed: <StatusIcon kind="done" />,
+  in_progress: <StatusIcon kind="running" />,
+  pending: <StatusIcon kind="idle" />,
+  cancelled: (
+    <span
+      aria-hidden={true}
+      className="grid size-4 shrink-0 place-items-center text-muted-foreground"
+    >
+      <X className="size-3.5" strokeWidth={2.25} />
+    </span>
+  ),
+  failed: (
+    <span
+      aria-hidden={true}
+      className="grid size-4 shrink-0 place-items-center text-coding-red-text"
+    >
+      <TriangleAlert className="size-3.25" strokeWidth={2} />
+    </span>
+  ),
+};
+
+const taskStatusLabel: Partial<Record<TodoItem["status"], string>> = {
+  completed: "done",
+  in_progress: "in progress",
+  cancelled: "cancelled",
+  failed: "failed",
+};
+
+function TasksSection({ todos }: { todos: TodoSnapshot }) {
+  const done = todos.items.filter((item) => item.status === "completed").length;
+  return (
+    <section aria-label="Tasks" className="px-3.5 py-2.5">
+      <SectionHeader
+        label="Tasks"
+        trailing={`${done} of ${todos.items.length}`}
+      />
+      <ul>
+        {todos.items.map((item) => (
+          <li key={item.number} className="flex h-6.5 items-center gap-2.25">
+            {taskIcon[item.status]}
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-[13px]",
+                item.status === "in_progress"
+                  ? "font-medium text-foreground"
+                  : item.status === "pending"
+                    ? "text-nav-fg"
+                    : "text-muted-foreground",
+                item.status === "cancelled" && "line-through",
+              )}
+            >
+              {item.label}
+              {taskStatusLabel[item.status] && (
+                <span className="sr-only">{`, ${taskStatusLabel[item.status]}`}</span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function AgentsSection({ agents }: { agents: readonly Subagent[] }) {
+  const running = agents.filter((agent) => agent.status === "running").length;
+  return (
+    <section aria-label="Agents" className="px-2 pt-2.5 pb-2">
+      <div className="px-1.5">
+        <SectionHeader
+          label="Agents"
+          trailing={running ? `${running} running` : null}
+        />
+      </div>
+      <AgentRows agents={agents} compact={false} />
+    </section>
+  );
+}
+
+function ContextRing({ percent, high }: { percent: number; high: boolean }) {
+  const circumference = 2 * Math.PI * 7.5;
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 20 20"
+      aria-hidden={true}
+      className="shrink-0"
+    >
+      <circle
+        cx="10"
+        cy="10"
+        r="7.5"
+        fill="none"
+        strokeWidth="2.5"
+        className="stroke-coding-rule"
+      />
+      <circle
+        cx="10"
+        cy="10"
+        r="7.5"
+        fill="none"
+        strokeWidth="2.5"
+        strokeDasharray={`${(percent / 100) * circumference} ${circumference}`}
+        transform="rotate(-90 10 10)"
+        className={high ? "stroke-coding-amber" : "stroke-primary"}
+      />
+    </svg>
+  );
+}
+
+/** The native compaction command, when it can run right now. */
+function compactCommand(state: CodingRunState): string | null {
+  const command = state.commands?.find((item) =>
+    [item.name, ...item.aliases].includes("compact"),
+  );
+  if (
+    !command ||
+    state.connection !== "connected" ||
+    state.commandBusy ||
+    state.uncertainCommand ||
+    state.native?.compression?.status === "running" ||
+    (command.availability === "idle-only" && state.native?.active_request)
+  )
+    return null;
+  return command.name;
+}
+
+function ContextFooter({
+  context,
+  compact,
+}: {
+  context: ContextUsage;
+  compact: (() => void) | null;
+}) {
+  return (
+    <div
+      data-testid="coding-context-usage"
+      className="flex min-h-9.5 items-center gap-2 bg-black/[0.02] py-1.5 pr-2 pl-3.5 text-[12px] text-muted-foreground dark:bg-white/[0.03]"
+    >
+      <ContextRing percent={context.percent} high={context.high} />
+      <span>
+        Context{" "}
+        <span
+          className={
+            context.high
+              ? "font-semibold text-coding-amber-text"
+              : "font-medium text-nav-fg"
+          }
+        >
+          {context.estimated ? "~" : ""}
+          {context.percent}%
+        </span>
+        {` · ${tokenCount(context.used)} / ${tokenCount(context.window)}`}
+      </span>
+      {context.high && compact && (
+        <PillButton
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
+          onClick={compact}
+        >
+          Compact
+        </PillButton>
+      )}
+    </div>
+  );
+}
+
+// Waiting on you
+
+function WaitingCard({
+  view,
+  state,
+  reasons,
+  onCollapse,
+}: {
+  view: CodingWorkspaceView;
+  state: CodingRunState;
+  reasons: readonly WaitReason[];
+  onCollapse: () => void;
+}) {
+  const names = new Map(view.subagents.map((agent) => [agent.id, agent.name]));
+  const todos = view.todos;
+  const done = todos?.items.filter(
+    (item) => item.status === "completed",
+  ).length;
+  return (
+    <>
+      <section
+        aria-label="Waiting on you"
+        className="flex flex-col gap-2 pt-3 pr-2.5 pb-1 pl-3.5"
+      >
+        <div className="flex h-5.5 items-center gap-2 text-[12.5px]">
+          <span
+            aria-hidden={true}
+            className="size-2 rounded-full bg-coding-amber"
+          />
+          <span className="font-semibold text-coding-amber-text">
+            Waiting on you
+          </span>
+          <span className="ml-auto text-coding-sidebar-muted">
+            {reasons.length} {reasons.length === 1 ? "request" : "requests"}
+          </span>
+          <CollapseButton onCollapse={onCollapse} />
+        </div>
+        <ul className="flex flex-col gap-0.5">
+          {reasons.map((reason, index) => {
+            const copy = requestCopy(reason, view, state);
+            const asker =
+              reason.from === "main"
+                ? null
+                : (names.get(reason.from.subagentId) ?? "Subagent");
+            const title = asker
+              ? `${asker} · ${copy.title.charAt(0).toLowerCase()}${copy.title.slice(1)}`
+              : copy.title;
+            return (
+              <li key={`${reason.kind}:${asker ?? "main"}`}>
+                <button
+                  type="button"
+                  data-testid="coding-status-request"
+                  className={cn(
+                    "-ml-1 flex w-[calc(100%+4px)] items-center gap-2.5 rounded-xl px-2.5 py-2 text-left",
+                    index === 0
+                      ? "bg-coding-amber-tint-strong"
+                      : "hover:bg-panel-input-surface",
+                    FOCUS,
+                  )}
+                  onClick={focusComposer}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate text-[13px] font-medium text-foreground">
+                      {title}
+                    </span>
+                    {copy.detail && (
+                      <span
+                        className={cn(
+                          "truncate text-muted-foreground",
+                          copy.mono ? MONO : "text-[12px]",
+                        )}
+                      >
+                        {copy.detail}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 whitespace-nowrap text-[12px]",
+                      index === 0
+                        ? "font-medium text-nav-fg"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {index === 0 ? "Answer ↓" : "next"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      {(view.git?.branch || todos?.items.length) && (
+        <div className="flex items-center gap-2 py-2.5 pr-2 pl-3.5 text-[12.5px]">
+          {view.git?.branch && (
+            <>
+              <BranchIcon size={14} />
+              <span className="min-w-0 truncate font-mono text-[12px] font-medium text-foreground">
+                {view.git.branch}
+              </span>
+              <DiffCount
+                added={view.git.additions}
+                removed={view.git.deletions}
+                className="text-[12px]"
+              />
+            </>
+          )}
+          {todos?.items.length ? (
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 pr-1.5 text-muted-foreground">
+              <ListChecks
+                className="size-3.25"
+                strokeWidth={2}
+                aria-hidden={true}
+              />
+              <span className="sr-only">Tasks done:</span>
+              {done}/{todos.items.length}
+            </span>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}
+
+// Turn finished
+
+function SummaryRow({
+  icon,
+  children,
+  onClick,
+  label,
+}: {
+  icon: ReactNode;
+  children: ReactNode;
+  onClick: (() => void) | null;
+  label?: string;
+}) {
+  const body = (
+    <>
+      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {onClick && (
+        <ChevronRight
+          className="size-3.25 shrink-0 text-muted-foreground"
+          strokeWidth={2}
+          aria-hidden={true}
+        />
+      )}
+    </>
+  );
+  const row =
+    "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-[13px] text-nav-fg";
+  return onClick ? (
+    <button
+      type="button"
+      aria-label={label}
+      className={cn(row, "hover:bg-panel-input-surface", FOCUS)}
+      onClick={onClick}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={row}>{body}</div>
+  );
+}
+
+function FinishedCard({
+  view,
+  elapsedMs,
+  onCollapse,
+}: {
+  view: CodingWorkspaceView;
+  elapsedMs: number | null;
+  onCollapse: () => void;
+}) {
+  const panel = useCodingPanel();
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const { git, todos, goal } = view;
+  const files = git?.changedFiles ?? null;
+  const done =
+    todos?.items.filter((item) => item.status === "completed").length ?? 0;
+  const finished = view.subagents.filter((agent) => agent.status === "done");
+  const failed = view.subagents.filter(
+    (agent) => agent.status === "failed",
+  ).length;
+  const tokens = finished.every((agent) => agent.tokens !== null)
+    ? finished.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
+    : null;
+  return (
+    <>
+      <section
+        aria-label="Turn finished"
+        className="flex flex-col gap-2.5 pt-3 pr-2 pb-3 pl-3.5"
+      >
+        <div className="flex h-5.5 items-center gap-2">
+          <Check
+            className="size-3.5 shrink-0 text-primary"
+            strokeWidth={2.75}
+            aria-hidden={true}
+          />
+          <span className="text-[13.5px] font-semibold text-foreground">
+            Turn finished
+          </span>
+          {elapsedMs !== null && (
+            <span className="text-[12.5px] text-muted-foreground">
+              {duration(elapsedMs)}
+            </span>
+          )}
+          <span className="flex-1" />
+          <CollapseButton onCollapse={onCollapse} />
+        </div>
+        {git?.branch && (
+          <div className="flex items-center gap-2 pr-1.5 text-[12.5px]">
+            <BranchIcon />
+            <span className="min-w-0 truncate font-mono text-[12px]">
+              {git.branch}
+            </span>
+            <span className="flex-1" />
+            <DiffCount
+              added={git.additions}
+              removed={git.deletions}
+              className="text-[12px]"
+            />
+          </div>
+        )}
+        {git && files !== 0 && (
+          <div className="flex gap-1.5 pr-1.5">
+            <PillButton
+              variant="primary"
+              size="lg"
+              className="flex-1 justify-center"
+              onClick={() => panel.open({ kind: "changes" })}
+            >
+              {files === null
+                ? "Review changes"
+                : `Review ${files} ${files === 1 ? "file" : "files"}`}
+            </PillButton>
+            <PillButton
+              variant="secondary"
+              size="lg"
+              aria-label="Commit in Changes"
+              onClick={() => panel.open({ kind: "changes" })}
+            >
+              Commit
+              <ChevronDown
+                className="size-3"
+                strokeWidth={2}
+                aria-hidden={true}
+              />
+            </PillButton>
+          </div>
+        )}
+      </section>
+      {goal?.status === "verified" ||
+      todos?.items.length ||
+      finished.length ||
+      failed ? (
+        <div className="flex flex-col px-2 py-1">
+          {goal?.status === "verified" && (
+            <SummaryRow
+              icon={
+                <ShieldCheck
+                  className="size-3.5 text-primary"
+                  strokeWidth={2}
+                  aria-hidden={true}
+                />
+              }
+              onClick={null}
+            >
+              Goal verified
+            </SummaryRow>
+          )}
+          {todos?.items.length ? (
+            <SummaryRow
+              icon={
+                <ListChecks
+                  className="size-3.5 text-muted-foreground"
+                  strokeWidth={2}
+                  aria-hidden={true}
+                />
+              }
+              label={`${done} of ${todos.items.length} tasks. ${tasksOpen ? "Hide" : "Show"} tasks`}
+              onClick={() => setTasksOpen((open) => !open)}
+            >
+              {done} of {todos.items.length} tasks
+            </SummaryRow>
+          ) : null}
+          {tasksOpen && todos && (
+            <div className="-mx-2">
+              <TasksSection todos={todos} />
+            </div>
+          )}
+          {finished.length || failed ? (
+            <SummaryRow
+              icon={
+                <Bot
+                  className="size-3.5 text-muted-foreground"
+                  strokeWidth={1.75}
+                  aria-hidden={true}
+                />
+              }
+              onClick={() => panel.open({ kind: "agents" })}
+            >
+              {finished.length} {finished.length === 1 ? "agent" : "agents"}{" "}
+              finished
+              {failed > 0 && (
+                <span className="text-muted-foreground">{` · ${failed} failed`}</span>
+              )}
+              {tokens !== null && (
+                <span className="text-muted-foreground">{` · ${tokenCount(tokens)} tokens`}</span>
+              )}
+            </SummaryRow>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+// The card
+
+export function StatusCardView({
+  view,
+  state,
+  run,
+  pinned,
+  onPinnedChange,
+  agentsPopover,
+}: {
+  view: CodingWorkspaceView;
+  state: CodingRunState;
+  run: CodingRun | null;
+  pinned: boolean;
+  onPinnedChange: (pinned: boolean) => void;
+  /** Opens the agents popover on mount, for fixtures. */
+  agentsPopover?: boolean;
+}) {
+  if (!pinned)
+    return (
+      <StatusPill
+        view={view}
+        state={state}
+        onExpand={() => onPinnedChange(true)}
+        agentsPopover={agentsPopover}
+      />
+    );
+  const collapse = () => onPinnedChange(false);
+  const { pill } = view;
+  const compactName = compactCommand(state);
+  const compact =
+    compactName && run
+      ? () => void run.executeCommand(compactName).catch(() => {})
+      : null;
+  let body: ReactNode;
+  if (pill.kind === "waiting")
+    body = (
+      <WaitingCard
+        view={view}
+        state={state}
+        reasons={pill.reasons}
+        onCollapse={collapse}
+      />
+    );
+  else if (pill.kind === "finished")
+    body = (
+      <FinishedCard
+        view={view}
+        elapsedMs={pill.elapsedMs}
+        onCollapse={collapse}
+      />
+    );
+  else
+    body = (
+      <>
+        <BranchSection git={view.git} onCollapse={collapse} />
+        {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
+        {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
+        {view.context && (
+          <ContextFooter context={view.context} compact={compact} />
+        )}
+      </>
+    );
+  return (
+    <section
+      aria-label="Workspace status"
+      data-testid="coding-status-card"
+      data-status={pill.kind}
+      className={cn(
+        SURFACE,
+        "flex max-h-[min(70dvh,640px)] w-75 flex-col overflow-y-auto rounded-2xl border-coding-border bg-card",
+      )}
+    >
+      {body}
+    </section>
   );
 }
 
@@ -69,109 +1181,22 @@ export function StatusCard({
     run.childView.subscribe,
     run.childView.getSnapshot,
   );
-  const { pill } = deriveWorkspace({
+  const pinned = useStatusCardPrefs((prefs) => prefs.pinned);
+  const setPinned = useStatusCardPrefs((prefs) => prefs.setPinned);
+  const view = deriveWorkspace({
     conversationId,
     run: state,
     children: children.attempts,
     git: panel.git,
     finishedUnread: false,
   });
-  const segments: ReactElement[] = [];
-  const amber = pill.kind === "waiting" || pill.kind === "goal_blocked";
-  if (pill.kind === "waiting")
-    segments.push(
-      <button
-        key="waiting"
-        type="button"
-        className={cn(SEGMENT, "font-semibold text-coding-amber-text")}
-        onClick={() =>
-          document
-            .querySelector('[data-testid="coding-composer-surface"]')
-            ?.scrollIntoView({ block: "nearest" })
-        }
-      >
-        <StatusIcon kind="waiting" />
-        {waitLabels[pill.reasons[0].kind]}
-      </button>,
-    );
-  if (pill.kind === "goal_blocked")
-    segments.push(
-      <span key="blocked" className="flex items-center gap-1.5 px-1">
-        <TriangleAlert
-          className="size-3.5 text-coding-amber-icon"
-          strokeWidth={1.75}
-          aria-hidden={true}
-        />
-        <span className="font-semibold text-coding-amber-text">
-          Goal blocked
-        </span>
-        {pill.reason && (
-          <span className="max-w-48 truncate">{pill.reason}</span>
-        )}
-      </span>,
-    );
-  if (pill.kind === "finished")
-    segments.push(
-      <span
-        key="finished"
-        className="flex items-center gap-1.5 px-1 font-semibold text-foreground"
-      >
-        <StatusIcon kind="done" />
-        Done
-      </span>,
-    );
-  if (pill.branch && pill.kind !== "goal_blocked")
-    segments.push(<Branch key="branch" branch={pill.branch} />);
-  if (pill.kind === "working" && pill.runningAgents > 0)
-    segments.push(
-      <button
-        key="agents"
-        type="button"
-        className={SEGMENT}
-        aria-label={`${pill.runningAgents} agents running`}
-        onClick={() => panel.open({ kind: "agents" })}
-      >
-        <LoaderCircle
-          className="size-3.5 animate-spin"
-          strokeWidth={1.75}
-          aria-hidden={true}
-        />
-        {pill.runningAgents}
-      </button>,
-    );
-  if (pill.kind === "working" && pill.tasks)
-    segments.push(
-      <span
-        key="tasks"
-        className="flex items-center gap-1.5 px-1"
-        aria-label={`${pill.tasks.done} of ${pill.tasks.total} tasks done`}
-      >
-        <ListChecks
-          className="size-3.5"
-          strokeWidth={1.75}
-          aria-hidden={true}
-        />
-        {pill.tasks.done}/{pill.tasks.total}
-      </span>,
-    );
-  if (!segments.length) return null;
   return (
-    <output
-      aria-label="Workspace status"
-      data-testid="coding-status-pill"
-      data-status={pill.kind}
-      className={cn(
-        "pointer-events-auto flex h-[34px] items-center gap-1.5 rounded-full border px-2.5 font-heading text-[12.5px] text-nav-fg shadow-[var(--popup-shadow)]",
-        amber
-          ? "border-coding-amber-border bg-coding-amber-tint"
-          : "border-coding-border bg-card",
-      )}
-    >
-      {segments.flatMap((segment, index) =>
-        index
-          ? [<Divider key={`before-${segment.key}`} />, segment]
-          : [segment],
-      )}
-    </output>
+    <StatusCardView
+      view={view}
+      state={state}
+      run={run}
+      pinned={pinned}
+      onPinnedChange={setPinned}
+    />
   );
 }

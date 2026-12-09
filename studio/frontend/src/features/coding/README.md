@@ -218,8 +218,7 @@ A lost acknowledgement never triggers automatic replay. A fresh atomic view and
 captured-cut history reconcile the exact answer. If the native question is still
 waiting, the retained draft is actionable only through explicit resubmission using
 the new live view. If it is gone with no available accepted evidence, its outcome
-stays unconfirmed, the old draft cannot answer a replacement, and the transcript
-keeps a quiet `Question · No longer live` line (`coding-question-chip`) for it.
+stays unconfirmed and the old draft cannot answer a replacement.
 Transport loss neither cancels the question nor releases the host owner. Native
 errors remain visible with their draft. Up to eight answer drafts are ephemeral,
 not saved public history; a full browser reload drops unsent drafts but never
@@ -228,8 +227,7 @@ replays an answer.
 Evidence selectors: `coding-question-card` (the question section, with native
 `data-question-id`, `data-request-id`, `data-subscription`, `data-question-page`),
 `coding-question-counter`, `coding-question-back`, `coding-question-next`,
-`coding-submit-answer`, `coding-answer-status`, `coding-question-answer` and
-`coding-question-chip`. The question leaves the composer when its accepted native
+`coding-submit-answer`, `coding-answer-status` and `coding-question-answer`. The question leaves the composer when its accepted native
 transcript row is visible; no optimistic or duplicate answer row is added.
 
 ## Concurrent conversations and overlap (#247)
@@ -731,14 +729,33 @@ shows in reading order whatever its Markdown kind, and a remount replays nothing
 A **Working…** line with elapsed time shows while a request runs and nothing
 streams at the tail.
 
-Layout: a header with the conversation title; a full-height transcript with delivery recovery and command feedback at its tail; a bottom
+Layout: a header with the conversation title; a full-height transcript with delivery recovery and command feedback at its tail, and the
+status card floating at its top right; a bottom
 dock with question, approval and plan decisions, the current goal, the
-composer (attach, prompt, model chip, Send/Stop) and a footer (folder, Plan mode
-chip, compaction, context ring). The runtime notice appears only when the Mimir
+composer (attach, prompt, model chip, Send/Stop) and a footer (folder, branch, Plan mode
+chip, compaction). The runtime notice appears only when the Mimir
 process needs attention and offers **Restart Mimir**. Stable selectors:
 `coding-activity-group`, `coding-reasoning`, `coding-tool-row`, `coding-child-row`,
-`coding-mention-list`, `coding-composer-surface`, `coding-context-usage`,
-`coding-plan-mode`, `coding-run-status` (screen-reader only).
+`coding-mention-list`, `coding-composer-surface`, `coding-plan-mode`,
+`coding-run-status` (screen-reader only).
+
+## Status card
+
+`status-card.tsx` floats top right of the transcript and reads only the workspace
+model. Collapsed it is a 34px pill whose segments each act: the branch with its
+line totals opens Changes, the running-agents count opens Agents and shows them on
+hover, the tasks count and the chevron pin the card open. Waiting and a blocked goal
+turn the pill amber and name the request; a finished turn shows a green check.
+Pinned open (remembered per browser) it is a 300px card: branch with file count,
+line totals, worktree and Review; the agent's task list; subagents, each opening in
+the side panel; and a context footer whose ring turns amber above 85% with Compact
+(the native compaction command, shown only when it can run). While something waits
+it lists every pending request instead, and each row scrolls to and focuses the
+composer, which is the only place requests are answered. After a turn it folds into
+Review, Commit (both open Changes), goal, task and agent summaries. Values the
+harness does not report stay hidden. Selectors: `coding-status-pill` and
+`coding-status-card` (both with `data-status`), `coding-status-agent`,
+`coding-status-request`, `coding-context-usage`.
 
 ## Navigation, landing and Stop authority (interaction refresh)
 
@@ -759,7 +776,7 @@ repeated; it opens what it created. An uncertain create keeps its reconciliation
 the landing, which cannot create another copy. The workspace row below the composer
 shows the Studio host, selected folder and current Git branch when available. The
 draft picker offers local checkouts and **Open folder…**. In an open conversation
-the folder opens Files and the branch opens Changes. Send (or Enter)
+the folder opens Files; the branch is a label, and the status card opens Changes. Send (or Enter)
 creates the conversation with the native canonical-folder authority, and the new
 owner sends the carried draft exactly once when it can accept it. `@` and `/` open
 nothing until a conversation exists. In the mention picker, Tab and Shift+Tab cycle

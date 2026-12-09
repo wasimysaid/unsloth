@@ -73,8 +73,6 @@ export function CodingPage() {
     useState<HTMLDivElement | null>(null);
   const [settingsTriggerHost, setSettingsTriggerHost] =
     useState<HTMLDivElement | null>(null);
-  const [contextUsageHost, setContextUsageHost] =
-    useState<HTMLDivElement | null>(null);
   const folderInvoker = useRef<HTMLElement | null>(null);
   const projectTrigger = useRef<HTMLButtonElement | null>(null);
   const signalReady = useAppShellReadySignal();
@@ -100,7 +98,6 @@ export function CodingPage() {
       value={{
         settingsPanel: settingsPanelHost,
         settingsTrigger: settingsTriggerHost,
-        contextUsage: contextUsageHost,
       }}
     >
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -148,10 +145,6 @@ export function CodingPage() {
                 />
               )}
               <div className="ml-auto flex min-w-0 items-center gap-1.5 self-stretch">
-                <div
-                  ref={setContextUsageHost}
-                  className="flex min-w-0 items-center"
-                />
                 <div
                   ref={setSettingsTriggerHost}
                   className="flex shrink-0 items-center"

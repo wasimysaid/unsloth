@@ -6,7 +6,6 @@ import {
   type ChildAttempt,
   type ChildIdentity,
   type ChildStatus,
-  childKey,
   sameChild,
 } from "./child-types";
 import type { ChildView } from "./child-view";
@@ -156,41 +155,5 @@ export function SubagentRow({
         identity && state?.inspection && sameChild(identity, state.inspection),
       )}
     />
-  );
-}
-
-/** Live attempts the native view reported before any transcript row names them. */
-export function ChildActivityRows({
-  view,
-  placed,
-}: {
-  view: ChildView;
-  placed: ReadonlySet<string>;
-}) {
-  const state = useSyncExternalStore(
-    view.subscribe,
-    view.getSnapshot,
-    view.getSnapshot,
-  );
-  const unplaced = state.attempts.filter(
-    (child) =>
-      !child.historical &&
-      !placed.has(`child:${child.handle}:${child.attempt}`),
-  );
-  if (!unplaced.length) return null;
-  return (
-    <section aria-label="Delegated work">
-      {unplaced.map((child) => (
-        <SubagentLine
-          key={childKey(child)}
-          description={describe(child)}
-          model={child.model}
-          status={child.status}
-          identity={child}
-          view={view}
-          open={Boolean(state.inspection && sameChild(child, state.inspection))}
-        />
-      ))}
-    </section>
   );
 }
