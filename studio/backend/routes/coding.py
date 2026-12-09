@@ -24,6 +24,7 @@ from auth.authentication import get_current_credential
 from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
+from core.coding_terminals import served_url
 from models.model_load_config import ModelLoadConfig
 from utils.account_context import current_account_id
 from utils.paths import studio_root
@@ -1056,11 +1057,47 @@ async def select_mode(conversation_id: str, body: ModeSelection, request: Reques
     return {"conversation_id": conversation_id, "mode": configuration["mode"]}
 
 
+class PermissionsReading(BaseModel):
+    model_config = ConfigDict(extra = "forbid", strict = True)
+    terminal: Literal["ask", "auto", "off", "full"]
+    edits: Literal["ask", "allow"]
+    allow_edits_until_goal_ends: bool
+
+
+_UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
+
+
+async def _terminal_permissions(request: Request, conversation_id: str, generation: int, change: dict) -> dict:
+    """The terminal plugin's `permissions` command: an empty tail reads, a JSON tail changes and reads.
+
+    Every value is null when the plugin is not loaded for this conversation."""
+    operation_id = str(uuid.uuid4())
+    try:
+        runtime = await _runtime(request)
+        reply = await runtime.command("command", {
+            "conversation_id": conversation_id, "operation_id": operation_id,
+            "name": "permissions", "tail": json.dumps(change) if change else "",
+        }, expected_generation = generation)
+    except CodingRuntimeError as exc:
+        if exc.code != "unsupported_command":
+            raise _http_error(exc) from exc
+        if change:
+            raise HTTPException(409, "Terminal permissions are unavailable for this conversation.") from exc
+        return {"conversation_id": conversation_id, **_UNREAD_PERMISSIONS}
+    try:
+        if (reply["conversation_id"], reply["operation_id"], reply["outcome"]) != (
+                conversation_id, operation_id, "display") or reply.get("clipped"):
+            raise ValueError
+        permissions = PermissionsReading.model_validate_json(reply["text"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(502, "The terminal plugin reported permissions Studio could not read.") from exc
+    return {"conversation_id": conversation_id, **permissions.model_dump()}
+
+
 @router.get("/conversations/{conversation_id}/permissions")
 async def permissions(conversation_id: str, request: Request, response: Response, generation: Generation):
     response.headers["Cache-Control"] = "no-store"
-    return await _command(request, "terminal_permissions", {"conversation_id": conversation_id},
-                          generation = generation)
+    return await _terminal_permissions(request, conversation_id, generation, {})
 
 
 @router.put("/conversations/{conversation_id}/permissions")
@@ -1069,9 +1106,7 @@ async def set_permissions(conversation_id: str, body: PermissionsChange, request
 
     if body.terminal is not None:
         require_tool_access(body.terminal)
-    return await _command(request, "terminal_permissions",
-                          {"conversation_id": conversation_id, **body.model_dump(exclude_unset = True)},
-                          generation = generation)
+    return await _terminal_permissions(request, conversation_id, generation, body.model_dump(exclude_unset = True))
 
 
 @router.post("/conversations/{conversation_id}/plan-actions")
@@ -1232,6 +1267,56 @@ async def stop_child(conversation_id: str, request: Request, handle: ChildHandle
     }, generation)
 
 
+NativeId = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")]
+
+
+@router.get("/conversations/{conversation_id}/terminals")
+async def background_terminals(conversation_id: NativeId, request: Request, response: Response,
+                               generation: Generation):
+    """The model's background commands; a running one carries the local URL its output names, else null."""
+    response.headers["Cache-Control"] = "no-store"
+    listing = await _command(request, "terminals", {"conversation_id": conversation_id}, generation = generation)
+    terminals = listing.get("terminals") if isinstance(listing, dict) else None
+    if not isinstance(terminals, list) or not all(
+            isinstance(row, dict) and isinstance(row.get("launch_id"), str) for row in terminals):
+        raise HTTPException(502, "Coding sent a background command list Studio could not read.")
+
+    async def url(row: dict) -> str | None:
+        if row.get("status") != "running":
+            return None
+        try:
+            tail = await _command(request, "terminal_tail", {"conversation_id": conversation_id,
+                                                             "launch_id": row["launch_id"]}, generation = generation)
+        except HTTPException:
+            return None  # It ended between the two reads.
+        return served_url(tail.get("output") if isinstance(tail, dict) else None)
+
+    urls = await asyncio.gather(*(url(row) for row in terminals))
+    return {"conversation_id": conversation_id,
+            "terminals": [{**row, "url": served} for row, served in zip(terminals, urls, strict = True)]}
+
+
+@router.get("/conversations/{conversation_id}/terminals/{launch_id}/tail")
+async def background_terminal_tail(conversation_id: NativeId, launch_id: NativeId, request: Request,
+                                   response: Response, generation: Generation):
+    response.headers["Cache-Control"] = "no-store"
+    return await _command(request, "terminal_tail", {"conversation_id": conversation_id, "launch_id": launch_id},
+                          generation = generation)
+
+
+@router.post("/conversations/{conversation_id}/terminals/{launch_id}/stop")
+async def stop_background_terminal(conversation_id: NativeId, launch_id: NativeId, request: Request,
+                                   generation: Generation):
+    """Replies once the command's processes are gone; `stopped` is false when it had already ended."""
+    try:
+        return await _command(request, "stop_terminal", {"conversation_id": conversation_id, "launch_id": launch_id},
+                              generation = generation)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, "This command has already ended.", headers = exc.headers) from exc
+        raise
+
+
 def _attach_command_policy(event) -> None:
     """Start, reset and state events carry the native state, whose shell approvals the composer card describes."""
     try:
@@ -1294,3 +1379,33 @@ async def conversation_events(conversation_id: str, request: Request,
 
     # Disconnect releases only this view; the conversation keeps running.
     return NativeViewResponse(events(), runtime, subscription)
+
+
+@router.get("/summaries")
+async def conversation_summaries(request: Request):
+    """Every open conversation's status for the chat list, as `view` events: a `reset`
+    with all of them, then each `summary` and `summary_closed` from the plugin."""
+    try:
+        runtime = await _runtime(request)
+        await runtime.watch_summaries()
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
+
+    async def events():
+        queue = runtime.summaries.watch()
+        try:
+            while not await request.is_disconnected():
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout = 10)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if isinstance(item, CodingRuntimeError):
+                    yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code}) + "\n\n"
+                    return
+                yield "event: view\ndata: " + json.dumps({"event": item}, separators = (",", ":")) + "\n\n"
+        finally:
+            runtime.summaries.unwatch(queue)
+
+    return StreamingResponse(events(), media_type = "text/event-stream",
+                             headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

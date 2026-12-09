@@ -20,6 +20,7 @@ import tempfile
 import uuid
 from typing import Any
 
+from core.coding_summaries import SummaryBoard
 from state import active_generations
 from utils.account_context import AccountContext, OWNER_ACCOUNT_ID, current_account
 
@@ -32,6 +33,7 @@ TERMINATE_TIMEOUT = 10
 # development build. This setup bound never extends execution-command deadlines.
 INSTALL_TIMEOUT = 600
 PLUGIN_ID = "studio.frontend"
+SUMMARIES = "summaries"
 # Undelivered view items are bounded by the memory they retain, never by count:
 # a view opened mid-turn legitimately replays every native item since the last
 # checkpoint before its SSE body drains anything. A parsed item retains about
@@ -118,6 +120,9 @@ class CodingRuntime:
         self._pending: dict[int, asyncio.Future] = {}
         self._opening_views: set[int] = set()
         self._subscriptions: dict[str, ViewQueue] = {}
+        self.summaries = SummaryBoard()
+        self._summaries_generation: int | None = None
+        self._summaries_lock = asyncio.Lock()
         self._overflowed: set[str] = set()
         self._abandoned_views: set[int] = set()
         self._cleanup_tasks: set[asyncio.Task] = set()
@@ -496,6 +501,7 @@ class CodingRuntime:
             while not queue.empty():
                 queue.get_nowait()
             queue.put_nowait(error)
+        self.summaries.end(error)
 
     def _release_late_view(self, result: Any) -> None:
         if isinstance(result, dict) and isinstance(result.get("subscription"), str):
@@ -533,6 +539,9 @@ class CodingRuntime:
                 payload = json.loads(await self.process.stdout.readexactly(size))
                 if not isinstance(payload, dict):
                     raise ValueError("invalid response envelope")
+                if payload.get("subscription") == SUMMARIES:
+                    self.summaries.apply(payload.get("event"))
+                    continue
                 if isinstance(payload.get("subscription"), str):
                     subscription = payload["subscription"]
                     queue = self._subscriptions.get(subscription)
@@ -802,6 +811,18 @@ class CodingRuntime:
             raise
         key = result["subscription"]
         return key, self._subscriptions[key]
+
+    async def watch_summaries(self) -> None:
+        """Subscribes this process to every open conversation's summary, once per process."""
+        async with self._summaries_lock:
+            await self.start()
+            generation = self._generation
+            if self._summaries_generation == generation:
+                return
+            reply = await self.command(SUMMARIES, {}, expected_generation = generation)
+            if reply != {"subscription": SUMMARIES}:
+                raise CodingRuntimeError("protocol", "Coding sent an invalid response.")
+            self._summaries_generation = generation
 
     async def unsubscribe(self, subscription: str) -> None:
         queue = self._subscriptions.get(subscription)

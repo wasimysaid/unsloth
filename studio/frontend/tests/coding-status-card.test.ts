@@ -15,6 +15,7 @@ import type {
 import type { NativeState } from "../src/features/coding/run-types.ts";
 import * as format from "../src/features/coding/format.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
+import type * as BackgroundModule from "../src/features/coding/status-background.tsx";
 import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
@@ -26,6 +27,21 @@ const tag =
   (name: string) =>
   ({ children, ...props }: Record<string, unknown>) =>
     React.createElement(name, props, children as React.ReactNode);
+
+const opened: unknown[] = [];
+const panelStub = { useCodingPanel: () => ({ open: (target: unknown) => opened.push(target) }) };
+const background = loadWithStubs<typeof BackgroundModule>(
+  new URL("../src/features/coding/status-background.tsx", import.meta.url),
+  {
+    react: React,
+    "react/jsx-runtime": jsxRuntime,
+    "@/lib/toast": { toast: { error() {} } },
+    "@/lib/utils": { cn: (...names: unknown[]) => names.filter(Boolean).join(" ") },
+    "lucide-react": new Proxy({}, { get: () => () => null }),
+    "./format": format,
+    "./panel-controller": panelStub,
+  },
+);
 
 const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
   new URL("../src/features/coding/status-card.tsx", import.meta.url),
@@ -45,7 +61,8 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     "zustand/middleware": { persist: (store: unknown) => store },
     "./approval": approvalModule,
     "./format": format,
-    "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+    "./panel-controller": panelStub,
+    "./status-background": background,
     "./subagent": subagent,
     "./ui": {
       DiffCount: ({
@@ -89,6 +106,7 @@ function render(
     pinned?: boolean;
     children?: ChildAttempt[];
     totals?: workspaceModel.GitChangeTotals | null;
+    background?: BackgroundModule.BackgroundView;
   } = {},
 ) {
   const view = workspaceModel.deriveWorkspace({
@@ -105,6 +123,7 @@ function render(
       run,
       pinned: options.pinned ?? true,
       onPinnedChange() {},
+      background: options.background,
     }),
   ).replace(/<!-- -->/g, "");
 }
@@ -373,4 +392,46 @@ test("the expanded card lists tasks and agents with their state and live activit
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
   assert.match(html, /Explore.*All 12 passed/, "a finished agent shows how it ended");
+});
+
+const terminals = (stopping: string[] = []): BackgroundModule.BackgroundView => ({
+  terminals: workspaceModel.toBackgroundTerminals(
+    [
+      { launch_id: "vite", command: "pnpm dev", status: "running", duration_ms: 5_000, url: "http://localhost:5173/" },
+      { launch_id: "watch", command: "  \npnpm test --watch\necho done", status: "running", duration_ms: 72_000, url: null },
+      { launch_id: "old", command: "make build", status: "completed", duration_ms: 9_000, url: null },
+    ],
+    Date.now(),
+  ),
+  stopping,
+  onStop() {},
+});
+
+test("Background lists each running command with Stop, and a globe only where it serves a page", () => {
+  const html = render(runState({}, running), { background: terminals() });
+  assert.match(html, /<h3[^>]*>Background<\/h3>/);
+  const rows = html.match(/<li data-testid="coding-background-terminal".*?<\/li>/g) ?? [];
+  assert.equal(rows.length, 2, "a finished command leaves the section");
+  assert.match(rows[0], /pnpm dev.*localhost:5173.*aria-label="Open localhost:5173 in the side panel browser".*aria-label="Stop pnpm dev"/);
+  assert.match(rows[1], /pnpm test --watch<\/span>.*1m 12s.*aria-label="Stop pnpm test --watch"/);
+  assert.doesNotMatch(rows[1], /side panel browser/);
+  assert.doesNotMatch(render(runState({}, running), { background: { ...terminals(), terminals: [] } }), /Background/);
+});
+
+test("a command being stopped says so in place of its Stop button", () => {
+  const html = render(runState({}, running), { background: terminals(["vite"]) });
+  assert.match(html, /role="status".*?Stopping pnpm dev/);
+  assert.doesNotMatch(html, /aria-label="Stop pnpm dev"/);
+  assert.match(html, /aria-label="Stop pnpm test --watch"/);
+});
+
+test("a finished turn lists commands that outlived it as still running", () => {
+  const finished = runState(
+    { completion: { request_id: "r1", stop_reason: "end", error: null } },
+    { requests: [{ id: "r1", status: "completed", submission_key: null }] },
+  );
+  const html = render(finished, { background: terminals() });
+  assert.match(html, /Turn finished/);
+  assert.match(html, /pnpm dev<\/span>[^]*?still running[^]*?aria-label="Stop pnpm dev"/);
+  assert.doesNotMatch(html, />Background</);
 });

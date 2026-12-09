@@ -261,6 +261,7 @@ test("the second line says what needs you, what it does, or its branch; compact 
       subagents: [],
       model: null,
       turnEndedAt: null,
+      updatedAt: null,
     },
     busy: {
       waits: [],
@@ -269,6 +270,7 @@ test("the second line says what needs you, what it does, or its branch; compact 
       subagents: [],
       model: null,
       turnEndedAt: null,
+      updatedAt: null,
     },
   };
   const git = {
@@ -329,6 +331,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
       ],
       model: null,
       turnEndedAt: null,
+      updatedAt: null,
     },
   };
   const comfortable = list([conversation("a", "/p")], { activity });
@@ -398,6 +401,11 @@ const { CodingSidebar } = loadWithStubs<typeof CodingSidebarModule>(
     },
     "./git-cache": { createChatGitCache },
     "./live": live,
+    "./summaries": {
+      useChatSummaries: (pick: (known: { activity: object }) => unknown) =>
+        pick({ activity: {} }),
+      watchChatSummaries: async () => {},
+    },
     "./prefs": {
       useCodingSidebarPrefs: () => ({
         display: model.DEFAULT_DISPLAY,

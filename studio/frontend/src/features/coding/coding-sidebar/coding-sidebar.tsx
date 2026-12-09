@@ -18,6 +18,7 @@ import { createChatGitCache } from "./git-cache";
 import { askPanel, clearPanelRequest, useLiveChats } from "./live";
 import { type ChatRow, sidebarSections } from "./model";
 import { useCodingSidebarPrefs } from "./prefs";
+import { useChatSummaries, watchChatSummaries } from "./summaries";
 
 const gitCache = createChatGitCache(readChatGit);
 const wantGit = (id: string, running: boolean) => gitCache.want(id, running);
@@ -42,6 +43,7 @@ export function CodingSidebar({ rowPadding }: { rowPadding: string }) {
     codingSession.getSnapshot,
   );
   const live = useLiveChats();
+  const summaries = useChatSummaries((known) => known.activity);
   const listedGit = useSyncExternalStore(
     gitCache.subscribe,
     gitCache.getSnapshot,
@@ -51,6 +53,12 @@ export function CodingSidebar({ rowPadding }: { rowPadding: string }) {
     useCodingSidebarPrefs();
   const revealLabel = useRevealLabel();
   const { isMobile, setOpenMobile } = useSidebar();
+
+  useEffect(() => {
+    const stream = new AbortController();
+    void watchChatSummaries(stream.signal);
+    return () => stream.abort();
+  }, []);
 
   // The list has no refresh button: coming back to the window reads it again.
   useEffect(() => {
@@ -64,13 +72,13 @@ export function CodingSidebar({ rowPadding }: { rowPadding: string }) {
     () =>
       sidebarSections({
         conversations: state.conversations,
-        activity: live.activity,
+        activity: { ...summaries, ...live.activity },
         git: { ...listedGit, ...live.git },
         openId,
         prefs: display,
         collapsed: new Set(collapsed),
       }),
-    [state.conversations, live, listedGit, openId, display, collapsed],
+    [state.conversations, summaries, live, listedGit, openId, display, collapsed],
   );
 
   const leaveSheet = () => {
