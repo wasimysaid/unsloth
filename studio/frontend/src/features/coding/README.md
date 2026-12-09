@@ -799,7 +799,9 @@ turn the pill amber and name the request; a finished turn shows a green check.
 Pinned open (remembered per browser) it is a 300px card: branch with file count,
 line totals, worktree and Review; the agent's task list (native `state.todos`, the
 model's own `update_status` list: progress it reports, not verified work, shown with
-the present-tense form while in progress); subagents, each opening in
+the present-tense form while in progress); subagents with their latest activity
+line while they run (native `ChildDTO.activity`; the sidebar's subagent rows show it
+too), each opening in
 the side panel; and a context footer whose ring turns amber above 85% with Compact
 (the native compaction command, shown only when it can run). While something waits
 it lists every pending request instead, and each row scrolls to and focuses the

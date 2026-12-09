@@ -286,7 +286,7 @@ test("unknown counts stay hidden instead of reading as zero", () => {
   );
 });
 
-test("the expanded card lists tasks and agents with their state", () => {
+test("the expanded card lists tasks and agents with their state and live activity", () => {
   const html = render(
     runState(
       {},
@@ -302,14 +302,25 @@ test("the expanded card lists tasks and agents with their state", () => {
     {
       children: [
         childAttempt("a", {
+          activity: "1 failure so far",
           presentation: {
             agent_id: "a",
             attempt: 1,
             agent: "Test runner",
             description: "Run the tests",
             status: "running",
-            phase: "1 failure so far",
             elapsed_ms: 72_000,
+          },
+        }),
+        childAttempt("b", {
+          status: "completed",
+          activity: "All 12 passed",
+          presentation: {
+            agent_id: "b",
+            attempt: 1,
+            agent: "Explore",
+            description: "Read the code",
+            status: "completed",
           },
         }),
       ],
@@ -322,4 +333,6 @@ test("the expanded card lists tasks and agents with their state", () => {
   );
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
+  assert.match(html, /Explore.*Read the code/, "a finished agent shows its task, not its last line");
+  assert.doesNotMatch(html, /All 12 passed/);
 });

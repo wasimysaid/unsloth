@@ -9,6 +9,7 @@ import {
   type ChildIdentity,
   childDescription,
   childKey,
+  terminalChild,
 } from "./child-types.ts";
 import type { SessionUsage } from "./command-types.ts";
 import type { GitChanges, GitWorkspace } from "./git-workspace-client.ts";
@@ -72,7 +73,7 @@ export interface Subagent {
   name: string;
   task: string;
   status: SubagentStatus;
-  /** Latest one-line activity, when the harness reports a phase. */
+  /** Latest one-line activity while queued or running; finished ones show their status. */
   activity: string | null;
   model: string | null;
   tokens: number | null;
@@ -104,7 +105,7 @@ export function toSubagent(
         : failedChild.has(child.status)
           ? "failed"
           : "done",
-    activity: presentation?.phase || null,
+    activity: terminalChild(child) ? null : (child.activity ?? null),
     model: child.model ?? presentation?.model ?? null,
     tokens: presentation?.tokens ?? null,
     elapsedMs: presentation?.elapsed_ms ?? null,

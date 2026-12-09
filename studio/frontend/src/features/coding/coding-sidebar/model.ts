@@ -65,6 +65,7 @@ export interface SubagentRow {
   identity: ChildIdentity;
   name: string;
   task: string;
+  activity: string | null;
   status: "running" | "waiting" | "unknown";
   /** What it waits on the user for, while waiting. */
   wait: WaitReason["kind"] | null;
@@ -211,6 +212,7 @@ function chatRow(
         identity: agent.identity,
         name: agent.name,
         task: agent.task,
+        activity: agent.activity,
         status: agent.status,
         wait:
           activity?.waits.find(

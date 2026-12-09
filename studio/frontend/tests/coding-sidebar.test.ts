@@ -298,14 +298,18 @@ test("the second line says what needs you, what it does, or its branch; compact 
 });
 
 test("running and waiting subagents hang under their chat; finished ones fold into one row", () => {
-  const agent = (id: string, status: "running" | "waiting" | "done") => ({
+  const agent = (
+    id: string,
+    status: "running" | "waiting" | "done",
+    activity: string | null = null,
+  ) => ({
     id,
     identity: { handle: id, attempt: 1 },
     parentChatId: "a",
     name: `Agent ${id}`,
     task: `Task ${id}`,
     status,
-    activity: null,
+    activity,
     model: null,
     tokens: null,
     elapsedMs: 38_000,
@@ -320,6 +324,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
       subagents: [
         agent("w", "waiting"),
         agent("r", "running"),
+        agent("v", "running", "Read: hub/api.py"),
         agent("d1", "done"),
         agent("d2", "done"),
       ],
@@ -336,6 +341,11 @@ test("running and waiting subagents hang under their chat; finished ones fold in
   assert.match(
     comfortable,
     />Agent r<\/span><span[^>]*>Task r<\/span><span[^>]*>38s</,
+  );
+  assert.match(
+    comfortable,
+    />Agent v<\/span><span[^>]*>Read: hub\/api\.py<\/span>/,
+    "a running subagent shows its latest activity",
   );
   assert.match(comfortable, />2 finished<span class="sr-only"> subagents</);
   const compact = list([conversation("a", "/p")], {

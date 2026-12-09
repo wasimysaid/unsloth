@@ -40,20 +40,19 @@ const agent = (
   name: string,
   description: string,
   extra: Partial<ChildAttempt> & {
-    phase?: string;
     ms: number;
     tokens?: number;
   },
 ): ChildAttempt =>
   childAttempt(handle, {
     status: extra.status ?? "running",
+    activity: extra.activity,
     presentation: {
       agent_id: handle,
       attempt: 1,
       agent: name,
       description,
       status: extra.status ?? "running",
-      phase: extra.phase,
       elapsed_ms: extra.ms,
       tokens: extra.tokens,
     },
@@ -62,11 +61,11 @@ const agent = (
 const agents = [
   agent("runner", "Test runner", "pytest hub/tests", {
     ms: 72_000,
-    phase: "1 failure so far",
+    activity: "1 failure so far",
   }),
   agent("explore", "Explore", "other retry paths", {
     ms: 38_000,
-    phase: "reading hub/services",
+    activity: "reading hub/services",
   }),
   agent("paths", "Explore", "download code paths", {
     status: "completed",

@@ -549,7 +549,9 @@ function SubagentRowView({
             waiting ? "text-coding-amber-text" : "text-coding-sidebar-muted",
           )}
         >
-          {waiting ? subagentNeedText(subagent.wait) : subagent.task}
+          {waiting
+            ? subagentNeedText(subagent.wait)
+            : (subagent.activity ?? subagent.task)}
         </span>
       )}
       {trailing && (
