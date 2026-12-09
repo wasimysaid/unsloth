@@ -42,7 +42,7 @@ import {
   StillRunningRows,
   useBackgroundTerminals,
 } from "./status-background";
-import { agentIcon, agentLine, agentTitle } from "./subagent";
+import { agentIcon, agentLine, agentTitle, endedAgents } from "./subagent";
 import { useElapsed } from "./subagent-card";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
@@ -1014,9 +1014,7 @@ function FinishedCard({
   const finished = view.subagents.filter(
     (agent) => agent.status === "done" || agent.status === "stopped",
   );
-  const failed = view.subagents.filter(
-    (agent) => agent.status === "failed",
-  ).length;
+  const [endedLead, ...endedRest] = endedAgents(view.subagents);
   const tokens = finished.every((agent) => agent.tokens !== null)
     ? finished.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0)
     : null;
@@ -1092,8 +1090,7 @@ function FinishedCard({
       </section>
       {goal?.status === "verified" ||
       todos?.items.length ||
-      finished.length ||
-      failed ||
+      endedLead ||
       background?.terminals.length ? (
         <div className="flex flex-col px-2 py-1">
           {goal?.status === "verified" && (
@@ -1132,7 +1129,7 @@ function FinishedCard({
               <TasksSection todos={todos} />
             </div>
           )}
-          {finished.length || failed ? (
+          {endedLead ? (
             <SummaryRow
               icon={
                 <Bot
@@ -1143,9 +1140,13 @@ function FinishedCard({
               }
               onClick={() => panel.open({ kind: "agents" })}
             >
-              {finished.length} {finished.length === 1 ? "agent" : "agents"}{" "}
-              finished
-              {failed > 0 && <Aside>· {failed} failed</Aside>}
+              {endedLead.count} {endedLead.count === 1 ? "agent" : "agents"}{" "}
+              {endedLead.word}
+              {endedRest.map(({ count, word }) => (
+                <Aside key={word}>
+                  · {count} {word}
+                </Aside>
+              ))}
               {tokens !== null && <Aside>· {tokenCount(tokens)} tokens</Aside>}
             </SummaryRow>
           ) : null}

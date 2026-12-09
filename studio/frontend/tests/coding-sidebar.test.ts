@@ -351,7 +351,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
     />Agent v<\/span><span[^>]*>Read: hub\/api\.py<\/span>/,
     "a running subagent shows its latest activity",
   );
-  assert.match(comfortable, />2 finished<span class="sr-only"> subagents</);
+  assert.match(comfortable, /Subagents: <\/span>2 finished</);
   const compact = list([conversation("a", "/p")], {
     activity,
     prefs: { density: "compact" },

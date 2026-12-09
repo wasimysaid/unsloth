@@ -314,6 +314,15 @@ test("a finished turn folds into summaries with Review and Commit", () => {
   );
   assert.match(html, /2 of 2 tasks/);
   assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished.* · 41k tokens/);
+  const stopped = childAttempt("c", {
+    status: "stopped",
+    presentation: { agent_id: "c", attempt: 1, agent: "Explore", description: "Look", status: "stopped" },
+  });
+  assert.match(
+    render(state, { children: [done("a", 30_000), stopped] }).replace(/<[^>]+>/g, ""),
+    /1 agent finished · 1 stopped/,
+    "an agent the person stopped is not counted as finished",
+  );
   assert.match(
     render(state, { pinned: false }),
     /Done</,

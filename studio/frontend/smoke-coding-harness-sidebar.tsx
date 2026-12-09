@@ -438,7 +438,7 @@ function DeleteDialog({
             worktree: true,
             secondLine: null,
             subagents: [],
-            finishedSubagents: 0,
+            endedSubagents: [],
           }}
           worktree={{ branch: "feat/gguf-export" }}
           onDelete={async () => refusal ?? "deleted"}

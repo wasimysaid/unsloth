@@ -73,6 +73,20 @@ export const agentIcon: Record<SubagentStatus, StatusKind> = {
   unknown: "idle",
 };
 
+const endedWords: [SubagentStatus, string][] = [
+  ["done", "finished"],
+  ["stopped", "stopped"],
+  ["failed", "failed"],
+];
+
+/** How the ended agents ended, in the Agents tab's terms: finished, stopped,
+ * failed, each only when some agent ended that way. */
+export const endedAgents = (agents: readonly { status: SubagentStatus }[]) =>
+  endedWords.flatMap(([status, word]) => {
+    const count = agents.filter((agent) => agent.status === status).length;
+    return count ? [{ count, word }] : [];
+  });
+
 /** The status chip's words; the waiting state comes from the model. */
 export function statusWords(agent: Subagent, status: ChildStatus): string {
   if (agent.status === "waiting") return "Waiting on you";

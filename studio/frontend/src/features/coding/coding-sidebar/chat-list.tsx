@@ -592,10 +592,8 @@ function FinishedRowView({
         />
       </span>
       <span className="min-w-0 flex-1 truncate text-ui-12p5 text-coding-sidebar-muted">
-        {row.count} finished
-        <span className="sr-only">
-          {row.count === 1 ? " subagent" : " subagents"}
-        </span>
+        <span className="sr-only">Subagents: </span>
+        {row.ended.map(({ count, word }) => `${count} ${word}`).join(" · ")}
       </span>
     </button>
   );
