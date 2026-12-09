@@ -277,7 +277,7 @@ export function createCodingSession(
     return open(
       () => api.createConversation(active.cwd, { ...target, mode }, planSource),
       "create", null,
-      active.cwd && permissions?.kind === "ready" ? permissions.mode : "auto",
+      active.cwd && permissions?.kind === "ready" ? permissions.permissions.terminal : "auto",
       context,
     );
   }

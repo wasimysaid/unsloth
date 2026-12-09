@@ -192,7 +192,7 @@ const state = (extra: Record<string, unknown> = {}) => ({
     { kind: "user", text: "Add a word counter." },
     { kind: "assistant", text: "Here is the plan." },
   ],
-  terminalPermissions: { kind: "ready", mode: "auto" },
+  terminalPermissions: { kind: "ready", permissions: { terminal: "auto", edits: "allow", allowEditsUntilGoalEnds: false } },
   native: {
     info: { id: "c1", cwd: "/work" },
     configuration: { provider: "studio-local", model: "qwen", mode: "plan" },
