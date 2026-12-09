@@ -11,6 +11,7 @@ import {
   CodingOverlapError,
 } from "../src/features/coding/errors.ts";
 import { consumeCodingEvents } from "../src/features/coding/events.ts";
+import { toUpdatedAt } from "../src/features/coding/workspace-model.ts";
 import { createCodingRun } from "../src/features/coding/run-session.ts";
 import { memorySubmissionStorage } from "./coding-storage-fixture.ts";
 import * as fastApiError from "../src/lib/format-fastapi-error.ts";
@@ -37,6 +38,7 @@ function client(
       "@/lib/inference-response": inferenceResponse,
       "./events": { consumeCodingEvents },
       "./errors": codingErrors,
+      "./workspace-model": { toUpdatedAt },
     },
   );
   return { api, requests };

@@ -29,6 +29,7 @@ import { type OpenQuestionForm, openForm } from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
   BackgroundTerminalEntry,
+  ConversationSummary,
   GoalAction,
   NativeGoal,
   NativeUserRequest,
@@ -136,6 +137,59 @@ export function toSubagents(
   return children.map((child) => {
     const agent = toSubagent(child);
     return asking.has(agent.id) ? { ...agent, status: "waiting" } : agent;
+  });
+}
+
+// Chats that are not open, from their summaries
+
+/** The newest saved entry's time in ms, from the wire's RFC 3339 text. */
+export function toUpdatedAt(value: unknown): number | null {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? time : null;
+}
+
+const summaryWaitKind: Partial<Record<string, WaitReason["kind"]>> = {
+  approval: "approval",
+  question: "question",
+  plan_review: "plan",
+  goal_blocked: "goal_blocked",
+};
+
+/** In the summary's order; a kind the list does not show is left out. */
+export function summaryWaitReasons(
+  waiting: ConversationSummary["waiting"],
+): WaitReason[] {
+  return waiting.flatMap((wait): WaitReason[] => {
+    const kind = summaryWaitKind[wait.kind];
+    const from = requestOrigin(wait.source);
+    if (kind === "approval" || kind === "question")
+      return wait.request_id ? [{ kind, from, requestId: wait.request_id }] : [];
+    return kind ? [{ kind, from }] : [];
+  });
+}
+
+/** A summary carries only queued and running attempts, with no timing or tokens. */
+export function summarySubagents(summary: ConversationSummary): Subagent[] {
+  const asking = new Set(
+    summary.waiting.flatMap(({ source }) =>
+      source.kind === "child" ? [childKey(source)] : [],
+    ),
+  );
+  return summary.children.map((child) => {
+    const id = childKey(child);
+    return {
+      id,
+      identity: { handle: child.handle, attempt: child.attempt },
+      name: agentName(child.profile || "Agent"),
+      task: child.label ?? "",
+      status: asking.has(id) ? "waiting" : "running",
+      activity: child.activity,
+      model: null,
+      tokens: null,
+      elapsedMs: null,
+      startedAt: null,
+      permissions: null,
+    };
   });
 }
 

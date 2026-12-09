@@ -934,7 +934,9 @@ bubbles up: a waiting subagent turns its chat and its project amber. The second
 line shows the first match of the need, what it is doing, its branch and line
 counts, and its model, as the Display options allow; compact rows have one line.
 Pinned chats lead, then chats that need you when that switch is on, then last
-activity (native order until the list carries a time) or title. Running and
+activity or title. Last activity is the native `updated_at` (the newest saved
+entry) from the list, moved forward by the open chat's `state.info` and by
+summaries; a chat with none keeps the native order. Running and
 waiting subagents hang under their chat on a thread under its status icon;
 finished ones fold into one "n finished" row that opens the Agents view.
 
@@ -945,10 +947,20 @@ leaving it, by opening another, New, or leaving the page, marks it seen. A chat
 is unread when marked so, or when a turn ended after it was last seen and it is
 not open.
 
-What a chat is doing (`ChatActivity`) arrives in one store (`live.ts`). Today only
-the open chat reports it: `bridge.tsx`, inside the side panel's provider, derives
-it from the open run and also carries the list's requests to open a subagent or
-the Agents view in the panel. Branches for other rows come from
+What a chat is doing (`ChatActivity`) comes from two places. The open chat reports
+it into `live.ts`: `bridge.tsx`, inside the side panel's provider, derives it from
+the open run and also carries the list's requests to open a subagent or the Agents
+view in the panel. Every other chat the Mimir process has open reports through one
+stream, `GET /api/coding/summaries` (`summaries.ts`): the backend subscribes to the
+plugin's `summaries` once per process, keeps the latest summary per conversation
+(`core/coding_summaries.py`) and sends each browser a `reset` with all of them,
+then each `summary` and `summary_closed`, as `view` events. `summaryActivity` maps
+one to the same `ChatActivity`: its waits (approval, question, plan review, blocked
+goal, with the subagent that asks), running, the task in progress, its running
+subagents, and, once its work stops, its `updated_at` as the end of its turn, so it
+reads unread when that is after the chat was last seen. The open chat's own report
+wins. While the stream is down no other chat shows a status, and it reconnects with
+backoff. Chats Mimir has not opened show from the list alone. Branches for other rows come from
 `GET .../git-summary`, read once per chat a minute while the row is on screen and
 again when its work stops. Display options and folded projects persist in
 `localStorage`.

@@ -1321,3 +1321,33 @@ async def conversation_events(conversation_id: str, request: Request,
 
     # Disconnect releases only this view; the conversation keeps running.
     return NativeViewResponse(events(), runtime, subscription)
+
+
+@router.get("/summaries")
+async def conversation_summaries(request: Request):
+    """Every open conversation's status for the chat list, as `view` events: a `reset`
+    with all of them, then each `summary` and `summary_closed` from the plugin."""
+    try:
+        runtime = await _runtime(request)
+        await runtime.watch_summaries()
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
+
+    async def events():
+        queue = runtime.summaries.watch()
+        try:
+            while not await request.is_disconnected():
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout = 10)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if isinstance(item, CodingRuntimeError):
+                    yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code}) + "\n\n"
+                    return
+                yield "event: view\ndata: " + json.dumps({"event": item}, separators = (",", ":")) + "\n\n"
+        finally:
+            runtime.summaries.unwatch(queue)
+
+    return StreamingResponse(events(), media_type = "text/event-stream",
+                             headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
