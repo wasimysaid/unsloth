@@ -334,19 +334,19 @@ export const goalSections: SmokeSection[] = [
   {
     id: "goal-composer-running",
     title: "Prompt while a goal runs",
-    width: 453,
+    width: 732,
     render: () => <Composer initial={running} />,
   },
   {
     id: "goal-composer-blocked",
     title: "Prompt while a goal is blocked",
-    width: 453,
+    width: 732,
     render: () => <Composer initial={blocked} />,
   },
   {
     id: "goal-composer-plan",
     title: "Prompt while a goal runs and a plan is under review",
-    width: 453,
+    width: 732,
     render: () => <Composer initial={runningUnderPlan} />,
   },
   {
