@@ -9,6 +9,7 @@ import "./src/index.css";
 
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { filesSections } from "./smoke-coding-harness-files";
 import { panelSections } from "./smoke-coding-harness-panel";
 import { primitiveSections } from "./smoke-coding-harness-primitives";
 
@@ -20,7 +21,11 @@ export type SmokeSection = {
   render: () => ReactNode;
 };
 
-const sections: SmokeSection[] = [...primitiveSections, ...panelSections];
+const sections: SmokeSection[] = [
+  ...primitiveSections,
+  ...panelSections,
+  ...filesSections,
+];
 
 if (new URLSearchParams(location.search).get("theme") === "dark") {
   document.documentElement.classList.add("dark");

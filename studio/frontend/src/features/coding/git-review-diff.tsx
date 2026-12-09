@@ -128,7 +128,7 @@ export function GitReviewDiff({
             <div
               key={index}
               className={cn(
-                "whitespace-pre-wrap break-all px-2.5 text-muted-foreground",
+                "whitespace-pre-wrap [overflow-wrap:anywhere] px-2.5 text-muted-foreground",
                 hunk && "bg-[#f4f4f3] dark:bg-white/[0.05]",
                 position === 0 && "rounded-t-[10px]",
               )}
@@ -206,7 +206,7 @@ export function GitReviewDiff({
             >
               {added ? "+" : removed ? "−" : ""}
             </span>
-            <code className="min-w-0 flex-1 whitespace-pre-wrap break-all pr-2.5 text-foreground">
+            <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] pr-2.5 text-foreground">
               {tokens?.length ? (
                 <FenceLine line={tokens} windowed inline />
               ) : (
