@@ -4,7 +4,7 @@
 import type { CodingChatGit } from "../types.ts";
 
 /** A reading this young is reused. */
-export const GIT_FRESH_MS = 60_000;
+const GIT_FRESH_MS = 60_000;
 
 /** Branch summaries for the chat rows on screen: one request per chat at a
  * time, reused for a minute, read again when the chat stops running. */
@@ -53,5 +53,3 @@ export function createChatGitCache(
     getSnapshot: () => snapshot,
   };
 }
-
-export type ChatGitCache = ReturnType<typeof createChatGitCache>;

@@ -19,7 +19,7 @@ import {
 } from "../workspace-model.ts";
 import type { ChatActivity } from "./activity.ts";
 
-export type GroupBy = "project" | "status" | "none";
+type GroupBy = "project" | "status" | "none";
 export type Density = "comfortable" | "compact";
 export type OrderBy = "activity" | "title";
 export interface DisplayPrefs {

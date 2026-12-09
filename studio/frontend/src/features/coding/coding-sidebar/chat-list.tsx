@@ -96,7 +96,7 @@ const THREAD_BORDER =
 const threadLeft = (nested: boolean) =>
   nested ? "left-[35.25px]" : "left-[19.25px]";
 
-export function SectionHeader({
+function SectionHeader({
   label,
   first,
   children,
