@@ -16,7 +16,10 @@ import type {
 import type { EntryPage, RunApi } from "./run-types";
 import type {
   CodingApi,
+  CodingChatGit,
+  CodingChatMeta,
   CodingConversation,
+  CodingListedConversation,
   CodingProjectDirectory,
 } from "./types";
 
@@ -67,6 +70,40 @@ export async function codingRequest(
   return response;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+const isCount = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0;
+
+function chatMeta(value: unknown): CodingChatMeta {
+  if (
+    isRecord(value) &&
+    (value.title === null || typeof value.title === "string") &&
+    typeof value.pinned === "boolean" &&
+    typeof value.archived === "boolean" &&
+    typeof value.unread === "boolean" &&
+    (value.seen_at === null || isCount(value.seen_at))
+  )
+    return {
+      title: value.title,
+      pinned: value.pinned,
+      archived: value.archived,
+      unread: value.unread,
+      seen_at: value.seen_at,
+    };
+  throw new Error("Studio sent chat details it could not read.");
+}
+
+function chatGit(value: unknown): CodingChatGit | null {
+  if (!isRecord(value)) return null;
+  const count = (field: unknown) => (isCount(field) ? field : null);
+  return {
+    branch: typeof value.branch === "string" ? value.branch : null,
+    additions: count(value.additions),
+    deletions: count(value.deletions),
+  };
+}
+
 function openedConversation(info: CodingConversation): CodingConversation {
   if (
     typeof info.runtime_generation !== "number" ||
@@ -81,7 +118,7 @@ function openedConversation(info: CodingConversation): CodingConversation {
 
 export const codingApi: CodingApi = {
   async listConversations() {
-    const conversations: CodingConversation[] = [];
+    const conversations: CodingListedConversation[] = [];
     const cursors = new Set<string>();
     let cursor: string | null = null;
     // Never present a native page as complete history. Bound a broken/unending
@@ -91,10 +128,15 @@ export const codingApi: CodingApi = {
         cursor === null ? "" : `?${new URLSearchParams({ cursor })}`;
       const response = await codingRequest(`/conversations${query}`);
       const data = (await response.json()) as {
-        conversations: CodingConversation[];
+        conversations: (CodingConversation & { meta: unknown })[];
         next_cursor: string | null;
       };
-      conversations.push(...data.conversations);
+      for (const { meta, ...conversation } of data.conversations)
+        conversations.push({
+          ...conversation,
+          meta: chatMeta(meta),
+          updated_at: null,
+        });
       cursor = data.next_cursor;
       if (cursor === null) return conversations;
       if (typeof cursor !== "string" || cursor.length === 0)
@@ -110,6 +152,17 @@ export const codingApi: CodingApi = {
     throw new Error(
       "The native conversation catalog exceeded 100 pages. The full history could not be loaded.",
     );
+  },
+  async changeChatMeta(id, change) {
+    const response = await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/meta`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change),
+      },
+    );
+    return chatMeta(await response.json());
   },
   async createConversation(cwd, configuration, planSource) {
     const response = await codingRequest("/conversations", {
@@ -134,6 +187,23 @@ export const codingApi: CodingApi = {
     return (await response.json()) as CodingProjectDirectory;
   },
 };
+
+/** Opens a project folder in the host's file manager. */
+export async function revealCodingProject(path: string): Promise<void> {
+  await codingRequest("/projects/reveal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+}
+
+/** Best effort: null when the chat is not hosted or its checkout cannot be read. */
+export async function readChatGit(id: string): Promise<CodingChatGit | null> {
+  const response = await codingRequest(
+    `/conversations/${encodeURIComponent(id)}/git-summary`,
+  );
+  return chatGit(await response.json());
+}
 
 export const codingRuntimeApi: CodingRuntimeApi = {
   async readStatus() {

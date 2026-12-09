@@ -35,6 +35,13 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function sessionApi(open: CodingApi["openConversation"]): CodingApi {
   return {
     listConversations: async () => [],
+    changeChatMeta: async () => ({
+      title: null,
+      pinned: false,
+      archived: false,
+      unread: false,
+      seen_at: null,
+    }),
     createConversation: async () => ({ id: "created", cwd: "/canonical" }),
     openConversation: open,
     browseProjects: async () => ({

@@ -257,11 +257,16 @@ test("model choices before a conversation read the folder catalog, or the host d
 
 test("list and explicit reopen consume native records; IDs are encoded as one path segment", async () => {
   const row = { id: "native/id?", cwd: "/saved", runtime_generation: 7 };
+  const meta = { title: "Mine", pinned: true, archived: false, unread: false, seen_at: 5 };
   let listing = true;
   const c = client(() =>
-    Response.json(listing ? { conversations: [row], next_cursor: null } : row),
+    Response.json(
+      listing ? { conversations: [{ ...row, meta }], next_cursor: null } : row,
+    ),
   );
-  assert.deepEqual(await c.api.codingApi.listConversations(), [row]);
+  assert.deepEqual(await c.api.codingApi.listConversations(), [
+    { ...row, meta, updated_at: null },
+  ]);
   listing = false;
   // Navigation owns the signal so a superseded open is abandoned, not awaited.
   const navigation = new AbortController();
@@ -284,7 +289,13 @@ test("native pagination is fully followed with encoded cursors", async () => {
   let page = 0;
   const c = client(() =>
     Response.json({
-      conversations: [{ id: `native-${++page}`, cwd: `/project-${page}` }],
+      conversations: [
+        {
+          id: `native-${++page}`,
+          cwd: `/project-${page}`,
+          meta: { title: null, pinned: false, archived: false, unread: false, seen_at: null },
+        },
+      ],
       next_cursor: page === 1 ? "next & page?" : null,
     }),
   );

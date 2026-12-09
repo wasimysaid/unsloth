@@ -18,7 +18,10 @@ import {
 } from "./new-conversation-memory.ts";
 import type {
   CodingApi,
+  CodingChatMeta,
+  CodingChatMetaChange,
   CodingConversation,
+  CodingListedConversation,
   ReviewedPlanSource,
 } from "./types.ts";
 
@@ -29,12 +32,14 @@ export interface PendingOpening {
   id: string | null;
 }
 export interface CodingSessionState {
-  conversations: CodingConversation[];
+  conversations: CodingListedConversation[];
   active: CodingConversation | null;
   openingGeneration: number;
   reopened: boolean;
   loadingConversations: boolean;
   historyError: string | null;
+  /** A rename, pin, archive or unread mark that did not save and was undone. */
+  chatError: string | null;
   pending: PendingOpening | null;
   openingError: string | null;
   openingUncertainty: {
@@ -86,6 +91,7 @@ export function createCodingSession(
     reopened: false,
     loadingConversations: false,
     historyError: null,
+    chatError: null,
     pending: null,
     openingError: null,
     openingUncertainty: null,
@@ -105,11 +111,87 @@ export function createCodingSession(
     for (const listener of listeners) listener();
   };
 
+  // Marks the host has not confirmed yet, per chat. They stay on top of a list
+  // read meanwhile; a reply replaces only its own fields while another is out.
+  const unconfirmed = new Map<
+    string,
+    { count: number; intended: Partial<CodingChatMeta> }
+  >();
+  const withUnconfirmed = (item: CodingListedConversation) => {
+    const intended = unconfirmed.get(item.id)?.intended;
+    return intended ? { ...item, meta: { ...item.meta, ...intended } } : item;
+  };
+  const patchMeta = (
+    id: string,
+    patch: (meta: CodingChatMeta) => Partial<CodingChatMeta>,
+  ) =>
+    update({
+      conversations: state.conversations.map((item) =>
+        item.id === id
+          ? { ...item, meta: { ...item.meta, ...patch(item.meta) } }
+          : item,
+      ),
+    });
+  const pick = (meta: CodingChatMeta, keys: (keyof CodingChatMeta)[]) =>
+    Object.fromEntries(
+      keys.map((key) => [key, meta[key]]),
+    ) as Partial<CodingChatMeta>;
+
+  /** Shows the change at once and undoes it if the host refuses. Only changes
+   * the user asked for report a failure; looking at a chat stays silent. */
+  async function changeMeta(
+    id: string,
+    change: CodingChatMetaChange,
+    asked: boolean,
+  ) {
+    const { seen, ...fields } = change;
+    const intended: Partial<CodingChatMeta> = {
+      ...fields,
+      ...(seen ? { seen_at: Date.now() } : {}),
+    };
+    const keys = Object.keys(intended) as (keyof CodingChatMeta)[];
+    const before = state.conversations.find((item) => item.id === id)?.meta;
+    const prior = unconfirmed.get(id);
+    unconfirmed.set(id, {
+      count: (prior?.count ?? 0) + 1,
+      intended: { ...prior?.intended, ...intended },
+    });
+    patchMeta(id, () => intended);
+    if (asked) update({ chatError: null });
+    try {
+      const saved = await api.changeChatMeta(id, change);
+      patchMeta(id, () =>
+        unconfirmed.get(id)?.count === 1 ? saved : pick(saved, keys),
+      );
+    } catch (error) {
+      const overlay = unconfirmed.get(id)?.intended ?? {};
+      for (const key of keys)
+        if (overlay[key] === intended[key]) delete overlay[key];
+      if (before)
+        patchMeta(id, (meta) =>
+          pick(
+            before,
+            keys.filter((key) => meta[key] === intended[key]),
+          ),
+        );
+      if (asked)
+        update({
+          chatError: `This chat could not be updated. ${errorText(error)}`,
+        });
+    } finally {
+      const left = unconfirmed.get(id);
+      if (left && left.count > 1) left.count--;
+      else unconfirmed.delete(id);
+    }
+  }
+
   async function refreshConversations() {
     const revision = ++historyRevision;
     update({ loadingConversations: true, historyError: null });
     try {
-      const conversations = await api.listConversations();
+      const conversations = (await api.listConversations()).map(
+        withUnconfirmed,
+      );
       if (revision === historyRevision)
         update({
           conversations,
@@ -190,6 +272,9 @@ export function createCodingSession(
       if (kind === "create") remember(PROJECT_KEY, active.cwd);
       const draft = fromLanding ? state.draft : createInputDraft();
       if (firstMessage) draft.syncText(firstMessage);
+      const left = state.active?.id;
+      if (left && left !== active.id) void changeMeta(left, { seen: true }, false);
+      void changeMeta(active.id, { seen: true, unread: false }, false);
       update({
         active,
         pending: null,
@@ -312,6 +397,7 @@ export function createCodingSession(
      * A pending create is never withdrawn (false): it opens what it created. */
     startNew() {
       if (!supersede()) return false;
+      if (state.active) void changeMeta(state.active.id, { seen: true }, false);
       // New work starts where the open conversation is.
       const project = state.active ? state.active.cwd : state.project;
       remember(PROJECT_KEY, project);
@@ -361,7 +447,19 @@ export function createCodingSession(
     },
     clearAutoSend: () => update({ autoSend: false }),
     clearOpeningError: () => update({ openingError: null }),
-
+    /** Rename (title null restores the native one), pin or archive a chat. */
+    changeChat: (
+      id: string,
+      change: Pick<CodingChatMetaChange, "title" | "pinned" | "archived">,
+    ) => changeMeta(id, change, true),
+    /** Reading a chat also counts as having seen its latest turn. */
+    markUnread: (id: string, unread: boolean) =>
+      changeMeta(id, unread ? { unread } : { unread, seen: true }, true),
+    clearChatError: () => update({ chatError: null }),
+    /** The page is going away: the open chat was seen until now. */
+    leave() {
+      if (state.active) void changeMeta(state.active.id, { seen: true }, false);
+    },
   };
 }
 

@@ -813,9 +813,19 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+const unmarked = {
+  title: null,
+  pinned: false,
+  archived: false,
+  unread: false,
+  seen_at: null,
+};
 function openingApi(generation: number, calls: string[]): CodingApi {
   return {
-    listConversations: async () => [{ id: "saved", cwd: "/project" }],
+    listConversations: async () => [
+      { id: "saved", cwd: "/project", meta: unmarked, updated_at: null },
+    ],
+    changeChatMeta: async () => unmarked,
     createConversation: async () => {
       calls.push("create");
       return { id: "saved", cwd: "/project", runtime_generation: generation };
