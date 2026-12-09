@@ -1035,11 +1035,47 @@ async def select_mode(conversation_id: str, body: ModeSelection, request: Reques
     return {"conversation_id": conversation_id, "mode": configuration["mode"]}
 
 
+class PermissionsReading(BaseModel):
+    model_config = ConfigDict(extra = "forbid", strict = True)
+    terminal: Literal["ask", "auto", "off", "full"]
+    edits: Literal["ask", "allow"]
+    allow_edits_until_goal_ends: bool
+
+
+_UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
+
+
+async def _terminal_permissions(request: Request, conversation_id: str, generation: int, change: dict) -> dict:
+    """The terminal plugin's `permissions` command: an empty tail reads, a JSON tail changes and reads.
+
+    Every value is null when the plugin is not loaded for this conversation."""
+    operation_id = str(uuid.uuid4())
+    try:
+        runtime = await _runtime(request)
+        reply = await runtime.command("command", {
+            "conversation_id": conversation_id, "operation_id": operation_id,
+            "name": "permissions", "tail": json.dumps(change) if change else "",
+        }, expected_generation = generation)
+    except CodingRuntimeError as exc:
+        if exc.code != "unsupported_command":
+            raise _http_error(exc) from exc
+        if change:
+            raise HTTPException(409, "Terminal permissions are unavailable for this conversation.") from exc
+        return {"conversation_id": conversation_id, **_UNREAD_PERMISSIONS}
+    try:
+        if (reply["conversation_id"], reply["operation_id"], reply["outcome"]) != (
+                conversation_id, operation_id, "display") or reply.get("clipped"):
+            raise ValueError
+        permissions = PermissionsReading.model_validate_json(reply["text"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(502, "The terminal plugin reported permissions Studio could not read.") from exc
+    return {"conversation_id": conversation_id, **permissions.model_dump()}
+
+
 @router.get("/conversations/{conversation_id}/permissions")
 async def permissions(conversation_id: str, request: Request, response: Response, generation: Generation):
     response.headers["Cache-Control"] = "no-store"
-    return await _command(request, "terminal_permissions", {"conversation_id": conversation_id},
-                          generation = generation)
+    return await _terminal_permissions(request, conversation_id, generation, {})
 
 
 @router.put("/conversations/{conversation_id}/permissions")
@@ -1048,9 +1084,7 @@ async def set_permissions(conversation_id: str, body: PermissionsChange, request
 
     if body.terminal is not None:
         require_tool_access(body.terminal)
-    return await _command(request, "terminal_permissions",
-                          {"conversation_id": conversation_id, **body.model_dump(exclude_unset = True)},
-                          generation = generation)
+    return await _terminal_permissions(request, conversation_id, generation, body.model_dump(exclude_unset = True))
 
 
 @router.post("/conversations/{conversation_id}/plan-actions")

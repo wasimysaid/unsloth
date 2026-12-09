@@ -310,7 +310,10 @@ The permissions control in the composer footer, after the project and branch
 (`terminal-permission-pill.tsx`, mounted by `composer-footer.tsx`), reads and changes
 `GET/PUT /api/coding/conversations/{id}/permissions`
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
-then "Ask before edits", else the terminal mode.
+then "Ask before edits", else the terminal mode. The backend runs the terminal
+plugin's own `permissions` command (an empty tail reads, a JSON tail changes) and
+reads back the JSON it displays; without the plugin a read is all `null` and a
+change is refused.
 
 Stable selectors: `coding-tool-approval` (with `data-request-id`, the pending
 request's id),

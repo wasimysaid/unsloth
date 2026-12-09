@@ -2,6 +2,8 @@
 """Command route validation/access; real native outcomes are covered by browser scenarios."""
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -74,20 +76,22 @@ async def test_slash_prompt_bypass_and_invalid_commands_never_reach_native_execu
 
 
 @pytest.mark.asyncio
-async def test_permissions_are_generation_fenced_and_send_only_the_given_changes(coding_app, monkeypatch):
+async def test_permissions_go_through_the_terminal_plugins_permissions_command(coding_app, monkeypatch):
     app, headers = coding_app
     path = "/api/coding/conversations/exact-id/permissions"
-    calls = []
+    tails = []
     current = {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False}
 
     class Runtime(RuntimeDouble):
         async def command(self, method, params, *, expected_generation = None):
-            assert method == "terminal_permissions" and params["conversation_id"] == "exact-id"
+            assert method == "command" and params["conversation_id"] == "exact-id" and params["name"] == "permissions"
             if expected_generation != 1:
                 raise CodingRuntimeError("runtime_changed", "Reopen this conversation.")
-            calls.append(params)
-            current.update({key: value for key, value in params.items() if key != "conversation_id"})
-            return {"conversation_id": "exact-id", **current}
+            tails.append(params["tail"])
+            if params["tail"]:
+                current.update(json.loads(params["tail"]))
+            return {"conversation_id": "exact-id", "operation_id": params["operation_id"], "outcome": "display",
+                    "text": json.dumps(current), "clipped": False}
 
     changes = [{"terminal": "ask"}, {"edits": "ask"}, {"allow_edits_until_goal_ends": True},
                {"terminal": "full", "edits": "allow", "allow_edits_until_goal_ends": False}]
@@ -116,4 +120,45 @@ async def test_permissions_are_generation_fenced_and_send_only_the_given_changes
         monkeypatch.setattr(policy, "full_access_permitted", lambda: False)
         denied = await client.put(path, json = {"terminal": "full", "edits": "ask"})
         assert denied.status_code == 400 and "owner" in denied.json()["detail"]
-    assert calls == [{"conversation_id": "exact-id"}, *({"conversation_id": "exact-id", **change} for change in changes)]
+    assert [json.loads(tail) if tail else None for tail in tails] == [None, *changes]
+
+
+@pytest.mark.asyncio
+async def test_without_the_terminal_plugin_permissions_read_as_unknown_and_cannot_change(coding_app):
+    app, headers = coding_app
+
+    class Runtime(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            raise CodingRuntimeError("unsupported_command", "Choose an effective native command.")
+
+    app.state.coding_runtime = Runtime()
+    path = "/api/coding/conversations/exact-id/permissions"
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        read = await client.get(path)
+        assert read.json() == {"conversation_id": "exact-id", "terminal": None, "edits": None,
+                               "allow_edits_until_goal_ends": None}
+        change = await client.put(path, json = {"terminal": "ask"})
+        assert change.status_code == 409
+        assert change.json()["detail"] == "Terminal permissions are unavailable for this conversation."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", [
+    {"outcome": "handled"},
+    {"outcome": "display", "text": '{"terminal":"auto"}'},
+    {"outcome": "display", "text": '{"terminal":"sometimes","edits":"allow","allow_edits_until_goal_ends":false}'},
+    {"outcome": "display", "text": "auto"},
+    {"outcome": "display", "text": '{"terminal":"auto","edits":"allow","allow_edits_until_goal_ends":false}', "clipped": True},
+])
+async def test_an_unreadable_permissions_reply_is_a_plain_gateway_error(coding_app, reply):
+    app, headers = coding_app
+
+    class Runtime(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            return {"conversation_id": "exact-id", "operation_id": params["operation_id"], **reply}
+
+    app.state.coding_runtime = Runtime()
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        response = await client.get("/api/coding/conversations/exact-id/permissions")
+    assert response.status_code == 502
+    assert response.json()["detail"] == "The terminal plugin reported permissions Studio could not read."
