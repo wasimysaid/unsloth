@@ -29,6 +29,24 @@ import { useState } from "react";
 import type { SmokeSection } from "./smoke-coding-harness-main";
 import { childAttempt, runState } from "./tests/helpers/coding-fixtures";
 
+// The edit approval reads its file through the Files route to number its lines.
+const downloadPy = `${"# download worker\n".repeat(42)}    hdrs = {}\n    r = http.get(url, stream=True)\n    return r\n`;
+const pageFetch = window.fetch.bind(window);
+window.fetch = (input, init) =>
+  String(input).includes("/api/coding/project/file")
+    ? Promise.resolve(
+        Response.json({
+          kind: "text",
+          path: "hub/workers/download.py",
+          size: downloadPy.length,
+          revision: "smoke",
+          offset: 0,
+          next_offset: null,
+          text: downloadPy,
+        }),
+      )
+    : pageFetch(input, init);
+
 const approvalQuestion = {
   id: "approve_tool_execution",
   prompt: "Allow?",

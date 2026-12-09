@@ -136,8 +136,7 @@ function numberedStages(lines: readonly Line[]): [string, string[]][] {
   for (const line of lines) {
     const match = line.outside ? /^\d+[.)] (.*)$/.exec(line.text) : null;
     const title = match?.[1]
-      .trim()
-      .replace(/^\*+|\*+$/g, "")
+      .replaceAll("**", "")
       .trim();
     if (title) stages.push([title, []]);
     else stages.at(-1)?.[1].push(line.text);
@@ -179,11 +178,12 @@ function stage(title: string, detail: string): PlanStage {
   return { title: stageTitle(title), detail, file };
 }
 
-/** The stage title without a trailing file chip, which views show beside it. */
+/** The stage title without a trailing file chip, which views show beside it,
+ * nor the dash or colon that led into the chip ("Entry point — `cli.py`"). */
 export function stageLabel(stage: PlanStage): string {
   const chip = stage.file && `\`${stage.file}\``;
   return chip && stage.title.endsWith(chip)
-    ? stage.title.slice(0, -chip.length).trimEnd()
+    ? stage.title.slice(0, -chip.length).replace(/[\s:—–-]+$/u, "")
     : stage.title;
 }
 

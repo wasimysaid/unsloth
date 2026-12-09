@@ -13,7 +13,8 @@ from auth import storage
 from auth.authentication import create_access_token
 from .test_coding import RuntimeDouble, coding_app  # Reuse the isolated authenticated app fixture.
 
-DEFAULT = {"title": None, "pinned": False, "archived": False, "unread": False, "seen_at": None}
+DEFAULT = {"title": None, "pinned": False, "archived": False, "unread": False, "seen_at": None,
+           "plan_handoff": None}
 LIST = "/api/coding/conversations"
 
 

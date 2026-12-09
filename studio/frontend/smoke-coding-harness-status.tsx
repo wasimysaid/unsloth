@@ -5,6 +5,8 @@
 
 import type { ChildAttempt } from "@/features/coding/child-types";
 import type { CodingCommand } from "@/features/coding/command-types";
+import { availableCommitActions } from "@/features/coding/commit-actions";
+import { CodingPanel, useCodingPanel } from "@/features/coding/panel-controller";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
 import type {
   NativeState,
@@ -166,18 +168,30 @@ function Card({
     git,
     finishedUnread: false,
   });
+  // A checkout that can commit and push, with no remote host for pull requests.
+  const panel = {
+    ...useCodingPanel(),
+    commitActions: availableCommitActions({
+      commit: true,
+      push: true,
+      pull_request: false,
+      amend: true,
+    }),
+  };
   return (
-    <div className="flex min-h-12 justify-end">
-      <StatusCardView
-        view={view}
-        state={state}
-        run={fixtureRun}
-        pinned={pinned}
-        onPinnedChange={() => {}}
-        agentsPopover={agentsPopover}
-        background={background}
-      />
-    </div>
+    <CodingPanel.Provider value={panel}>
+      <div className="flex min-h-12 justify-end">
+        <StatusCardView
+          view={view}
+          state={state}
+          run={fixtureRun}
+          pinned={pinned}
+          onPinnedChange={() => {}}
+          agentsPopover={agentsPopover}
+          background={background}
+        />
+      </div>
+    </CodingPanel.Provider>
   );
 }
 

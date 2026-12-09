@@ -77,9 +77,28 @@ export function CodingSidebar({ rowPadding }: { rowPadding: string }) {
         openId,
         prefs: display,
         collapsed: new Set(collapsed),
+        provisionalTitles: state.provisionalTitles,
       }),
-    [state.conversations, summaries, live, listedGit, openId, display, collapsed],
+    [
+      state.conversations,
+      state.provisionalTitles,
+      summaries,
+      live,
+      listedGit,
+      openId,
+      display,
+      collapsed,
+    ],
   );
+  // The harness titles a chat from its first saved prompt; read the list again once a chat it has not titled saves something.
+  const activity = { ...summaries, ...live.activity };
+  const untitledSaved = state.conversations.some((chat) => {
+    const saved = activity[chat.id]?.updatedAt ?? null;
+    return !chat.title && saved !== null && saved !== chat.updated_at;
+  });
+  useEffect(() => {
+    if (untitledSaved) void codingSession.refreshConversations();
+  }, [untitledSaved]);
 
   const leaveSheet = () => {
     if (isMobile) setOpenMobile(false);

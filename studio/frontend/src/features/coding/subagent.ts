@@ -9,13 +9,37 @@ import type { Subagent, SubagentStatus } from "./workspace-model.ts";
 export const canDirect = (agent: Subagent, connected: boolean) =>
   connected && (agent.status === "running" || agent.status === "waiting");
 
+/** One line of plain text: inline Markdown markers dropped, whitespace collapsed. */
+const plainLine = (text: string) =>
+  text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`+/g, "")
+    .replace(/(^|[\s(])\*([^\s*][^*]*?)\*(?=$|[\s).,;:!?])/g, "$1$2")
+    .replace(/(^|\n)[ \t]*(?:#{1,6}[ \t]+|[-*+][ \t]+|>[ \t]*)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /** A row's second text: what the agent is doing or how it ended, else its task.
- * A restored attempt never observed live has no trustworthy activity. */
-export function agentLine(agent: Subagent): string {
-  if (agent.status === "failed") return `Failed · ${agent.task}`;
-  const activity = agent.status === "unknown" ? null : agent.activity;
-  return activity ? activity[0].toUpperCase() + activity.slice(1) : agent.task;
+ * One that shares its name leads with its task. A restored attempt never observed
+ * live has no trustworthy activity. */
+export function agentLine(
+  agent: Pick<Subagent, "status" | "task" | "activity" | "label">,
+): string {
+  const task = plainLine(agent.task);
+  if (agent.status === "failed") return `Failed · ${task}`;
+  const activity =
+    agent.status === "unknown" || !agent.activity
+      ? ""
+      : plainLine(agent.activity);
+  const doing = activity && activity[0].toUpperCase() + activity.slice(1);
+  if (agent.label)
+    return [plainLine(agent.label), doing].filter(Boolean).join(" · ");
+  return doing || task;
 }
+
+/** The name where there is no second line for the task: tabs, headers, who asked. */
+export const agentTitle = (agent: Pick<Subagent, "name" | "label">) =>
+  agent.label ? `${agent.name} · ${plainLine(agent.label)}` : agent.name;
 
 /** An input in an agent's own transcript: the person's message (framed by the
  * harness as theirs), a delegated task, or a later message from the parent. */
@@ -44,6 +68,7 @@ export const agentIcon: Record<SubagentStatus, StatusKind> = {
   running: "running",
   waiting: "waiting",
   done: "done",
+  stopped: "idle",
   failed: "idle",
   unknown: "idle",
 };

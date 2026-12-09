@@ -212,7 +212,7 @@ class CodingRuntime:
             if manifest.get("id") != PLUGIN_ID:
                 raise ValueError("unexpected plugin ID")
         except (OSError, ValueError) as exc:
-            raise CodingRuntimeError("unavailable", "Coding couldn't start because its Mimir plugin package is invalid. Rebuild studio.frontend on the Studio host.") from exc
+            raise CodingRuntimeError("unavailable", "Coding couldn't start because its plugin package is invalid. Rebuild studio.frontend on the Studio host.") from exc
         installer = await asyncio.create_subprocess_exec(
             self.executable, "plugin", "install", self.package,
             stdin = asyncio.subprocess.DEVNULL, stdout = asyncio.subprocess.DEVNULL,
@@ -230,10 +230,10 @@ class CodingRuntime:
                         installer.kill()
                         await installer.wait()
             if isinstance(exc, TimeoutError):
-                raise CodingRuntimeError("unavailable", "Coding couldn't start because installing its Mimir plugin timed out. Check the studio.frontend package on the Studio host.") from exc
+                raise CodingRuntimeError("unavailable", "Coding couldn't start because installing its plugin timed out. Check the studio.frontend package on the Studio host.") from exc
             raise
         if installed != 0:
-            raise CodingRuntimeError("unavailable", "Coding couldn't start because Mimir couldn't install its studio.frontend plugin. Rebuild the plugin for this Mimir version.")
+            raise CodingRuntimeError("unavailable", "Coding couldn't start because its studio.frontend plugin didn't install. Rebuild the plugin for the coding agent on the Studio host.")
 
     def status(self) -> dict[str, Any]:
         state = "not_started"
@@ -300,7 +300,7 @@ class CodingRuntime:
                 if self._generation != generation or self.process is not process or self._closing:
                     return self.status()
                 if not isinstance(result, dict) or type(result.get("admitted")) is not bool or type(result.get("cleanup_failed")) is not bool:
-                    raise CodingRuntimeError("uncertain", "Native maintenance admission remains unconfirmed.")
+                    raise CodingRuntimeError("uncertain", "Studio couldn't confirm whether Coding can restart. Try again.")
                 self._restart_uncertain = False
                 self._restart_prepared = result["admitted"]
                 if result["cleanup_failed"]:
@@ -442,7 +442,7 @@ class CodingRuntime:
                         # Fit an atomic write before spawning; no buffered writer
                         # or credential-bearing environment survives into Mimir.
                         if len(bootstrap) > min(4096, os.fpathconf(write_fd, "PC_PIPE_BUF")):
-                            raise CodingRuntimeError("invalid", "Coding couldn't pass Studio's local model settings to Mimir.")
+                            raise CodingRuntimeError("invalid", "Coding couldn't pass Studio's local model settings to its coding agent.")
                         if os.write(write_fd, bootstrap) != len(bootstrap):
                             raise OSError("Incomplete private bootstrap write")
                         os.close(write_fd)
@@ -469,7 +469,7 @@ class CodingRuntime:
                     self._capability_directory = None
                 raise CodingRuntimeError(
                     "unavailable",
-                    "Coding could not start Mimir. Check that Mimir is installed on the Studio host "
+                    "Coding couldn't start its coding agent. Check that the agent is installed on the Studio host "
                     "and that UNSLOTH_MIMIR_EXECUTABLE points to it.",
                 ) from exc
             self._connection_account = None

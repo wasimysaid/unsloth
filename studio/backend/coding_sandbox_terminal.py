@@ -39,7 +39,10 @@ def checkout(mode: str, path: str) -> str:
     return root
 
 
-def check(mode: str, command: str) -> int:
+def check(mode: str, command: str, cwd: str) -> int:
+    # The card tags such a command read-only, so a mode that may skip asking never asks.
+    if mode != "ask" and command_policy.reads_only_inside(command, cwd):
+        return 0
     # Off can skip even a risky command because a launch requires OS isolation and
     # refuses a failed launch. New Chat can also run with software safeguards.
     ask = tool_policy.needs_tool_confirmation(
@@ -152,7 +155,7 @@ def main() -> int:
         # This short-lived policy process classifies absolute checkout paths
         # against the same root the separate launch process will mount.
         os.environ["UNSLOTH_STUDIO_SANDBOX_HOME"] = cwd
-        return check(mode, request["command"])
+        return check(mode, request["command"], cwd)
     except HTTPException as exc:
         print(f"Studio terminal: {exc.detail}", file=sys.stderr)
         return 125

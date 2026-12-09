@@ -4,6 +4,7 @@
 import { MarkdownPreview } from "@/components/markdown/markdown-preview";
 import { cn } from "@/lib/utils";
 import {
+  ArrowUpRight,
   Ban,
   Check,
   CircleHelp,
@@ -39,6 +40,10 @@ const statusChips: Record<Plan["status"], { label: string; icon: ReactNode }> =
       icon: <Check className="text-primary" strokeWidth={2.5} />,
     },
     abandoned: { label: "Abandoned", icon: <Ban strokeWidth={2} /> },
+    elsewhere: {
+      label: "Implementing in another chat",
+      icon: <ArrowUpRight strokeWidth={2} />,
+    },
   };
 
 function CurrentPlan({ run }: { run: CodingRun }) {

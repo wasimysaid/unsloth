@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
-import type { ChildIdentity } from "./child-types.ts";
+import type { ChildIdentity, ChildStatus } from "./child-types.ts";
 import type { CodingRunState } from "./run-session.ts";
 import {
   mergePlanRecord,
@@ -154,6 +154,42 @@ export function toolChild(row: CodingRow): ChildIdentity | null {
  * message calls about an agent stay ordinary rows with their output. */
 export const agentLaunch = (row: CodingRow) => row.tool?.name === "agent";
 
+/** Whose runs a transcript shows, and the state that says how each ended. */
+export type RunEnd =
+  | {
+      subject: "turn";
+      state: Pick<CodingRunState, "native" | "completion" | "stopping"> | null;
+    }
+  | { subject: "agent"; status: ChildStatus };
+
+/** A notice row's words. The plugin writes one fixed line whenever a run ends
+ * in an error, and a person's Stop ends a run that way too, so the request's
+ * or the agent's own status says which happened. */
+export function noticeText(row: CodingRow, end: RunEnd): string {
+  if (
+    row.text !==
+    "Mimir reported a runtime interruption. Awaiting terminal cleanup."
+  )
+    return row.text || "Activity";
+  const request = row.request_id;
+  const state = end.subject === "turn" ? end.state : null;
+  const stopped =
+    end.subject === "agent"
+      ? end.status === "stopped"
+      : Boolean(
+          request &&
+            (state?.stopping === request ||
+              (state?.completion?.request_id === request &&
+                state.completion.stop_reason === "cancelled") ||
+              state?.native?.requests.some(
+                (item) => item.id === request && item.status === "cancelled",
+              )),
+        );
+  return stopped
+    ? `You stopped this ${end.subject}.`
+    : `This ${end.subject} stopped because of an error.`;
+}
+
 const semantic = (row: CodingRow) =>
   row.tool?.semantic_content === "answer_markdown" ||
   row.tool?.semantic_content === "report_markdown";
@@ -186,9 +222,44 @@ export function activityBucket(kind: string | null | undefined): string {
       return "other";
   }
 }
-/** Plan mode refuses a write before it runs, and its result says so. */
-const heldBack = (tool: NonNullable<CodingRow["tool"]>) =>
-  tool.status === "failed" && tool.output.startsWith("Plan mode is read-only");
+/** A call that never ran because it was refused: by plan mode, by the person, or by a
+ * plugin without asking. The wire marks all three failed, so the result Mimir wrote tells them apart. */
+export type Declined = {
+  by: "plan_mode" | "you" | "plugin";
+  /** What the person typed, or the plugin's reason. */
+  reason: string | null;
+};
+const DECLINED: [prefix: string, by: Declined["by"], hasReason: boolean][] = [
+  ["Plan mode is read-only", "plan_mode", false],
+  ["The user denied this tool call and said: ", "you", true],
+  // The reason after it is the approval's own line, not the person's.
+  ["Tool execution was not approved: ", "you", false],
+  ["Tool execution denied: ", "plugin", true],
+];
+export function declined(tool: NonNullable<CodingRow["tool"]>): Declined | null {
+  if (tool.status !== "failed") return null;
+  const match = DECLINED.find(([prefix]) => tool.output.startsWith(prefix));
+  if (!match) return null;
+  const [prefix, by, hasReason] = match;
+  return {
+    by,
+    reason: (hasReason && tool.output.slice(prefix.length).trim()) || null,
+  };
+}
+/** What a declined call's row says: a short label, and the sentence it opens to. */
+export function declinedWords({ by, reason }: Declined) {
+  if (by === "you")
+    return {
+      label: "You denied this",
+      sentence: reason ? `You denied this and said: ${reason}` : "You denied this.",
+    };
+  if (by === "plugin")
+    return {
+      label: "Refused",
+      sentence: reason ? `Refused without asking: ${reason}` : "Refused without asking.",
+    };
+  return null;
+}
 const plural = (n: number, count: Count) =>
   `${n} ${n === 1 ? count.one : count.many}`;
 
@@ -199,6 +270,8 @@ export function summarizeActivity(
   let failed = 0;
   let running = 0;
   let held = 0;
+  let denied = 0;
+  let refused = 0;
   const buckets = new Map<string, number>();
   const edited = new Set<string>();
   for (const item of items) {
@@ -209,8 +282,15 @@ export function summarizeActivity(
     }
     const tool = item.row.tool;
     if (!tool) continue;
-    if (heldBack(tool)) {
+    const no = declined(tool);
+    if (no?.by === "plan_mode") {
       held++;
+      continue;
+    }
+    // A declined call never ran, so it counts only as declined.
+    if (no) {
+      if (no.by === "you") denied++;
+      else refused++;
       continue;
     }
     if (tool.status === "failed") failed++;
@@ -248,12 +328,14 @@ export function summarizeActivity(
   const shell = only?.kind === "tool" ? only.row.tool : null;
   if (shell?.display_kind === "shell" && shell.argument && !held)
     return {
-      text: "Ran",
+      text: denied ? "You denied" : refused ? "Refused" : "Ran",
       command: shell.argument.replace(/\s+/g, " ").trim(),
       heldBack: null,
       failed,
       running,
     };
+  if (denied) tools.push(`${denied} denied`);
+  if (refused) tools.push(`${refused} refused`);
   if (failed) tools.push(`${failed} failed`);
   if (tools.length) segments.push(capital(tools[0]), ...tools.slice(1));
   return {

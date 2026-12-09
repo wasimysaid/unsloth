@@ -70,7 +70,7 @@ test("a late status read cannot conceal an acknowledged change", async () => {
 
 test("a landing choice requires the requested mode on the intended conversation", async () => {
   const different = harness(async () => ({ conversation_id: "other-project", mode: "ask" }));
-  await assert.rejects(changePermissions("this-project", different.api, { terminal: "ask" }), /different conversation/);
+  await assert.rejects(changePermissions("this-project", different.api, { terminal: "ask" }), /different chat/);
   const wrong = harness(async (id) => ({ conversation_id: id, mode: "full" }));
   await assert.rejects(changePermissions("this-project", wrong.api, { terminal: "ask" }), /did not take effect/);
 });
@@ -80,7 +80,7 @@ test("an unseen change to Full access is shown before the next prompt can run", 
   const h = harness(async (id) => ({ conversation_id: id, mode: remote }));
   await h.client.refresh();
   remote = "full";
-  await assert.rejects(h.client.verifyBeforeSend(), /changed in another view/);
+  await assert.rejects(h.client.verifyBeforeSend(), /changed in another tab/);
   assert.deepEqual(h.history.at(-1), { kind: "ready", permissions: { terminal: "full", edits: "allow", allowEditsUntilGoalEnds: false } });
   await h.client.verifyBeforeSend();
 });

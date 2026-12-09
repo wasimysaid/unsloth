@@ -46,7 +46,7 @@ def test_sandbox_runner_is_scoped_to_the_interactive_owner(monkeypatch, account,
 def test_decisions_use_studio_terminal_policy(mode, command, status):
     from coding_sandbox_terminal import check
 
-    assert check(mode, command) == status
+    assert check(mode, command, "/work/project") == status
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")

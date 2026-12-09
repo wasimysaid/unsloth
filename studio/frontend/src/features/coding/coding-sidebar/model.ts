@@ -7,6 +7,7 @@
 
 import type { ChildIdentity } from "../child-types.ts";
 import { projectName } from "../project-name.ts";
+import { chatName } from "../session.ts";
 import type {
   CodingChatGit,
   CodingChatMeta,
@@ -65,6 +66,7 @@ export interface SubagentRow {
   identity: ChildIdentity;
   name: string;
   task: string;
+  label: string | null;
   activity: string | null;
   status: "running" | "waiting" | "unknown";
   /** What it waits on the user for, while waiting. */
@@ -118,6 +120,8 @@ export interface SidebarInput {
   openId: string | null;
   prefs: DisplayPrefs;
   collapsed: ReadonlySet<string>;
+  /** Names of chats created here that the harness has not titled yet. */
+  provisionalTitles?: Readonly<Record<string, string>>;
 }
 
 /** Unread: marked so, or a turn ended after the user last looked and they are
@@ -210,7 +214,11 @@ function chatRow(
   const subagents: SubagentRow[] = [];
   let finishedSubagents = 0;
   for (const agent of input.prefs.subagents ? (activity?.subagents ?? []) : [])
-    if (agent.status === "done" || agent.status === "failed")
+    if (
+      agent.status === "done" ||
+      agent.status === "stopped" ||
+      agent.status === "failed"
+    )
       finishedSubagents++;
     else
       subagents.push({
@@ -218,6 +226,7 @@ function chatRow(
         identity: agent.identity,
         name: agent.name,
         task: agent.task,
+        label: agent.label,
         activity: agent.activity,
         status: agent.status,
         wait:
@@ -228,7 +237,14 @@ function chatRow(
       });
   return {
     id,
-    title: meta.title || conversation.title || "Untitled chat",
+    title:
+      chatName(
+        {
+          conversations: input.conversations,
+          provisionalTitles: input.provisionalTitles ?? {},
+        },
+        conversation,
+      ) || "Untitled chat",
     cwd: conversation.cwd,
     open,
     status,

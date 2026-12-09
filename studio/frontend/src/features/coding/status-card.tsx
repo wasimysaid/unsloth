@@ -31,7 +31,8 @@ import {
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
-import { duration, shortAge, tokenCount } from "./format";
+import { CommitMenu } from "./commit-box";
+import { duration, shortDuration, tokenCount } from "./format";
 import { pausedGoalLabel } from "./goal";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
@@ -41,7 +42,7 @@ import {
   StillRunningRows,
   useBackgroundTerminals,
 } from "./status-background";
-import { agentIcon, agentLine } from "./subagent";
+import { agentIcon, agentLine, agentTitle } from "./subagent";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
 import {
@@ -73,6 +74,10 @@ const useStatusCardPrefs = create<{
     },
   ),
 );
+
+/** Whether the card is pinned open, so the transcript can make room for it. */
+export const useStatusCardPinned = () =>
+  useStatusCardPrefs((prefs) => prefs.pinned);
 
 // What each pending request is, in the pill and the Waiting list.
 
@@ -273,7 +278,7 @@ function AgentRows({
       key={agent.id}
       type="button"
       data-testid="coding-status-agent"
-      aria-label={`Open ${agent.name} in the side panel`}
+      aria-label={`Open ${agentTitle(agent)} in the side panel`}
       className={cn(
         "group/agent flex w-full min-w-0 items-center gap-2.25 text-left hover:bg-panel-input-surface",
         compact
@@ -471,7 +476,7 @@ function StatusPill({
           />
           {pill.elapsedMs === null
             ? "Done"
-            : `Done · ${shortAge(pill.elapsedMs)}`}
+            : `Done · ${shortDuration(pill.elapsedMs)}`}
         </button>,
       );
       if (pill.branch)
@@ -810,7 +815,9 @@ function WaitingCard({
   reasons: readonly WaitReason[];
   onCollapse: () => void;
 }) {
-  const names = new Map(view.subagents.map((agent) => [agent.id, agent.name]));
+  const names = new Map(
+    view.subagents.map((agent) => [agent.id, agentTitle(agent)]),
+  );
   const shown =
     view.decision?.kind === "approval" || view.decision?.kind === "question"
       ? view.decision.form.target.user_request_id
@@ -991,7 +998,9 @@ function FinishedCard({
   const files = git?.changedFiles ?? null;
   const done =
     todos?.items.filter((item) => item.status === "completed").length ?? 0;
-  const finished = view.subagents.filter((agent) => agent.status === "done");
+  const finished = view.subagents.filter(
+    (agent) => agent.status === "done" || agent.status === "stopped",
+  );
   const failed = view.subagents.filter(
     (agent) => agent.status === "failed",
   ).length;
@@ -1047,19 +1056,24 @@ function FinishedCard({
                 ? "Review changes"
                 : `Review ${files} ${files === 1 ? "file" : "files"}`}
             </PillButton>
-            <PillButton
-              variant="secondary"
-              size="lg"
-              aria-label="Commit in Changes"
-              onClick={() => panel.open({ kind: "changes" })}
-            >
-              Commit
-              <ChevronDown
-                className="size-3"
-                strokeWidth={2}
-                aria-hidden={true}
-              />
-            </PillButton>
+            {panel.commitActions.length > 0 && (
+              <CommitMenu
+                actions={panel.commitActions}
+                side="bottom"
+                onPick={(action) =>
+                  panel.open({ kind: "changes", commit: action.id })
+                }
+              >
+                <PillButton variant="secondary" size="lg">
+                  Commit
+                  <ChevronDown
+                    className="size-3"
+                    strokeWidth={2}
+                    aria-hidden={true}
+                  />
+                </PillButton>
+              </CommitMenu>
+            )}
           </div>
         )}
       </section>
@@ -1167,13 +1181,17 @@ export function StatusCardView({
       ? () => void run.executeCommand(compactName).catch(() => {})
       : null;
   let body: ReactNode;
-  if (pill.kind === "waiting")
+  if (pill.kind === "waiting" || pill.kind === "goal_blocked")
     body = (
       <WaitingCard
         view={view}
         state={state}
         run={run}
-        reasons={pill.reasons}
+        reasons={
+          pill.kind === "waiting"
+            ? pill.reasons
+            : [{ kind: "goal_blocked", from: "main" }]
+        }
         onCollapse={collapse}
       />
     );
@@ -1222,10 +1240,13 @@ export function StatusCard({
   conversationId,
   state,
   run,
+  roomy,
 }: {
   conversationId: string;
   state: CodingRunState;
   run: CodingRun;
+  /** Whether the card fits beside the column; when it does not, it opens only on request, over it. */
+  roomy: boolean;
 }) {
   const panel = useCodingPanel();
   const children = useSyncExternalStore(
@@ -1234,9 +1255,11 @@ export function StatusCard({
   );
   const pinned = useStatusCardPrefs((prefs) => prefs.pinned);
   const setPinned = useStatusCardPrefs((prefs) => prefs.setPinned);
+  const [peek, setPeek] = useState(false);
+  const open = roomy ? pinned : peek;
   const background = useBackgroundTerminals(
     run,
-    pinned,
+    open,
     Boolean(state.native?.active_request),
   );
   const view = deriveWorkspace({
@@ -1251,8 +1274,8 @@ export function StatusCard({
       view={view}
       state={state}
       run={run}
-      pinned={pinned}
-      onPinnedChange={setPinned}
+      pinned={open}
+      onPinnedChange={roomy ? setPinned : setPeek}
       background={background}
     />
   );

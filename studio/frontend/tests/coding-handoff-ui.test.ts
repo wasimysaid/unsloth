@@ -407,3 +407,22 @@ test("a refused handoff keeps the dialog open with the session's reason", async 
     sessionState.openingError = null;
   }
 });
+
+test("a subagent's model chip names its route as the catalog does, and hides an id the catalog cannot name", () => {
+  const { modelChipName, routeOrigin } = targetsModule;
+  const origin = routeOrigin("studio-local/unsloth/Qwen3.8-27B-GGUF");
+  assert.deepEqual(origin, { provider: "studio-local", model: "unsloth/Qwen3.8-27B-GGUF" });
+  assert.equal(modelChipName(targets, origin), "Qwen3.8-27B-GGUF");
+  assert.equal(
+    modelChipName({ loaded: false, originName: "unsloth/Qwen3.8-27B-GGUF" }, origin),
+    null,
+    "nothing while the catalog loads",
+  );
+  assert.equal(
+    modelChipName({ loaded: true, originName: "unsloth/Qwen3.8-27B-GGUF" }, origin),
+    null,
+    "a route the catalog does not list shows no raw id",
+  );
+  assert.equal(routeOrigin("child-test-internal"), null);
+  assert.equal(modelChipName(targets, null), null);
+});

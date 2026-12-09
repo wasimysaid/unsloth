@@ -13,6 +13,7 @@ import { createChatGitCache } from "../src/features/coding/coding-sidebar/git-ca
 import * as live from "../src/features/coding/coding-sidebar/live.ts";
 import * as model from "../src/features/coding/coding-sidebar/model.ts";
 import * as format from "../src/features/coding/format.ts";
+import * as subagent from "../src/features/coding/subagent.ts";
 import type {
   CodingChatGit,
   CodingListedConversation,
@@ -57,6 +58,7 @@ const stubs = {
       h("div", { role: "menuitem" }, children),
   },
   "../format": format,
+  "../subagent": subagent,
   "../ui": {
     StatusIcon: ({ kind, label }: Props) =>
       h("span", { role: "img", "aria-label": label, "data-status": kind }),
@@ -309,6 +311,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
     identity: { handle: id, attempt: 1 },
     name: `Agent ${id}`,
     task: `Task ${id}`,
+    label: null,
     status,
     activity,
     model: null,

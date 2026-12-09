@@ -13,10 +13,7 @@ import * as replyProse from "../src/features/coding/reply-prose.ts";
 import type * as Transcript from "../src/features/coding/transcript.tsx";
 import type * as ToolReport from "../src/features/coding/tool-report.tsx";
 import type { CodingRow } from "../src/features/coding/run-types.ts";
-import {
-  latestWindow,
-  projectTranscript,
-} from "../src/features/coding/transcript-model.ts";
+import * as transcriptModel from "../src/features/coding/transcript-model.ts";
 import * as fileChanges from "../src/features/coding/file-changes.ts";
 import * as format from "../src/features/coding/format.ts";
 import type * as FileReport from "../src/features/coding/file-change-report.tsx";
@@ -24,6 +21,8 @@ import * as planTypes from "../src/features/coding/plan-types.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
+
+const { latestWindow, projectTranscript } = transcriptModel;
 
 // Real React, rendered on the server: actual markup, not a stub tree.
 const react = {
@@ -60,6 +59,7 @@ const fileReport = loadWithStubs<typeof FileReport>(
   stubs,
 );
 stubs["./file-change-report"] = fileReport;
+stubs["./transcript-model"] = transcriptModel;
 const toolReport = loadWithStubs<typeof ToolReport>(
   new URL("../src/features/coding/tool-report.tsx", import.meta.url),
   stubs,
@@ -170,7 +170,7 @@ test("unresolved saved entries render explicit content feedback and a retry with
   assert.match(markup, /Saved entry content is not loaded/);
   assert.match(markup, /Read failed/);
   assert.match(markup, /Retry loading entry/);
-  assert.doesNotMatch(markup, /Content clipped|Native activity|disabled/);
+  assert.doesNotMatch(markup, /Content clipped|>Activity<|disabled/);
 });
 
 test("an agent launch is its own inspectable card; calls about the agent stay rows with their output", () => {
@@ -664,4 +664,25 @@ test("arrival motion is disabled under both reduced-motion settings", async () =
       assert.ok(rule.includes(selector), `${selector} in ${rule}`);
     assert.match(block, /animation: none/);
   }
+});
+
+test("a stopped subagent's ended-run notice says the person stopped it, in plain words", () => {
+  const row: CodingRow = {
+    id: "child:agent-1:1:live:9",
+    kind: "notice",
+    text: "Mimir reported a runtime interruption. Awaiting terminal cleanup.",
+    entry_id: null,
+    request_id: null,
+  };
+  const render = (status: "stopped" | "failed") =>
+    renderToStaticMarkup(
+      React.createElement(transcript.TranscriptBlocks, {
+        blocks: projectTranscript([row], latestWindow()),
+        run: null,
+        ending: { subject: "agent", status },
+      }),
+    );
+  assert.match(render("stopped"), />You stopped this agent\.</);
+  assert.match(render("failed"), />This agent stopped because of an error\.</);
+  assert.doesNotMatch(render("stopped") + render("failed"), /Mimir|runtime/);
 });

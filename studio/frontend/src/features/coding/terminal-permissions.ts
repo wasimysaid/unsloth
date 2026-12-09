@@ -27,7 +27,7 @@ const TERMINAL_MODES: readonly unknown[] = ["ask", "auto", "off", "full"];
 
 function parsePermissions(id: string, reply: PermissionsReply): Permissions | null {
   if (reply.conversation_id !== id)
-    throw new Error("Mimir returned permissions for a different conversation.");
+    throw new Error("Studio received permissions for a different chat. Try again.");
   const { terminal, edits, allow_edits_until_goal_ends } = reply;
   if (terminal === null && edits === null && allow_edits_until_goal_ends === null) return null;
   if (
@@ -35,7 +35,7 @@ function parsePermissions(id: string, reply: PermissionsReply): Permissions | nu
     (edits !== "ask" && edits !== "allow") ||
     typeof allow_edits_until_goal_ends !== "boolean"
   )
-    throw new Error("Mimir returned unknown permissions.");
+    throw new Error("Studio couldn't read the terminal permissions.");
   return { terminal: terminal as PermissionMode, edits, allowEditsUntilGoalEnds: allow_edits_until_goal_ends };
 }
 
@@ -103,7 +103,7 @@ export function createTerminalPermissions(
       if (displayed === null && state.permissions.terminal === "full")
         throw new Error("Full access is enabled. Review terminal permissions and send again.");
       if (displayed !== null && state.permissions.terminal !== displayed)
-        throw new Error("Terminal permissions changed in another view. Review the level and send again.");
+        throw new Error("Terminal permissions changed in another tab. Review the level and send again.");
     },
     async change(change: PermissionChange) {
       if (state.kind !== "ready" || applied(state.permissions, change)) return;

@@ -89,5 +89,8 @@ test("an unrelated worktree result cannot navigate the active conversation", asy
       };
     },
   });
-  await assert.rejects(client.create("task"), /confirm the requested worktree/);
+  await assert.rejects(
+    client.create("task"),
+    /confirm the worktree was created/,
+  );
 });

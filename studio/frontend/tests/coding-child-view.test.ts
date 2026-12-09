@@ -444,13 +444,16 @@ test("mismatched outcome identity or nonterminal outcome is rejected instead of 
   await h.view.capture([child()], []);
   h.setOutcome(outcome(2));
   await h.view.open(child());
-  assert.match(h.view.getSnapshot().inspection?.error ?? "", /another attempt/);
+  assert.match(
+    h.view.getSnapshot().inspection?.error ?? "",
+    /another run of this agent/,
+  );
   assert.equal(h.view.getSnapshot().inspection?.outcome, null);
   h.setOutcome({ ...outcome(), status: "running" });
   await h.view.open(child());
   assert.match(
     h.view.getSnapshot().inspection?.error ?? "",
-    /terminal attempt/,
+    /how this agent ended/,
   );
   h.view.detach();
 });
@@ -499,7 +502,7 @@ test("child checkpoint replaces provisional reply and retains only exact live to
         { journal: { child: "sibling" }, leaf: null },
         [],
       ),
-    /another attempt or journal/,
+    /couldn't read an update about an agent/,
   );
   h.view.detach();
 });

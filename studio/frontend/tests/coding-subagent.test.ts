@@ -5,11 +5,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChildStatus } from "../src/features/coding/child-types.ts";
 import {
+  agentIcon,
   agentInput,
   agentLine,
+  agentTitle,
   canDirect,
 } from "../src/features/coding/subagent.ts";
-import { toSubagent } from "../src/features/coding/workspace-model.ts";
+import {
+  summarySubagents,
+  toSubagent,
+  toSubagents,
+} from "../src/features/coding/workspace-model.ts";
 import { childAttempt } from "./helpers/coding-fixtures.ts";
 
 const agent = (status: ChildStatus, extra = {}) =>
@@ -68,6 +74,29 @@ test("a row shows what the agent is doing before its task, and a failure over bo
   );
 });
 
+test("a row's line is one line of plain text, whatever Markdown the agent wrote", () => {
+  assert.equal(
+    agentLine(
+      agent("completed", {
+        description: "Run the tests",
+        activity:
+          "**Test run result:** `python3 -m pytest -q tests`\n\n- *1 failed*, 2 passed in [tests](tests/)",
+      }),
+    ),
+    "Test run result: python3 -m pytest -q tests 1 failed, 2 passed in tests",
+  );
+  assert.equal(
+    agentLine(agent("running", { description: "## Read `textkit/__init__.py`" })),
+    "Read textkit/__init__.py",
+  );
+});
+
+test("a stopped agent ended without finishing its task, so it never shows a check", () => {
+  const stopped = agent("stopped", { activity: "Stopped" });
+  assert.equal(stopped.status, "stopped");
+  assert.notEqual(agentIcon[stopped.status], agentIcon.done);
+});
+
 test("an agent's own transcript names who each input came from", () => {
   assert.deepEqual(
     agentInput(
@@ -89,4 +118,57 @@ test("an agent's own transcript names who each input came from", () => {
     text: "Look at workers too.",
     full: null,
   });
+});
+
+test("subagents of one profile are told apart by the task the parent gave each, never by a raw id", () => {
+  const attempts = [
+    childAttempt("a", { profile: "general-purpose", description: "Fix the parser", activity: "Read: core.py" }),
+    childAttempt("b", { profile: "general-purpose", description: "Update the README" }),
+    childAttempt("c", { profile: "explore", description: "Map the CLI" }),
+    childAttempt("c", { attempt: 2, profile: "explore", description: "Map the CLI" }),
+  ];
+  const agents = toSubagents(attempts, []);
+  assert.deepEqual(
+    agents.map((agent) => [agentTitle(agent), agentLine(agent)]),
+    [
+      ["General purpose · Fix the parser", "Fix the parser · Read: core.py"],
+      ["General purpose · Update the README", "Update the README"],
+      ["Explore", "Map the CLI"],
+      ["Explore", "Map the CLI"],
+    ],
+    "a retry of one subagent is not a second one",
+  );
+  // A view of one attempt is named against the whole chat.
+  assert.equal(
+    agentTitle(toSubagents([attempts[1]], [], attempts)[0]),
+    "General purpose · Update the README",
+  );
+  assert.equal(agentTitle(toSubagents([attempts[1]], [])[0]), "General purpose");
+  const listed = summarySubagents({
+    children: [
+      { handle: "a", attempt: 1, profile: "general-purpose", label: "Fix the parser", activity: null },
+      { handle: "b", attempt: 1, profile: "general-purpose", label: "Update the README", activity: null },
+    ],
+    waiting: [],
+  } as unknown as Parameters<typeof summarySubagents>[0]);
+  assert.deepEqual(listed.map(agentTitle), [
+    "General purpose · Fix the parser",
+    "General purpose · Update the README",
+  ]);
+});
+
+test("a subagent whose time and tokens were never measured shows neither, not zero", () => {
+  const restored = toSubagent(
+    childAttempt("a", {
+      status: "completed",
+      presentation: { agent_id: "a", attempt: 1, agent: "Explore", description: "Map the CLI", status: "completed", tokens: 0, elapsed_ms: 0 },
+    } as Parameters<typeof childAttempt>[1]),
+  );
+  assert.deepEqual([restored.elapsedMs, restored.tokens], [null, null]);
+  const measured = toSubagent(
+    childAttempt("b", {
+      presentation: { agent_id: "b", attempt: 1, agent: "Explore", description: "Map the CLI", status: "running", tokens: 1200, elapsed_ms: 4000 },
+    } as Parameters<typeof childAttempt>[1]),
+  );
+  assert.deepEqual([measured.elapsedMs, measured.tokens], [4000, 1200]);
 });

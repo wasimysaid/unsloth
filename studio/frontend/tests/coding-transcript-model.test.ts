@@ -7,6 +7,9 @@ import type { CodingRunState } from "../src/features/coding/run-session.ts";
 import type { CodingRow } from "../src/features/coding/run-types.ts";
 import {
   createTranscriptProjection,
+  declined,
+  declinedWords,
+  noticeText,
   projectTranscript,
   summarizeActivity,
   latestWindow,
@@ -178,6 +181,49 @@ test("a write plan mode refused reads as held back, not as an edit or a failure"
   assert.match(
     summarizeActivity([{ kind: "tool", key: "x", row: broken, child: null }]).text,
     /1 failed/,
+  );
+});
+
+test("a call the person denied or a plugin refused reads as such, not as a failure", () => {
+  const ended = (id: string, output: string, kind = "shell") => {
+    const row = tool(id, { kind, status: "failed" });
+    (row.tool as NonNullable<CodingRow["tool"]>).output = output;
+    return row;
+  };
+  const plain = ended("a", "Tool execution was not approved: Run this command in the project's Studio sandbox.");
+  const said = ended("b", "The user denied this tool call and said: use the test fixture instead");
+  const blocked = ended("c", "Tool execution denied: Writes outside the project are off.");
+  const broken = ended("d", "exit status 2");
+  const items = [plain, said, blocked, broken].map((row) => ({
+    kind: "tool" as const,
+    key: row.id,
+    row,
+    child: null,
+  }));
+  const summary = summarizeActivity(items);
+  assert.equal(summary.text, "Ran 1 command · 2 denied · 1 refused · 1 failed");
+  assert.equal(summary.failed, 1);
+  const words = (row: CodingRow) => {
+    const no = declined(row.tool as NonNullable<CodingRow["tool"]>);
+    return no && declinedWords(no);
+  };
+  assert.deepEqual(words(plain), { label: "You denied this", sentence: "You denied this." });
+  assert.deepEqual(words(said), {
+    label: "You denied this",
+    sentence: "You denied this and said: use the test fixture instead",
+  });
+  assert.deepEqual(words(blocked), {
+    label: "Refused",
+    sentence: "Refused without asking: Writes outside the project are off.",
+  });
+  assert.equal(words(broken), null);
+  // A lone denied command is named by what happened to it.
+  (said.tool as NonNullable<CodingRow["tool"]>).argument = "rm -rf build";
+  assert.deepEqual(
+    (({ text, command, failed }) => ({ text, command, failed }))(
+      summarizeActivity([items[1]]),
+    ),
+    { text: "You denied", command: "rm -rf build", failed: 0 },
   );
 });
 
@@ -870,4 +916,53 @@ test("a plan record with different text is a real revision in its own place", ()
   assert.ok(only[0].kind === "plan");
   assert.equal(only[0].plan.markdown, second, "the complete text is kept over a clipped record");
   assert.equal(only[0].plan.status, "accepted");
+});
+
+test("a run that ended early reads as the person's stop only when its status says so", () => {
+  // The plugin's one line for every run that ends in an error, a Stop included.
+  const ended = (request_id: string | null): CodingRow => ({
+    id: "live:42",
+    kind: "notice",
+    text: "Mimir reported a runtime interruption. Awaiting terminal cleanup.",
+    entry_id: null,
+    request_id,
+  });
+  const turn = (
+    requests: { id: string; status: string }[],
+    extra: Partial<Pick<CodingRunState, "completion" | "stopping">> = {},
+  ) => ({
+    subject: "turn" as const,
+    state: {
+      native: { requests } as unknown as CodingRunState["native"],
+      completion: null,
+      stopping: null,
+      ...extra,
+    },
+  });
+  const stopped = "You stopped this turn.";
+  const fault = "This turn stopped because of an error.";
+  const cancelled = [{ id: "r1", status: "cancelled" }];
+  const running = [{ id: "r1", status: "running" }];
+  const completion = { request_id: "r1", stop_reason: "cancelled", error: null };
+  assert.equal(noticeText(ended("r1"), turn(cancelled)), stopped);
+  assert.equal(noticeText(ended("r1"), turn(running, { completion })), stopped);
+  assert.equal(noticeText(ended("r1"), turn(running, { stopping: "r1" })), stopped);
+  assert.equal(noticeText(ended("r1"), turn([{ id: "r1", status: "failed" }])), fault);
+  assert.equal(noticeText(ended("r2"), turn(cancelled)), fault);
+  assert.equal(noticeText(ended(null), turn(cancelled, { stopping: "r1" })), fault);
+  assert.equal(noticeText(ended("r1"), { subject: "turn", state: null }), fault);
+
+  assert.equal(
+    noticeText(ended(null), { subject: "agent", status: "stopped" }),
+    "You stopped this agent.",
+  );
+  for (const status of ["failed", "deadline", "interrupted", "completed"] as const)
+    assert.equal(
+      noticeText(ended(null), { subject: "agent", status }),
+      "This agent stopped because of an error.",
+    );
+
+  const display: CodingRow = { ...ended(null), id: "display:7", text: "Compacted 12 messages." };
+  assert.equal(noticeText(display, { subject: "agent", status: "stopped" }), display.text);
+  assert.equal(noticeText({ ...display, text: "" }, { subject: "turn", state: null }), "Activity");
 });

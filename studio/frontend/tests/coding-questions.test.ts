@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import * as subagentModule from "../src/features/coding/subagent.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -577,7 +578,7 @@ test("failed delivery retains actionable draft only after fresh native waiting e
   await h.start();
   const form = h.run.getSnapshot().answerForms[0];
   assert.equal(form.status, "error");
-  assert.match(form.error ?? "", /still waiting.*not replayed/);
+  assert.match(form.error ?? "", /still waiting.*send it again/);
   assert.deepEqual(form.answers, answers);
   assert.equal(h.calls.length, 1);
   h.respond(async (id, fresh) => ({
@@ -704,7 +705,7 @@ test("wrong ACK identity and late replies after reconnect are not acceptance", a
   resolve({ conversation_id: "conversation", ...fresh, accepted: true });
   await submission;
   assert.equal(h.run.getSnapshot().answerForms[0].status, "inactive");
-  assert.match(h.run.getSnapshot().answerForms[0].error ?? "", /not confirmed/);
+  assert.match(h.run.getSnapshot().answerForms[0].error ?? "", /couldn't confirm your answer/);
   h.run.detach();
 });
 
@@ -715,7 +716,7 @@ test("the composer presents only a host-confirmed approval with the complete eff
     { react: React, "react-dom": ReactDOM, "react/jsx-runtime": jsxRuntime,
       "@/components/ui/button": { Button: "button" }, "@/lib/utils": { cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") },
       "lucide-react": lucide, "./api": { alwaysAllowCommand: async () => {} }, "./approval": approvalModule,
-      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) }, "./project-files-api": { projectFilesApi: {} }, "./subagent": subagentModule,
       "./question-flow": questionFlow, "./ui": { ...optionCard(), DiffCount: () => null },
       "./workspace-model": workspaceModel },
   );

@@ -7,6 +7,7 @@ import {
   parsePlan,
   planHistory,
   planProgress,
+  stageLabel,
   stageStatuses,
 } from "../src/features/coding/plan-model.ts";
 import type { NativePlan } from "../src/features/coding/plan-types.ts";
@@ -63,6 +64,17 @@ test("a numbered Delivery Plan list is a stage list too", () => {
       { title: "Test", detail: "not a stage\n- item", file: null },
     ],
   );
+});
+
+test("a step's label drops its trailing file chip and the dash or colon before it", () => {
+  const plan = parsePlan(
+    "# CLI\n## Delivery\n1. **Entry point** — `textkit/__main__.py`\n2. Tests: `tests/test_cli.py`\n3. Read `a.py` and `b.py` first",
+  );
+  assert.deepEqual(plan.stages?.map(stageLabel), [
+    "Entry point",
+    "Tests",
+    "Read `a.py` and `b.py` first",
+  ]);
 });
 
 test("a plan without stages has no steps and keeps every section", () => {

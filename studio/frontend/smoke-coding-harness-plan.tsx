@@ -11,6 +11,7 @@ import {
   type PanelTarget,
   useCodingPanel,
 } from "@/features/coding/panel-controller";
+import { PlanCard } from "@/features/coding/plan-card";
 import type { NativePlan } from "@/features/coding/plan-types";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
 import type { CodingRow } from "@/features/coding/run-types";
@@ -206,6 +207,76 @@ function Transcript() {
   );
 }
 
+const command = (
+  id: string,
+  argument: string,
+  status: string,
+  output: string,
+): CodingRow => ({
+  id,
+  kind: "tool",
+  request_id: "denials",
+  tool: {
+    invocation_id: id,
+    call_id: id,
+    request_id: "denials",
+    name: "shell",
+    title: argument,
+    argument,
+    status,
+    output,
+    clipped: false,
+    quiet: false,
+    row_group: null,
+    display_kind: "shell",
+  },
+});
+const denialRows: CodingRow[] = [
+  {
+    id: "denials-ask",
+    kind: "user",
+    request_id: "denials",
+    text: "Clean the build and rerun the tests",
+  },
+  command(
+    "d1",
+    "rm -rf build",
+    "failed",
+    "The user denied this tool call and said: keep the build folder",
+  ),
+  command(
+    "d2",
+    "cp dist/app ~/bin/app",
+    "failed",
+    "Tool execution denied: Writes outside the project are off.",
+  ),
+  command("d3", "pytest -q", "failed", "1 failed, 12 passed"),
+  {
+    id: "denials-reply",
+    kind: "assistant",
+    request_id: "denials",
+    text: "I left the build folder in place.",
+  },
+  command(
+    "d4",
+    "rm -rf build/cache",
+    "failed",
+    "Tool execution was not approved: Run this command in the project's Studio sandbox.",
+  ),
+];
+
+function Denials() {
+  return (
+    <div className="flex flex-col gap-3.5">
+      <TranscriptBlocks
+        blocks={projectTranscript(denialRows, latestWindow(null))}
+        run={null}
+        currentPlan={null}
+      />
+    </div>
+  );
+}
+
 function fixtureRun(state: CodingRunState): CodingRun {
   return {
     subscribe: () => () => {},
@@ -298,6 +369,27 @@ export const planSections: SmokeSection[] = [
     title: "Plan in the transcript",
     width: 732,
     render: () => <Transcript />,
+  },
+  {
+    id: "plan-implemented-elsewhere",
+    title: "Plan handed to a fresh chat, as the source chat shows it",
+    width: 732,
+    render: () => (
+      <PlanCard
+        plan={{
+          ...plan(revised, "saved_stopped"),
+          implemented_in: "fresh-chat",
+        }}
+        version={2}
+        current={true}
+      />
+    ),
+  },
+  {
+    id: "transcript-denials",
+    title: "Denied, refused and failed commands",
+    width: 732,
+    render: () => <Denials />,
   },
   {
     id: "plan-decision",

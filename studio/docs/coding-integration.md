@@ -188,7 +188,7 @@ Before a run in Ask or Auto, the plugin runs `python -I <runner> <mode> check` i
 - 10 means ask.
 - 125 means refused. Stderr has one `Studio terminal: <reason>` line.
 
-In `ask`, the check returns 10 unless a stored prefix covers the command. Then the command gets the `auto` verdict, so it still asks whenever Auto would. In `auto`, Studio's terminal risk check decides, and an absolute path outside the checkout asks.
+In `ask`, the check returns 10 unless a stored prefix covers the command. Then the command gets the `auto` verdict, so it still asks whenever Auto would. In `auto` and `off`, a command the coding policy tags read-only inside the project runs without asking. Otherwise Studio's terminal risk check decides, and an absolute path outside the checkout asks. The policy (`core/coding_command_policy.py`) gives a command that names a credential file no read-only or runs-tests tag, so the tag and the check never disagree. `2>&1` and `1>&2` write no file and change neither the tag nor Always allow.
 
 ### Ask, Auto, Off and Full
 
@@ -252,7 +252,7 @@ Coding shares New Chat's model picker, Run settings panel and per-model editor. 
 
 ### Runtime maintenance and restart
 
-`GET /runtime` returns `state`, `generation` and the last `cleanup` record. `state` is `not_started`, `running`, `restarting`, `restart_prepared`, `maintenance_unconfirmed`, `disconnected`, `stopping`, `stopped` or `cleanup_failed`. In any state other than `running` and `not_started`, Coding shows a notice with **Restart Mimir**.
+`GET /runtime` returns `state`, `generation` and the last `cleanup` record. `state` is `not_started`, `running`, `restarting`, `restart_prepared`, `maintenance_unconfirmed`, `disconnected`, `stopping`, `stopped` or `cleanup_failed`. In any state other than `running` and `not_started`, Coding shows a notice with **Restart Coding**.
 
 A restart asks Mimir to drain every hosted conversation, and Mimir refuses while any of them is busy. Stop the work first. Studio waits for the drain and the process exit before it starts a new process, and an unconfirmed cleanup blocks the restart. If the restart reply is lost, the state is `maintenance_unconfirmed` until the next `GET /runtime` asks Mimir. After a restart, reopen each conversation. If Mimir exits unexpectedly, the state stays `disconnected` until someone restarts it. On backend shutdown, Studio drains and closes every Mimir process.
 

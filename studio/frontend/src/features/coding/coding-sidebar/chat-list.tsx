@@ -19,7 +19,8 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { shortAge } from "../format";
+import { shortAge, shortDuration } from "../format";
+import { agentLine, agentTitle } from "../subagent";
 import { DiffCount, StatusIcon, type StatusKind } from "../ui";
 import type { WaitReason } from "../workspace-model";
 import { type DeleteChat, DeleteChatDialog } from "./delete-chat-dialog";
@@ -516,7 +517,7 @@ function SubagentRowView({
   const waiting = subagent.status === "waiting";
   const elapsed =
     subagent.status === "running" && subagent.elapsedMs !== null
-      ? shortAge(subagent.elapsedMs)
+      ? shortDuration(subagent.elapsedMs)
       : null;
   const trailing =
     density === "compact" && waiting
@@ -541,7 +542,7 @@ function SubagentRowView({
           waiting ? "text-coding-amber-text" : "text-nav-fg",
         )}
       >
-        {subagent.name}
+        {density === "compact" ? agentTitle(subagent) : subagent.name}
       </span>
       {density === "comfortable" && (
         <span
@@ -552,7 +553,7 @@ function SubagentRowView({
         >
           {waiting
             ? subagentNeedText(subagent.wait)
-            : (subagent.activity ?? subagent.task)}
+            : agentLine(subagent)}
         </span>
       )}
       {trailing && (

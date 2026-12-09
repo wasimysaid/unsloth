@@ -4,9 +4,11 @@
 // /goal for smoke-coding-harness.html: the command menu, the draft in a composer shell, and the
 // strip and card in each phase. Copy here is fixture content.
 
+import { CodingSurface } from "@/features/coding/coding-surface";
 import { ComposerDecisionHost } from "@/features/coding/composer-decisions";
 import { composerToolbarChips } from "@/features/coding/composer-toolbar";
 import { goalStrip } from "@/features/coding/goal-strip";
+import { createInputDraft } from "@/features/coding/input";
 import { CompletionList } from "@/features/coding/mention-list";
 import { CodingPanel } from "@/features/coding/panel-controller";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
@@ -106,6 +108,18 @@ const blocked = state(
   }),
   ["edit", "resume", "clear"],
 );
+const blockedLong = state(
+  goal({
+    phase: "blocked",
+    cause: "blocked",
+    rounds: 2,
+    reason:
+      "The test needs the API token's first four characters, which only you can read.",
+    alternative:
+      "You paste the token value (or just its first four characters) here and I write it to the file",
+  }),
+  ["edit", "resume", "clear"],
+);
 const verified = state(
   goal({
     phase: "complete",
@@ -166,6 +180,7 @@ const panel = {
     baseBranch: "main",
     worktree: false,
   },
+  commitActions: [],
   refreshGit() {},
 };
 
@@ -318,7 +333,44 @@ const history: CodingRow[] = [
   event("e9", "verified", "10:52", { rounds: 6, done_when: met(4) }),
 ];
 
+const noRun = () => {};
+
+/** The real landing composer; tests/studio drive its menu and goal draft. */
+function Landing() {
+  const [draft] = useState(createInputDraft);
+  const [started, setStarted] = useState<string | null>(null);
+  return (
+    <div className="flex h-[440px] flex-col">
+      <CodingSurface
+        onRun={noRun}
+        conversationId={null}
+        runtimeStatus={null}
+        draft={draft}
+        landing={{
+          project: <span className="text-ui-12">unsloth</span>,
+          modelPicker: (
+            <span className="px-2.5 font-heading text-ui-13p5 font-medium">
+              Qwen3.6-35B-A3B
+            </span>
+          ),
+          onStart: () => {},
+          onStartGoal: (values) => setStarted(values.objective),
+          starting: false,
+          blocked: null,
+        }}
+      />
+      {started && <output data-testid="landing-goal-started">{started}</output>}
+    </div>
+  );
+}
+
 export const goalSections: SmokeSection[] = [
+  {
+    id: "goal-landing",
+    title: "New chat: the command menu and a goal started from it",
+    width: 640,
+    render: () => <Landing />,
+  },
   {
     id: "goal-command-menu",
     title: "Commands, with /goal chosen",
@@ -378,6 +430,12 @@ export const goalSections: SmokeSection[] = [
     title: "Blocked, opened",
     width: 453,
     render: () => <GoalDock initial={blocked} open={true} />,
+  },
+  {
+    id: "goal-card-blocked-long",
+    title: "Blocked, opened, with a long alternative",
+    width: 453,
+    render: () => <GoalDock initial={blockedLong} open={true} />,
   },
   {
     id: "goal-card-verified",

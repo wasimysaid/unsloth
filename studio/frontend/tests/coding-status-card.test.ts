@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import {
+  type CommitAction,
+  availableCommitActions,
+} from "../src/features/coding/commit-actions.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -30,7 +34,13 @@ const tag =
     React.createElement(name, props, children as React.ReactNode);
 
 const opened: unknown[] = [];
-const panelStub = { useCodingPanel: () => ({ open: (target: unknown) => opened.push(target) }) };
+let commitActions: readonly CommitAction[] = [];
+const panelStub = {
+  useCodingPanel: () => ({
+    open: (target: unknown) => opened.push(target),
+    commitActions,
+  }),
+};
 const background = loadWithStubs<typeof BackgroundModule>(
   new URL("../src/features/coding/status-background.tsx", import.meta.url),
   {
@@ -61,6 +71,30 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     zustand: { create: () => () => () => ({}) },
     "zustand/middleware": { persist: (store: unknown) => store },
     "./approval": approvalModule,
+    // The menu as its items, each picking the action.
+    "./commit-box": {
+      CommitMenu: ({
+        actions,
+        onPick,
+        children,
+      }: {
+        actions: CommitAction[];
+        onPick: (action: CommitAction) => void;
+        children: React.ReactNode;
+      }) =>
+        React.createElement(
+          "div",
+          null,
+          children,
+          actions.map((action) =>
+            React.createElement(
+              "button",
+              { key: action.id, type: "button", "data-menu": action.id, onClick: () => onPick(action) },
+              action.label,
+            ),
+          ),
+        ),
+    },
     "./format": format,
     "./goal": goalModule,
     "./panel-controller": panelStub,
@@ -254,13 +288,29 @@ test("a finished turn folds into summaries with Review and Commit", () => {
         tokens,
       },
     });
+  commitActions = availableCommitActions({
+    commit: true,
+    push: true,
+    pull_request: false,
+    amend: false,
+  });
   const html = render(state, {
     children: [done("a", 30_000), done("b", 11_000)],
     totals: { total: 6, additions: 184, deletions: 37 },
   });
   assert.match(html, /Turn finished/);
   assert.match(html, /Review 6 files/);
-  assert.match(html, /Commit/);
+  // The Commit menu holds only what Git allows now.
+  assert.deepEqual(
+    [...html.matchAll(/data-menu="([^"]+)"/g)].map((match) => match[1]),
+    ["commit", "commit_push"],
+  );
+  commitActions = [];
+  assert.doesNotMatch(
+    render(state, { totals: { total: 6, additions: 184, deletions: 37 } }),
+    />Commit</,
+    "no Commit when nothing can be committed",
+  );
   assert.match(html, /2 of 2 tasks/);
   assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished.* · 41k tokens/);
   assert.match(
@@ -407,6 +457,19 @@ test("a goal the harness paused at its turn limit waits on the person and says w
   assert.match(pill, /Turn limit reached/);
   assert.match(render(runState({}, { goal }), { pinned: true }), /coding-status-request[^]*Turn limit reached/);
   assert.doesNotMatch(render(runState({}, { goal: { ...goal, cause: "user_paused" } }), { pinned: false }), /data-status="waiting"/);
+});
+
+test("a blocked goal's card lists the block and what the agent needs, as its pill does", () => {
+  const goal = {
+    id: "g1", revision: 2, objective: "Write the token prefix", done_when: [], phase: "blocked" as const,
+    cause: "blocked", reason: "I need the TEXTKIT_API_TOKEN value.", review_gap: null, rounds: 1, max_rounds: 10,
+    started_at: "2026-12-01T10:00:00Z", completion: null, alternative: null, accepted_alternatives: [],
+  };
+  assert.match(render(runState({}, { goal }), { pinned: false }), /Goal blocked[^]*TEXTKIT_API_TOKEN/);
+  assert.match(
+    render(runState({}, { goal }), { pinned: true }),
+    /Waiting on you[^]*coding-status-request[^]*Goal blocked[^]*TEXTKIT_API_TOKEN/,
+  );
 });
 
 const terminals = (stopping: string[] = []): BackgroundModule.BackgroundView => ({

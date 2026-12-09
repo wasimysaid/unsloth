@@ -117,6 +117,8 @@ export interface CommandPolicy {
 export interface ToolApprovalDetails {
   tool: string;
   cwd: string;
+  /** A shell launch's folder as the person reads it, `~` for the host's home; added by the Studio backend. */
+  where?: string;
   reason: string;
   input: unknown;
   /** Present for a terminal command. */

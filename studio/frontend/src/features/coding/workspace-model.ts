@@ -74,6 +74,7 @@ export type SubagentStatus =
   | "running"
   | "waiting"
   | "done"
+  | "stopped"
   | "failed"
   | "unknown";
 export interface Subagent {
@@ -83,6 +84,8 @@ export interface Subagent {
   /** The agent type, for example "Explore". */
   name: string;
   task: string;
+  /** The task the parent gave it, set only when another subagent of the chat shares its name. */
+  label: string | null;
   status: SubagentStatus;
   /** Its latest activity line, or how it ended; null before it reports one. */
   activity: string | null;
@@ -107,6 +110,7 @@ export function toSubagent(child: ChildAttempt): Subagent {
     identity: { handle: child.handle, attempt: child.attempt },
     name: agentName(presentation?.agent || child.profile || "Agent"),
     task: childDescription(child),
+    label: null,
     status:
       child.status === "queued" || child.status === "running"
         ? child.historical
@@ -114,11 +118,14 @@ export function toSubagent(child: ChildAttempt): Subagent {
           : "running"
         : failedChild.has(child.status)
           ? "failed"
-          : "done",
+          : child.status === "stopped"
+            ? "stopped"
+            : "done",
     activity: child.activity || null,
     model: child.model ?? presentation?.model ?? null,
-    tokens: presentation?.tokens ?? null,
-    elapsedMs: presentation?.elapsed_ms ?? null,
+    // Zero is what Mimir reports for a run it has not measured, such as one restored after a restart.
+    tokens: presentation?.tokens || null,
+    elapsedMs: presentation?.elapsed_ms || null,
     startedAt: null,
     permissions: null,
   };
@@ -139,10 +146,28 @@ function withWaits(
   );
 }
 
+/** Subagents that share a name are told apart by their tasks. Attempts of one handle are one subagent. */
+function tellApart(agents: Subagent[], all: readonly Subagent[]): Subagent[] {
+  const handles = new Map<string, Set<string>>();
+  for (const agent of all)
+    handles.set(
+      agent.name,
+      (handles.get(agent.name) ?? new Set()).add(agent.identity.handle),
+    );
+  return agents.map((agent) =>
+    (handles.get(agent.name)?.size ?? 0) > 1
+      ? { ...agent, label: agent.task || null }
+      : agent,
+  );
+}
+
+/** `all` is every attempt of the chat, for naming when `children` is only some of them. */
 export const toSubagents = (
   children: readonly ChildAttempt[],
   requests: readonly NativeUserRequest[],
-): Subagent[] => withWaits(children.map(toSubagent), requests);
+  all: readonly ChildAttempt[] = children,
+): Subagent[] =>
+  withWaits(tellApart(children.map(toSubagent), all.map(toSubagent)), requests);
 
 // Chats that are not open, from their summaries
 
@@ -179,13 +204,14 @@ export function summaryWaitReasons(
 }
 
 /** A summary carries only queued and running attempts, with no timing or tokens. */
-export const summarySubagents = (summary: ConversationSummary): Subagent[] =>
-  withWaits(
-    summary.children.map((child) => ({
+export const summarySubagents = (summary: ConversationSummary): Subagent[] => {
+  const agents = summary.children.map(
+    (child): Subagent => ({
       id: childKey(child),
       identity: { handle: child.handle, attempt: child.attempt },
       name: agentName(child.profile || "Agent"),
       task: child.label ?? "",
+      label: null,
       status: "running",
       activity: child.activity,
       model: null,
@@ -193,9 +219,10 @@ export const summarySubagents = (summary: ConversationSummary): Subagent[] =>
       elapsedMs: null,
       startedAt: null,
       permissions: null,
-    })),
-    summary.waiting,
+    }),
   );
+  return withWaits(tellApart(agents, agents), summary.waiting);
+};
 
 // Goal
 
@@ -327,8 +354,14 @@ export function goalActions(state: CodingRunState): GoalAction[] {
 
 // Plan
 
-/** A saved plan from an earlier session is still a plan awaiting review. */
-export type PlanStatus = "ready" | "building" | "done" | "abandoned";
+/** A saved plan from an earlier session is still a plan awaiting review, unless
+ * it was handed to another chat to implement (`elsewhere`). */
+export type PlanStatus =
+  | "ready"
+  | "building"
+  | "done"
+  | "abandoned"
+  | "elsewhere";
 export interface PlanStep extends PlanStage {
   /** From the task list while it is this plan's; null otherwise. */
   status: StepStatus | null;
@@ -364,7 +397,7 @@ export function toPlan(
 ): Plan | null {
   const plan = state.native?.plan;
   if (!plan) return null;
-  const status = planStatus[plan.status];
+  const status = plan.implemented_in ? "elsewhere" : planStatus[plan.status];
   const document = parsePlan(plan.markdown);
   // Version numbers count from the first revision, so they need the whole history.
   const history =
@@ -406,6 +439,8 @@ interface ApprovalBase {
   from: RequestOrigin;
   tool: string;
   cwd: string;
+  /** `cwd` as the person reads it. */
+  where: string;
   reason: string;
   /** What the command does; null when Studio cannot tell. */
   effect: ApprovalEffect | null;
@@ -457,6 +492,7 @@ export function toApproval(request: NativeUserRequest): Approval | null {
     from: requestOrigin(request.source),
     tool: details.tool,
     cwd: details.cwd,
+    where: details.where ?? details.cwd,
     reason: details.reason,
     effect: policy?.effect ?? null,
     outsideProject: policy?.outside_project ?? null,

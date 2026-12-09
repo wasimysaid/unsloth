@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as approvalModule from "../src/features/coding/approval.ts";
 import * as childTypes from "../src/features/coding/child-types.ts";
+import * as subagentModule from "../src/features/coding/subagent.ts";
 import * as questionFlow from "../src/features/coding/question-flow.ts";
 import type * as ApprovalView from "../src/features/coding/pending-approval.tsx";
 import type {
@@ -18,8 +19,15 @@ import { optionKeyAction } from "../src/features/coding/ui/option-keys.ts";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
-const { approvalOptions, approvalWording, commandWhere, editCounts, editLines } =
-  approvalModule;
+const {
+  approvalOptions,
+  approvalWording,
+  commandWhere,
+  editCounts,
+  editLines,
+  editStartLine,
+  numberDiff,
+} = approvalModule;
 const { toApproval } = workspaceModel;
 
 const request = (approval: ToolApprovalDetails): NativeUserRequest => ({
@@ -158,6 +166,11 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
     commandWhere(rm, "/home/me/code/studio"),
     "in /home/me/code/studio · outside studio · can't be undone",
   );
+  assert.equal(
+    commandWhere({ ...rm, where: "~/code/studio" }, "/home/me/code/studio"),
+    "in ~/code/studio · outside studio · can't be undone",
+    "the folder reads as the backend names it, with ~ for the host's home",
+  );
   // Reading outside the project is amber, but nothing says it can't be undone.
   const look = approval(
     shell("cat ~/notes", {
@@ -258,6 +271,39 @@ test("the mini diff keeps unchanged lines as context, removals before additions"
   });
 });
 
+test("the mini diff numbers its lines as the file does, and only when the change is found once", () => {
+  const file = "import os\n\ndef get(url):\n    hdrs = {}\n    r = get(url)\n    return r\n";
+  const change = {
+    kind: "replace" as const,
+    before: "    hdrs = {}\n    r = get(url)",
+    after: "    hdrs = {}\n    if etag:\n        hdrs['Range'] = 1\n    r = get(url, hdrs)",
+    everywhere: false,
+  };
+  const start = editStartLine(file, change.before);
+  assert.equal(start, 4);
+  assert.deepEqual(
+    numberDiff(editLines(change) ?? [], start ?? 0).map(
+      ({ kind, line }) => `${kind[0]}${line}`,
+    ),
+    ["c4", "r5", "a5", "a6", "a7"],
+  );
+  assert.deepEqual(
+    numberDiff(
+      [
+        { kind: "removed", text: "a" },
+        { kind: "removed", text: "b" },
+        { kind: "added", text: "c" },
+        { kind: "context", text: "d" },
+      ],
+      10,
+    ).map(({ line }) => line),
+    [10, 11, 10, 11],
+  );
+  assert.equal(editStartLine(file + file, change.before), null);
+  assert.equal(editStartLine(file, "missing"), null);
+  assert.equal(editStartLine(file, ""), null);
+});
+
 // The decision itself, with the card and the portal captured so their handlers can be driven.
 type CardProps = {
   options: { id: string; label: string; cancel?: boolean }[];
@@ -296,6 +342,8 @@ const { PendingApproval } = loadWithStubs<typeof ApprovalView>(
     "./approval": approvalModule,
     "./child-types": childTypes,
     "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+    "./project-files-api": { projectFilesApi: {} },
+    "./subagent": subagentModule,
     "./question-flow": questionFlow,
     "./ui": {
       DiffCount: () => null,

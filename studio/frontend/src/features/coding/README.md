@@ -8,6 +8,21 @@ sidebar and the page are siblings in the shell, so they share one session
 (`shared-session.ts`) that lasts for the tab: leaving the route and coming back
 keeps the opened conversation.
 
+The address names the open chat as `/coding?chat=<id>` (`chat-address.ts`, kept in
+step by `useChatInAddress` in `coding-page.tsx`), the way New Chat uses `?thread=`.
+Opening a chat pushes it, so Back and Forward move between chats; a reload or a pasted
+link opens the chat it names, and a bare `/coding` keeps whatever chat is open. A chat
+the address names that no longer exists (404) leaves New conversation with no error.
+
+A chat's name is one rule, `chatName` in `session.ts`, for the header, the sidebar
+and the subagent view: the person's rename, else the harness's title, else what the
+chat was started with. A chat created here is named at once by its first prompt's
+first line, without a `/plan` or `/goal` command word (`promptTitle`); a chat seeded
+with a plan is named by the plan. Mimir lists a chat with no saved prompt as
+"Untitled session"; the backend passes that as no title, and the sidebar reads the
+list again once such a chat saves an entry, so the harness's title replaces the
+provisional one.
+
 Mimir’s production `studio.frontend` plugin owns Session Control attachments and
 saved public history. The browser keeps only an ephemeral Session View projection;
 there is no second scheduler, inference loop, provider configuration or transcript
@@ -124,7 +139,8 @@ There is no Build/Plan control. The native `/plan` command enters plan mode; the
 composer toolbar then shows a removable **Plan mode** chip (`plan-mode-chip.tsx`,
 `coding-plan-mode`) from `state.configuration.mode` of the ordered native view. Its
 × shows only while the mode can change, and sends `POST /mode {mode:"build"}`, as
-does `/build`, a browser command offered only when the native registry has none.
+does `/build`, a browser command offered only in Plan mode and only when the native
+registry has none.
 Nothing changes optimistically, accepts a plan or rewrites running work.
 
 A **mode-only** command keeps the existing event stream: after a definite
@@ -173,7 +189,11 @@ DOM, and keyboard focus inside the fold opens it. The message that asked for the
 plan carries a `plan` tag (the user row before the plan's first record); the
 message that started a goal carries a `goal` tag instead. A write
 that plan mode refused reads as "n writes held back, plan mode is read-only", with
-a lock, in the activity line instead of an edit and a failure. While the decision
+a lock, in the activity line instead of an edit and a failure. In the same way a call
+the person denied counts as "n denied" and a call a plugin refused without asking as
+"n refused", never as run or failed; its row is neutral and reads "You denied this"
+(with what they typed) or "Refused" (with the plugin's reason). The wire marks all of
+these failed, so `declined` in `transcript-model.ts` reads the result Mimir wrote. While the decision
 is shown the prompt reads "Or say what to change…".
 
 **The decision** is the numbered card in the composer (`plan-decision.tsx`):
@@ -216,7 +236,7 @@ races after browser checks.
 Stable selectors: `coding-plan-decision`, `coding-plan-fresh-model`,
 `coding-current-plan`, `coding-historical-plan`, `coding-plan-content`,
 `coding-plan-status`, `coding-plan-toggle`, `coding-plan-mode`,
-`coding-plan-panel`, `coding-plan-revision`, `coding-plan-reconciliation`. Plan
+`coding-plan-panel`, `coding-plan-revision`. Plan
 cards expose `data-plan-id`, `data-plan-status` and `data-plan-view` (`preview`,
 `full` or `collapsed`); panel steps expose `data-step-status`.
 
@@ -306,7 +326,9 @@ Inspecting or stopping a retained shell session launches nothing, so it asks as 
 plain tool call with its input, no effect tag and no grant.
 A file edit (`edit_file`, `write_file`, raised while "Ask before edits" is on) shows
 the file, its folder, `+/−` for a single replacement and a mini diff built from the
-tool input (no line numbers: Studio does not read the file), with Open in panel.
+tool input, with Open in panel. Its lines carry the file's numbers: a new file's from 1, and a
+replacement's from where its text occurs in the file, read through the Files route. When that
+text is not found exactly once, or the file cannot be read whole, the numbers are hidden.
 "Allow edits until the goal ends" shows only while a goal is active.
 
 The permissions control in the composer footer, after the project and branch
@@ -359,6 +381,15 @@ tab lists the chat's attempts with the same rows (`panel-agents.tsx`). Both lay
 the chat's pending requests over the attempts (`usePendingRequests` and
 `toSubagents`), so an agent whose approval is pending reads as waiting in the
 card, the tab, the status card, the sidebar and its own view alike.
+
+One naming rule holds everywhere a subagent is named. The name is its profile
+formatted ("general-purpose" reads "General purpose"), never a raw id. When two or
+more subagents of the chat share that name (retries of one handle are one subagent),
+each carries the task its parent gave it as `label`: rows lead their second line with
+it ("Fix the parser · Read: core.py"), and places with no second line (panel tabs,
+whose tooltip is the full title, the subagent view's header, who asked in an approval,
+the status card's waiting rows, a compact sidebar row) read `agentTitle`
+("General purpose · Fix the parser").
 
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 <chat>" with the chat's current name, Stop, more actions), chips for status
@@ -476,9 +507,14 @@ draft in the new conversation.
 In the plan decision, **Implement in a fresh chat** starts a separate Build
 conversation from the complete reviewed plan in the same project, on the current
 model (keeping its reasoning settings) or the one chosen under Change model. Studio
-checks the source runtime generation and plan revision before creating it. The
-planning conversation keeps its plan, still ready for review, for reference or
-another handoff.
+checks the source runtime generation and plan revision before creating it. Once the
+fresh chat exists the backend decides `save_and_stop` on the source's plan (the only
+plan decision that ends the review without implementing there), so it no longer
+waits on the person, and records the handoff in the source chat's meta
+(`plan_handoff`). The source's events then carry `plan.implemented_in`: its plan
+card reads "Implementing in another chat" with a button that opens that chat, the
+plan's status is `elsewhere`, and no decision or plan strip is offered for it. The
+fresh chat is named by the plan.
 
 Before **any** prompt HTTP send,
 `pending-submission.ts` writes and verifies one conversation-scoped delivery record
@@ -614,6 +650,10 @@ exercises this path with deterministic provider and reviewer replies.
 Typing `/` as the prompt's first token opens the effective native registry
 (contributed names and aliases, descriptions, availability) above the composer:
 an icon, `/name` and its description per row, the chosen row filled. Tab or Enter completes `/name `; a fully typed name runs on Enter.
+The design's commands (`/goal /plan /review /agents /explore /research /compact /model`,
+matched by name or alias) lead in that order; the rest follow in registry order, because
+the catalog does not say which plugin contributed a command. An idle-only command is not
+offered while the agent works.
 Unsupported/terminal-only attempts never become model prompts; prompt HTTP also
 refuses slash input; native busy/admission guards remain final. There is no
 Commands dialog and no diagnostics dialog.
@@ -685,7 +725,10 @@ row per file and the unified diff of the open row, which takes the same line
 picking. The commit box offers only the actions `capabilities` admits:
 Commit, Commit and push, Commit and open PR, Amend last commit. The first is the
 primary button (Cmd or Ctrl+Enter), the rest sit in its menu, and a flow stops at
-the first refusal and shows the plugin's message. The write-from-diff button
+the first refusal and shows the plugin's message. The workspace reads
+`capabilities` with each Git listing and hands them to the panel and the status card,
+so one `CommitMenu` (`commit-box.tsx`) serves the commit box's chevron and the
+finished card's Commit. The write-from-diff button
 shows only while the conversation uses a Studio local model and no request is
 running; `POST /api/coding/conversations/{id}/commit-message` drafts a title
 and body from a bounded diff with that model, outside the conversation, and an
@@ -870,7 +913,7 @@ status card floating at its top right; a bottom
 dock with question, approval and plan decisions, the current goal, the
 composer (attach, Plan mode chip, prompt, model chip, Send/Stop) and a footer
 (folder, branch, permissions, compaction). The runtime notice appears only when the Mimir
-process needs attention and offers **Restart Mimir**. Stable selectors:
+process needs attention and offers **Restart Coding**. Stable selectors:
 `coding-activity-group`, `coding-reasoning`, `coding-tool-row`, `coding-child-row`,
 `coding-mention-list`, `coding-composer-surface`, `coding-plan-mode`,
 `coding-run-status` (screen-reader only).
@@ -900,7 +943,9 @@ turn reads "Done · 9m" in the pill and "Turn finished 9m 12s" in the card, from
 `usage.execution.duration_ms`. While something waits
 it lists every pending request instead, and each row scrolls to and focuses the
 composer, which is the only place requests are answered. After a turn it folds into
-Review, Commit (both open Changes), goal, task and agent summaries. A verified goal
+Review (opens Changes), Commit (a menu of the commit actions valid now; picking one
+opens Changes with that action first and the summary focused, and with none valid
+there is no Commit), goal, task and agent summaries. A verified goal
 reads "Goal verified · reviewer accepted" (Mimir writes a completion only when the
 review accepts) and opens the goal's card under the strip; tasks unfold in place and
 agents open the Agents tab. Values the
@@ -955,6 +1000,16 @@ and New each start a fresh draft, so no conversation inherits a draft meant for
 another; an uncertain create leaves the draft on the landing. A new composer whose
 field is empty shows its draft's text; one that already has text is never
 overwritten.
+
+The landing's `/` menu offers `START_COMMANDS` (`/goal`, `/plan`), Studio's own
+words because the command registry belongs to a chat that does not exist yet.
+`/plan` stays command text, so Send creates the chat and sends it as the first
+message. `/goal` opens the goal draft on the landing (`LandingGoalDraft`, keyed by
+the landing's draft). Start goal calls `session.startGoal`, which creates the chat
+named by the objective and carries the goal (`carriedGoal`) instead of sending the
+prompt. The new chat's composer opens it as its own goal draft and starts it as
+soon as the chat admits a start. When the chat's terminal permissions failed, or a
+start is refused, the draft stays open with its values and the reason.
 
 `codingStopTarget(state)` is the only Stop gate. It targets the exact
 `active_request` this opened owner last reported, including while history is read,
