@@ -29,7 +29,8 @@ import { HistoryEdge } from "./history-edge";
 import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
 import { type PanelView, useCodingPanel } from "./panel-controller";
 import { agentInput, canDirect, statusWords } from "./subagent";
-import { useChildState, useElapsed } from "./subagent-card";
+import type { CodingRun } from "./run-session";
+import { useChildState, useElapsed, usePendingRequests } from "./subagent-card";
 import { DisclosureMemory } from "./tool-report";
 import { TranscriptBlocks } from "./transcript";
 import {
@@ -41,7 +42,7 @@ import {
   createTranscriptReader,
 } from "./transcript-reader";
 import { Chip, IconButton, PillButton, StatusIcon } from "./ui";
-import { type Subagent, toSubagent } from "./workspace-model";
+import { type Subagent, toSubagent, toSubagents } from "./workspace-model";
 
 const failed = new Set(["failed", "deadline", "interrupted"]);
 const errorText = (reason: unknown) =>
@@ -240,9 +241,11 @@ function AgentComposer({
 
 function SubagentView({
   view,
+  run,
   chatTitle,
-}: { view: ChildView; chatTitle: string | null }) {
+}: { view: ChildView; run: CodingRun | null; chatTitle: string | null }) {
   const state = useChildState(view);
+  const requests = usePendingRequests(run);
   const inspection = state?.inspection ?? null;
   const child = state?.attempts.find(
     (attempt) => inspection && sameChild(attempt, inspection),
@@ -343,7 +346,7 @@ function SubagentView({
     inspection?.error,
   ]);
   if (!state || !inspection || !child || !key) return null;
-  const agent = toSubagent(view.conversationId, child);
+  const [agent] = toSubagents(view.conversationId, [child], requests);
   const outcome = inspection.outcome;
   const live = !child.historical && !terminalChild(child);
   const status = outcome?.status ?? child.status;
@@ -614,6 +617,7 @@ export const agentPanel: PanelView<"agent"> = {
     host.children ? (
       <SubagentView
         view={host.children}
+        run={host.run}
         chatTitle={host.conversation?.title ?? null}
       />
     ) : null,

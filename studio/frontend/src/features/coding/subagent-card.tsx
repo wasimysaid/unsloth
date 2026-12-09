@@ -11,7 +11,8 @@ import {
 import type { ChildView } from "./child-view";
 import { duration } from "./format";
 import { useCodingPanel } from "./panel-controller";
-import type { CodingRow } from "./run-types";
+import type { CodingRun } from "./run-session";
+import type { CodingRow, NativeUserRequest } from "./run-types";
 import { agentIcon, agentLine } from "./subagent";
 import { Fold, useDisclosure } from "./tool-report";
 import type { TranscriptBlock } from "./transcript-model";
@@ -24,6 +25,15 @@ export function useChildState(view: ChildView | null) {
     view?.getSnapshot ?? (() => null),
     view?.getSnapshot ?? (() => null),
   );
+}
+
+const NO_REQUESTS: NativeUserRequest[] = [];
+const unsubscribed = () => () => undefined;
+
+/** The chat's pending requests; a subagent that asks one reads as waiting. */
+export function usePendingRequests(run: CodingRun | null) {
+  const read = () => run?.getSnapshot().native?.user_requests ?? NO_REQUESTS;
+  return useSyncExternalStore(run?.subscribe ?? unsubscribed, read, read);
 }
 
 /** Elapsed time that keeps counting between the harness's reports while the agent runs. */
