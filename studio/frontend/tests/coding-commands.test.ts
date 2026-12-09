@@ -369,6 +369,27 @@ test("a bare /goal typed on the landing opens the goal draft instead of starting
   assert.equal(started, 0, "no chat is created for a goal without an objective");
 });
 
+test("a bare /goal typed in a chat opens the goal draft; with an objective it goes to the harness", async () => {
+  const h = harness();
+  await h.start();
+  h.api.commands = async (id) => ({
+    conversation_id: id,
+    commands: [{ name: "goal", aliases: [], description: "Work toward a goal", argument: "objective", availability: "any" }],
+  });
+  await h.run.discoverCommands();
+  try {
+    const composer = commandComposer(h.run);
+    composer.type("/goal");
+    assert.deepEqual(await composer.press("Enter"), { prevented: true, text: "" });
+    assert.deepEqual(h.invocations, []);
+    composer.type("/goal Make every test pass");
+    assert.equal((await composer.press("Enter")).prevented, false);
+    assert.deepEqual(h.invocations, [{ name: "goal", tail: "Make every test pass" }]);
+  } finally {
+    h.run.detach();
+  }
+});
+
 test("a submitted /build waits for in-flight discovery and honors a native alias", async () => {
   const h = harness();
   try {
