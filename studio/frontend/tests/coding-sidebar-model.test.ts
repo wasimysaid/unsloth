@@ -1,0 +1,607 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  type ChatActivity,
+  openChatActivity,
+} from "../src/features/coding/coding-sidebar/activity.ts";
+import { createChatGitCache } from "../src/features/coding/coding-sidebar/git-cache.ts";
+import {
+  type ChatRow,
+  DEFAULT_DISPLAY,
+  type DisplayPrefs,
+  type SidebarInput,
+  type SidebarSection,
+  chatUnread,
+  sectionRows,
+  sidebarSections,
+} from "../src/features/coding/coding-sidebar/model.ts";
+import type { CodingRow } from "../src/features/coding/run-types.ts";
+import type {
+  CodingChatGit,
+  CodingChatMeta,
+  CodingListedConversation,
+} from "../src/features/coding/types.ts";
+import {
+  type Subagent,
+  type WaitReason,
+  deriveWorkspace,
+} from "../src/features/coding/workspace-model.ts";
+import { runState } from "./helpers/coding-fixtures.ts";
+
+const chat = (
+  id: string,
+  cwd: string | null = "/work/studio",
+  meta: Partial<CodingChatMeta> = {},
+  title: string | null = `Chat ${id}`,
+): CodingListedConversation => ({
+  id,
+  cwd,
+  title,
+  meta: {
+    title: null,
+    pinned: false,
+    archived: false,
+    unread: false,
+    seen_at: null,
+    ...meta,
+  },
+  updated_at: null,
+});
+
+const subagent = (
+  id: string,
+  status: Subagent["status"],
+  name = id,
+): Subagent => ({
+  id,
+  identity: { handle: id, attempt: 1 },
+  parentChatId: "parent",
+  name,
+  task: `Task of ${id}`,
+  status,
+  activity: null,
+  model: null,
+  tokens: null,
+  elapsedMs: 38_000,
+  startedAt: null,
+  permissions: null,
+});
+
+const activity = (overrides: Partial<ChatActivity> = {}): ChatActivity => ({
+  waits: [],
+  running: false,
+  doing: null,
+  subagents: [],
+  model: null,
+  turnEndedAt: null,
+  ...overrides,
+});
+
+function sections(
+  conversations: CodingListedConversation[],
+  {
+    prefs = {},
+    ...rest
+  }: Partial<Omit<SidebarInput, "prefs">> & {
+    prefs?: Partial<DisplayPrefs>;
+  } = {},
+) {
+  return sidebarSections({
+    conversations,
+    activity: {},
+    git: {},
+    openId: null,
+    collapsed: new Set(),
+    ...rest,
+    prefs: { ...DEFAULT_DISPLAY, ...prefs },
+  });
+}
+
+const allChats = (list: SidebarSection[]): ChatRow[] =>
+  list.flatMap((section) =>
+    section.kind === "projects"
+      ? section.projects.flatMap((project) => project.chats)
+      : section.chats,
+  );
+const find = (list: SidebarSection[], id: string) => {
+  const row = allChats(list).find((item) => item.id === id);
+  assert.ok(row, `row ${id} is drawn`);
+  return row;
+};
+const order = (list: SidebarSection[]) => allChats(list).map((row) => row.id);
+
+test("a waiting subagent makes its chat and its project need you, over running and unread", () => {
+  const waits: WaitReason[] = [
+    { kind: "approval", from: { subagentId: "runner" } },
+  ];
+  const list = sections(
+    [chat("a", "/work/studio", { unread: true }), chat("b")],
+    {
+      activity: {
+        a: activity({
+          waits,
+          subagents: [
+            subagent("runner", "waiting", "Test runner"),
+            subagent("explore", "running", "Explore"),
+            subagent("done", "done"),
+            subagent("broken", "failed"),
+            subagent("restored", "unknown"),
+          ],
+        }),
+        b: activity({ running: true }),
+      },
+    },
+  );
+  assert.equal(list[0].kind, "projects");
+  const project = list[0].kind === "projects" ? list[0].projects[0] : null;
+  assert.equal(project?.needsYou, true);
+  const row = find(list, "a");
+  assert.equal(row.status.kind, "waiting");
+  assert.deepEqual(row.secondLine, {
+    kind: "needs_you",
+    text: "Test runner needs approval",
+  });
+  assert.deepEqual(
+    row.subagents.map((agent) => [agent.name, agent.status, agent.wait]),
+    [
+      ["Test runner", "waiting", "approval"],
+      ["Explore", "running", null],
+      ["restored", "unknown", null],
+    ],
+  );
+  assert.equal(row.finishedSubagents, 2);
+  assert.equal(find(list, "b").status.kind, "running");
+});
+
+test("running outranks a finished turn nobody has read; a quiet chat is idle", () => {
+  const list = sections(
+    [
+      chat("run", null, { unread: true }),
+      chat("read", null, { unread: true }),
+      chat("quiet", null),
+    ],
+    { activity: { run: activity({ running: true }) } },
+  );
+  assert.equal(find(list, "run").status.kind, "running");
+  assert.equal(find(list, "read").status.kind, "done_unread");
+  assert.equal(find(list, "quiet").status.kind, "idle");
+  const project = sections([chat("a"), chat("b")]);
+  assert.equal(
+    project[0].kind === "projects" && project[0].projects[0].needsYou,
+    false,
+  );
+});
+
+test("the chat's own need names what it waits for", () => {
+  const needs = (reason: WaitReason["kind"]) =>
+    find(
+      sections([chat("a")], {
+        activity: { a: activity({ waits: [{ kind: reason, from: "main" }] }) },
+      }),
+      "a",
+    ).secondLine;
+  assert.deepEqual(needs("approval"), {
+    kind: "needs_you",
+    text: "Needs approval",
+  });
+  assert.deepEqual(needs("question"), {
+    kind: "needs_you",
+    text: "Has a question",
+  });
+  assert.deepEqual(needs("plan"), {
+    kind: "needs_you",
+    text: "Plan ready for review",
+  });
+  assert.deepEqual(needs("goal_blocked"), {
+    kind: "needs_you",
+    text: "Goal blocked",
+  });
+});
+
+test("the comfortable second line shows the first enabled match; compact has none", () => {
+  const git: Record<string, CodingChatGit> = {
+    a: { branch: "fix/cache", additions: 42, deletions: 0 },
+  };
+  const line = (
+    secondLine: Partial<DisplayPrefs["secondLine"]>,
+    doing: string | null = "Building · step 2 of 4",
+    extra: Partial<DisplayPrefs> = {},
+  ) =>
+    find(
+      sections([chat("a")], {
+        activity: {
+          a: activity({ running: true, doing, model: "local-coder" }),
+        },
+        git,
+        prefs: {
+          ...extra,
+          secondLine: { ...DEFAULT_DISPLAY.secondLine, ...secondLine },
+        },
+      }),
+      "a",
+    ).secondLine;
+  assert.deepEqual(line({}), { kind: "doing", text: "Building · step 2 of 4" });
+  assert.deepEqual(line({ doing: false }), {
+    kind: "branch",
+    name: "fix/cache",
+    additions: 42,
+    deletions: null,
+  });
+  assert.deepEqual(line({ doing: false, diff: false }), {
+    kind: "branch",
+    name: "fix/cache",
+    additions: null,
+    deletions: null,
+  });
+  assert.deepEqual(line({ doing: false, branch: false }), {
+    kind: "branch",
+    name: null,
+    additions: 42,
+    deletions: null,
+  });
+  assert.equal(line({ doing: false, branch: false, diff: false }), null);
+  assert.deepEqual(
+    line({ doing: false, branch: false, diff: false, model: true }),
+    {
+      kind: "model",
+      model: "local-coder",
+    },
+  );
+  assert.deepEqual(line({ doing: true, model: true }, null), {
+    kind: "branch",
+    name: "fix/cache",
+    additions: 42,
+    deletions: null,
+  });
+  assert.equal(line({}, "Building", { density: "compact" }), null);
+  // An unknown branch or zero lines never show.
+  assert.equal(
+    find(
+      sections([chat("z")], {
+        git: { z: { branch: null, additions: 0, deletions: null } },
+      }),
+      "z",
+    ).secondLine,
+    null,
+  );
+});
+
+test("grouped by project: one group per folder, chats without one under Chats", () => {
+  const list = sections([
+    chat("a", "/work/studio"),
+    chat("b", "/work/zoo/"),
+    chat("c", null),
+    chat("d", "/work/studio"),
+  ]);
+  assert.deepEqual(
+    list.map((section) => section.kind),
+    ["projects", "chats"],
+  );
+  const projects = list[0].kind === "projects" ? list[0].projects : [];
+  assert.deepEqual(
+    projects.map((project) => [
+      project.name,
+      project.path,
+      project.count,
+      project.chats.map((row) => row.id),
+    ]),
+    [
+      ["studio", "/work/studio", 2, ["a", "d"]],
+      ["zoo", "/work/zoo/", 1, ["b"]],
+    ],
+  );
+  assert.deepEqual(
+    list[1].kind === "chats" && list[1].chats.map((row) => row.id),
+    ["c"],
+  );
+  assert.deepEqual(
+    sections([chat("c", null)]).map((section) => section.kind),
+    ["chats"],
+  );
+});
+
+test("grouped by status: needs you, running, finished, idle, leaving out empty groups", () => {
+  const list = sections(
+    [
+      chat("idle"),
+      chat("unread", "/w", { unread: true }),
+      chat("busy"),
+      chat("ask"),
+    ],
+    {
+      prefs: { groupBy: "status" },
+      activity: {
+        busy: activity({ running: true }),
+        ask: activity({ waits: [{ kind: "question", from: "main" }] }),
+      },
+    },
+  );
+  assert.deepEqual(
+    list.map(
+      (section) =>
+        section.kind === "status" && [
+          section.status,
+          section.chats.map((row) => row.id),
+        ],
+    ),
+    [
+      ["needs_you", ["ask"]],
+      ["running", ["busy"]],
+      ["finished", ["unread"]],
+      ["idle", ["idle"]],
+    ],
+  );
+  assert.deepEqual(
+    sections([chat("idle")], { prefs: { groupBy: "status" } }).map(
+      (section) => section.kind === "status" && section.status,
+    ),
+    ["idle"],
+  );
+});
+
+test("not grouped: one list of every chat", () => {
+  const list = sections([chat("a", "/one"), chat("b", null)], {
+    prefs: { groupBy: "none" },
+  });
+  assert.deepEqual(
+    list.map((section) => section.kind),
+    ["chats"],
+  );
+  assert.deepEqual(order(list), ["a", "b"]);
+  assert.deepEqual(sections([], { prefs: { groupBy: "none" } }), []);
+});
+
+test("pinned chats lead, then chats that need you when asked, then last activity or title", () => {
+  const conversations = [
+    chat("new", null, {}, "beta"),
+    chat("asks", null, {}, "Delta"),
+    chat("pinned", null, { pinned: true }, "zeta"),
+    chat("old", null, {}, "Alpha"),
+  ];
+  const asks = { asks: activity({ waits: [{ kind: "plan", from: "main" }] }) };
+  assert.deepEqual(order(sections(conversations, { activity: asks })), [
+    "pinned",
+    "asks",
+    "new",
+    "old",
+  ]);
+  assert.deepEqual(
+    order(
+      sections(conversations, {
+        activity: asks,
+        prefs: { needsYouFirst: false },
+      }),
+    ),
+    ["pinned", "new", "asks", "old"],
+  );
+  assert.deepEqual(
+    order(
+      sections(conversations, {
+        prefs: { orderBy: "title", needsYouFirst: false },
+      }),
+    ),
+    ["pinned", "old", "new", "asks"],
+  );
+  // A known last-activity time orders newest first.
+  const timed = [
+    { ...chat("x", null), updated_at: 10 },
+    { ...chat("y", null), updated_at: 30 },
+  ];
+  assert.deepEqual(order(sections(timed)), ["y", "x"]);
+  // Projects follow their first chat; by title they go by name.
+  const projects = (orderBy: DisplayPrefs["orderBy"]) =>
+    sections([chat("a", "/zoo"), chat("b", "/apps")], {
+      prefs: { orderBy },
+    }).flatMap((section) =>
+      section.kind === "projects"
+        ? section.projects.map((project) => project.name)
+        : [],
+    );
+  assert.deepEqual(projects("activity"), ["zoo", "apps"]);
+  assert.deepEqual(projects("title"), ["apps", "zoo"]);
+});
+
+test("archived chats show only when asked; a renamed chat shows its new name", () => {
+  const conversations = [
+    chat("kept", null, { title: "Mine" }),
+    chat("archived", null, { archived: true }),
+    chat("untitled", null, {}, null),
+  ];
+  assert.deepEqual(order(sections(conversations)), ["kept", "untitled"]);
+  const shown = sections(conversations, { prefs: { showArchived: true } });
+  assert.deepEqual(order(shown), ["kept", "archived", "untitled"]);
+  assert.equal(find(shown, "archived").archived, true);
+  assert.equal(find(shown, "kept").title, "Mine");
+  assert.equal(find(shown, "untitled").title, "Untitled chat");
+});
+
+test("subagent rows hang under their chat; finished ones fold into one row; the toggle hides them", () => {
+  const busy = {
+    a: activity({
+      running: true,
+      subagents: [subagent("one", "running"), subagent("two", "done")],
+    }),
+  };
+  const rows = sections([chat("a"), chat("b")], { activity: busy }).flatMap(
+    sectionRows,
+  );
+  assert.deepEqual(
+    rows.map((row) => [
+      row.kind,
+      row.kind === "subagent"
+        ? row.last
+        : row.kind === "chat"
+          ? row.threaded
+          : null,
+    ]),
+    [
+      ["project", null],
+      ["chat", true],
+      ["subagent", false],
+      ["finished", null],
+      ["chat", false],
+    ],
+  );
+  const hidden = sections([chat("a")], {
+    activity: busy,
+    prefs: { subagents: false },
+  });
+  assert.deepEqual(
+    sectionRows(hidden[0]).map((row) => row.kind),
+    ["project", "chat"],
+  );
+  const collapsed = sections([chat("a")], {
+    activity: busy,
+    collapsed: new Set(["/work/studio"]),
+  });
+  assert.deepEqual(
+    sectionRows(collapsed[0]).map((row) => row.kind),
+    ["project"],
+  );
+  assert.equal(
+    collapsed[0].kind === "projects" && collapsed[0].projects[0].collapsed,
+    true,
+  );
+});
+
+test("a turn that ends after the user last looked is unread, unless they are looking now", () => {
+  const meta: CodingChatMeta = {
+    title: null,
+    pinned: false,
+    archived: false,
+    unread: false,
+    seen_at: 1000,
+  };
+  assert.equal(chatUnread(meta, 2000, false), true);
+  assert.equal(chatUnread(meta, 2000, true), false);
+  assert.equal(chatUnread(meta, 500, false), false);
+  assert.equal(chatUnread(meta, null, false), false);
+  assert.equal(chatUnread({ ...meta, seen_at: null }, 500, false), true);
+  assert.equal(chatUnread({ ...meta, unread: true }, null, true), true);
+  const list = sections([chat("left", null, { seen_at: 1000 })], {
+    activity: { left: activity({ turnEndedAt: 2000 }) },
+  });
+  assert.equal(find(list, "left").status.kind, "done_unread");
+});
+
+const statusReport = (output: string): CodingRow => ({
+  id: "status",
+  kind: "tool",
+  request_id: "r1",
+  tool: {
+    invocation_id: "i",
+    call_id: "c",
+    request_id: "r1",
+    name: "update_status",
+    title: "Update status",
+    status: "completed",
+    output,
+    clipped: false,
+    quiet: true,
+    row_group: null,
+  },
+});
+
+test("the open chat reports its plan step or current task while it runs", () => {
+  const tasks = statusReport(
+    "Status updated (4 items):\n1. [x] Find it\n2. [>] Fix the retry\n3. [ ] Test it\n4. [ ] Ship it",
+  );
+  const running = {
+    active_request: "r1",
+    requests: [{ id: "r1", status: "running" as const, submission_key: null }],
+  };
+  const report = (
+    rows: CodingRow[],
+    native: Parameters<typeof runState>[1] = running,
+  ) => {
+    const run = runState({ rows }, native);
+    return openChatActivity(
+      deriveWorkspace({
+        conversationId: "chat",
+        run,
+        children: [],
+        git: null,
+        finishedUnread: false,
+      }),
+      run,
+    );
+  };
+  const building = report([tasks], {
+    ...running,
+    plan: {
+      id: "p",
+      name: "Retry plan",
+      path: "/p.md",
+      markdown: "",
+      status: "implementing",
+      revision: "1",
+      clipped: false,
+      action_disabled_reason: null,
+    },
+  });
+  assert.equal(building.doing, "Building · step 2 of 4");
+  assert.equal(building.running, true);
+  assert.equal(building.model, "model");
+  assert.equal(report([tasks]).doing, "Fix the retry");
+  assert.equal(report([]).doing, null);
+  const idle = report([tasks], {});
+  assert.equal(idle.running, false);
+  assert.equal(idle.doing, null);
+  const asking = report([], {
+    ...running,
+    user_request: {
+      id: "u",
+      questions: [],
+      approval: {
+        tool: "bash",
+        cwd: "/",
+        reason: "",
+        input: { command: "ls" },
+      },
+    },
+  });
+  assert.deepEqual(asking.waits, [{ kind: "approval", from: "main" }]);
+  assert.equal(asking.turnEndedAt, null);
+});
+
+test("branch summaries are read once per chat within a minute and again when its work stops", async () => {
+  const reads: string[] = [];
+  let clock = 0;
+  let release = () => {};
+  const cache = createChatGitCache(
+    (id) =>
+      new Promise((resolve) => {
+        reads.push(id);
+        release = () =>
+          resolve({ branch: `${id}-branch`, additions: null, deletions: null });
+      }),
+    () => clock,
+  );
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  cache.want("a", true);
+  cache.want("a", true);
+  assert.deepEqual(reads, ["a"], "one request in flight per chat");
+  release();
+  await settle();
+  assert.equal(cache.getSnapshot().a?.branch, "a-branch");
+  clock = 59_000;
+  cache.want("a", true);
+  assert.deepEqual(reads, ["a"], "reused within a minute");
+  cache.want("a", false);
+  assert.deepEqual(reads, ["a", "a"], "read again when it stops running");
+  release();
+  await settle();
+  clock = 200_000;
+  cache.want("a", false);
+  assert.deepEqual(reads, ["a", "a", "a"], "read again once stale");
+  // Stopping while a read is out reads once more after it.
+  cache.want("b", true);
+  cache.want("b", false);
+  assert.deepEqual(reads.slice(3), ["b"]);
+  release();
+  await settle();
+  assert.deepEqual(reads.slice(3), ["b", "b"]);
+});
