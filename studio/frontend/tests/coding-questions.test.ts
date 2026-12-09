@@ -715,7 +715,7 @@ test("the composer presents only a host-confirmed approval with the complete eff
     { react: React, "react-dom": ReactDOM, "react/jsx-runtime": jsxRuntime,
       "@/components/ui/button": { Button: "button" }, "@/lib/utils": { cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") },
       "lucide-react": lucide, "./api": { alwaysAllowCommand: async () => {} }, "./approval": approvalModule,
-      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) }, "./project-files-api": { projectFilesApi: {} },
       "./question-flow": questionFlow, "./ui": { ...optionCard(), DiffCount: () => null },
       "./workspace-model": workspaceModel },
   );

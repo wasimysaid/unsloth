@@ -306,7 +306,9 @@ Inspecting or stopping a retained shell session launches nothing, so it asks as 
 plain tool call with its input, no effect tag and no grant.
 A file edit (`edit_file`, `write_file`, raised while "Ask before edits" is on) shows
 the file, its folder, `+/−` for a single replacement and a mini diff built from the
-tool input (no line numbers: Studio does not read the file), with Open in panel.
+tool input, with Open in panel. Its lines carry the file's numbers: a new file's from 1, and a
+replacement's from where its text occurs in the file, read through the Files route. When that
+text is not found exactly once, or the file cannot be read whole, the numbers are hidden.
 "Allow edits until the goal ends" shows only while a goal is active.
 
 The permissions control in the composer footer, after the project and branch

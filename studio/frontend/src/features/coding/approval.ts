@@ -209,6 +209,27 @@ export function editLines(change: EditChange): DiffLine[] | null {
   return diff;
 }
 
+/** The file line a replacement starts on; unknown unless its text occurs exactly once. */
+export function editStartLine(file: string, before: string): number | null {
+  const at = file.indexOf(before);
+  if (before === "" || at < 0 || file.includes(before, at + 1)) return null;
+  return file.slice(0, at).split("\n").length;
+}
+
+/** File line numbers from `start`: a removed line keeps its old number, the rest read the new file's. */
+export function numberDiff(
+  diff: DiffLine[],
+  start: number,
+): (DiffLine & { line: number })[] {
+  let old = start;
+  let next = start;
+  return diff.map((line) => {
+    if (line.kind === "removed") return { ...line, line: old++ };
+    old += line.kind === "context" ? 1 : 0;
+    return { ...line, line: next++ };
+  });
+}
+
 /** Lines added and removed by one edit; unknown when it repeats across the file. */
 export function editCounts(change: EditChange, diff: DiffLine[] | null) {
   if (change.kind === "write" || change.everywhere || !diff)
