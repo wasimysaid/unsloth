@@ -167,13 +167,14 @@ derive is null and its element is hidden.
   the task list. A plan without stages has no steps; its sections show instead.
   A step's file is the first inline-code path in its title, else its body (a
   folder, or a source file extension). "names n files" counts those paths.
-- The version and the revision history count distinct plan text among the
-  loaded rows' plan records (lifecycle records repeat their revision). The cause
-  of a revision is the user's last message before it. "Decided along the way" is
-  the user's answers to the agent's questions from the message that started the
-  plan to its latest revision. All three are null while older history is not
-  loaded or earlier history is being read, because the count must start at the
-  first revision.
+- The version is the harness's `state.plan.version` (1 for a plan's first
+  proposal, plus one per proposal that replaced it under review); none is shown
+  when it is missing. The revisions are the distinct plan text among the loaded
+  rows' plan records up to the current text (lifecycle records repeat their
+  revision), numbered back from that version. The cause of a revision is the
+  user's last message before it. "Decided along the way" is the user's answers to
+  the agent's questions from the message that started the plan to its latest
+  revision, as far as the rows are loaded.
 - Step progress comes only from `todoList(state)`, and only while each item's
   step is this plan's stage title, in order. Otherwise steps have no status and
   there is no progress bar.
@@ -181,7 +182,7 @@ derive is null and its element is hidden.
   with the same decision; Mimir still admits implementing it.
 
 **In the transcript** (`plan-card.tsx`) the current plan is a document card: a
-`Plan · status · v2` header with Open in panel, Copy and a menu (Copy plan file
+`Plan · status · v2` header (the version only on the current plan's card) with Open in panel, Copy and a menu (Copy plan file
 path, when the plan has one), then the title, the meta line, each section, and the
 numbered steps with file chips. A long plan previews to a viewport-bounded height
 with a fade and opens with **Show full plan**; the whole document is always in the

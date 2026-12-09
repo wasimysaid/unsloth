@@ -105,8 +105,6 @@ export type TranscriptBlock =
       plan: NativePlan;
       /** A later record of the same plan carries different text. */
       superseded: boolean;
-      /** Its revision number; null unless the rows start at the beginning. */
-      version: number | null;
     }
   | { kind: "notice"; key: string; row: CodingRow }
   | {
@@ -372,8 +370,7 @@ function reusable(prior: TranscriptBlock | undefined, next: TranscriptBlock) {
       prior.kind === "plan" &&
       prior.row === next.row &&
       prior.plan === next.plan &&
-      prior.superseded === next.superseded &&
-      prior.version === next.version
+      prior.superseded === next.superseded
     );
   if (next.kind === "user")
     return prior.kind === "user" && prior.row === next.row && prior.tag === next.tag;
@@ -511,7 +508,6 @@ export function projectTranscript(
         row,
         plan: row.plan,
         superseded: false,
-        version: window.kind === "latest" && !window.older ? revision + 1 : null,
       });
       plans.set(row.plan.id, blocks.length - 1);
     } else if (row.goal_event) {

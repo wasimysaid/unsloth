@@ -140,7 +140,7 @@ const planRow = (id: string, record: NativePlan): CodingRow => ({
   plan: record,
 });
 
-test("revisions number distinct text in order, each caused by the user's message before it", () => {
+test("revisions are distinct text in order, each caused by the user's message before it", () => {
   const rows: CodingRow[] = [
     user("u0", "Earlier chat"),
     answer("a0", "unrelated"),
@@ -156,14 +156,10 @@ test("revisions number distinct text in order, each caused by the user's message
   ];
   const history = planHistory(rows, "p1");
   assert.deepEqual(
-    history?.revisions.map(({ version, feedback, plan }) => [
-      version,
-      feedback,
-      plan.status,
-    ]),
+    history?.revisions.map(({ feedback, plan }) => [feedback, plan.status]),
     [
-      [1, null, "review_pending"],
-      [2, "Use the llama.cpp converter", "accepted"],
+      [null, "review_pending"],
+      ["Use the llama.cpp converter", "accepted"],
     ],
   );
   assert.deepEqual(history?.decisions, ["q4_k_m", "keep the queue"]);

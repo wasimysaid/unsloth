@@ -854,7 +854,7 @@ test("lifecycle records of one plan collapse into its proposal slot", () => {
   );
 });
 
-test("the message that asked for a plan reads as a plan request, and revisions are numbered from the start", () => {
+test("the message that asked for a plan reads as a plan request", () => {
   const ask: CodingRow = { id: "ask", kind: "user", text: "Plan it", request_id: "plan-request" };
   const feedback: CodingRow = { id: "more", kind: "user", text: "Also subtract", request_id: "again" };
   const rows = [
@@ -871,17 +871,6 @@ test("the message that asked for a plan reads as a plan request, and revisions a
   assert.deepEqual(
     blocks.map((block) => (block.kind === "user" ? block.tag ?? "message" : block.kind)),
     ["plan", "plan", "message", "plan"],
-  );
-  assert.deepEqual(
-    blocks.flatMap((block) => (block.kind === "plan" ? [block.version] : [])),
-    [1, 2],
-  );
-  // With saved history before these rows, the numbering is unknown.
-  assert.deepEqual(
-    projectTranscript(rows, latestWindow(null, true)).flatMap((block) =>
-      block.kind === "plan" ? [block.version] : [],
-    ),
-    [null, null],
   );
 });
 

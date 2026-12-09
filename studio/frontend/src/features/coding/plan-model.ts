@@ -246,8 +246,6 @@ export function parsePlan(markdown: string): PlanDocument {
 // History
 
 export interface PlanRevision {
-  /** 1 for the first proposal in the loaded rows. */
-  version: number;
   plan: NativePlan;
   /** When it was proposed; null while live. */
   at: string | null;
@@ -270,7 +268,7 @@ const approvedAt = (row: CodingRow) =>
     : null;
 
 /**
- * One plan's revisions in transcript order. Only distinct text is a revision;
+ * One plan's revisions in the loaded rows, in order. Only distinct text is a revision;
  * lifecycle records (saved, accepted, implemented) repeat the one before. Answers
  * count from the message that started the plan up to its latest revision.
  */
@@ -295,7 +293,6 @@ export function planHistory(
         continue;
       }
       revisions.push({
-        version: revisions.length + 1,
         plan: row.plan,
         at: row.at ?? null,
         feedback: (last && feedback?.text) || null,

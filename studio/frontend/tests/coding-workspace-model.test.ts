@@ -425,22 +425,22 @@ const planRow = (id: string, record: NativePlan): CodingRow => ({
   plan: record,
 });
 
-test("the plan's version counts its revisions, and is unknown while earlier history is not loaded", () => {
+test("the plan's version is the harness's number, and earlier loaded revisions count back from it", () => {
   const first = stagedPlan("review_pending", "# Export\n## Summary\nFirst.");
-  const second = stagedPlan("review_pending");
+  const second = { ...stagedPlan("review_pending"), version: 3 };
   const rows: CodingRow[] = [
     { id: "u1", kind: "user", text: "Plan the export" },
     planRow("p1", first),
     { id: "u2", kind: "user", text: "Use the converter" },
-    planRow("p2", second),
+    planRow("p2", stagedPlan("review_pending")),
   ];
   const view = workspace({ run: runState({ rows }, { plan: second }) });
-  assert.equal(view.plan?.version, 2);
+  assert.equal(view.plan?.version, 3, "the harness counted a revision the loaded rows do not hold");
   assert.deepEqual(
-    view.plan?.history?.revisions.map(({ version, feedback }) => [version, feedback]),
+    view.plan?.revisions.map(({ version, feedback }) => [version, feedback]),
     [
-      [1, null],
-      [2, "Use the converter"],
+      [2, null],
+      [3, "Use the converter"],
     ],
   );
   assert.deepEqual(
@@ -451,9 +451,14 @@ test("the plan's version counts its revisions, and is unknown while earlier hist
       ["Test", null, null],
     ],
   );
-  const partial = workspace({ run: runState({ rows, older: true }, { plan: second }) });
-  assert.equal(partial.plan?.version, null);
-  assert.equal(partial.plan?.history, null);
+  const unsent = workspace({
+    run: runState({ rows }, { plan: stagedPlan("review_pending") }),
+  });
+  assert.equal(unsent.plan?.version, null, "no number when the harness sends none");
+  assert.deepEqual(unsent.plan?.revisions, []);
+  const unloaded = workspace({ run: runState({}, { plan: second }) });
+  assert.equal(unloaded.plan?.version, 3, "the number needs no loaded history");
+  assert.deepEqual(unloaded.plan?.revisions, []);
   const noStages = workspace({ run: runState({}, { plan: plan("review_pending") }) });
   assert.equal(noStages.plan?.steps, null);
   assert.equal(noStages.plan?.progress, null);

@@ -183,7 +183,7 @@ export const planning = (status: NativePlan["status"]) =>
         reasoning: null,
         mode: status === "review_pending" ? "plan" : "build",
       },
-      plan: plan(revised, status),
+      plan: { ...plan(revised, status), version: 2 },
       todos:
         status === "review_pending"
           ? null

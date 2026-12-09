@@ -15,7 +15,7 @@ import type { GitChanges, GitWorkspace } from "./git-workspace-client.ts";
 import { goalActionDisabledReason } from "./goal.ts";
 import {
   type PlanDocument,
-  type PlanHistory,
+  type PlanRevision,
   type PlanProgress,
   type PlanStage,
   type StepStatus,
@@ -367,15 +367,17 @@ export interface Plan {
   title: string;
   markdown: string;
   status: PlanStatus;
-  /** The current text's revision number; null while earlier history is not loaded. */
+  /** The harness's number for the current text; null when it sends none. */
   version: number | null;
   /** Null when the plan has no Delivery Plan stages. */
   steps: PlanStep[] | null;
   document: PlanDocument;
   /** Null unless the task list is this plan's stages. */
   progress: PlanProgress | null;
-  /** Revisions oldest first, and what the user decided while it was planned. */
-  history: PlanHistory | null;
+  /** The loaded revisions up to the current text, oldest first, numbered back from `version`. */
+  revisions: (PlanRevision & { version: number })[];
+  /** What the user decided while it was planned, as far as the rows are loaded. */
+  decisions: string[];
   /** When the user approved the current text; null when unknown. */
   approvedAt: string | null;
   native: NativePlan;
@@ -391,30 +393,36 @@ const planStatus: Record<NativePlan["status"], PlanStatus> = {
 };
 
 export function toPlan(
-  state: Pick<CodingRunState, "native" | "rows" | "older" | "viewingEarlier">,
+  state: Pick<CodingRunState, "native" | "rows">,
 ): Plan | null {
   const plan = state.native?.plan;
   if (!plan) return null;
   const status = plan.implemented_in ? "elsewhere" : planStatus[plan.status];
   const document = parsePlan(plan.markdown);
-  // Version numbers count from the first revision, so they need the whole history.
-  const history =
-    state.older || state.viewingEarlier
-      ? null
-      : planHistory(state.rows, plan.id);
-  const current = history?.revisions
-    .filter((revision) => samePlanContent(revision.plan, plan))
-    .at(-1);
   const statuses =
     document.stages && (status === "building" || status === "done")
       ? stageStatuses(document.stages, todoList(state))
       : null;
+  const loaded = planHistory(state.rows, plan.id);
+  const index = (loaded?.revisions ?? []).reduce(
+    (last, revision, at) => (samePlanContent(revision.plan, plan) ? at : last),
+    -1,
+  );
+  const version = plan.version ?? null;
+  // The harness numbers only the current text; earlier loaded revisions count back from it.
+  const revisions =
+    loaded && version !== null && index >= 0
+      ? loaded.revisions
+          .slice(0, index + 1)
+          .map((revision, at) => ({ ...revision, version: version - index + at }))
+          .filter((revision) => revision.version >= 1)
+      : [];
   return {
     id: plan.id,
     title: plan.name,
     markdown: plan.markdown,
     status,
-    version: current?.version ?? null,
+    version,
     steps:
       document.stages?.map((stage, index) => ({
         ...stage,
@@ -422,8 +430,9 @@ export function toPlan(
       })) ?? null,
     document,
     progress: statuses ? planProgress(statuses) : null,
-    history,
-    approvedAt: current?.approvedAt ?? null,
+    revisions,
+    decisions: loaded?.decisions ?? [],
+    approvedAt: loaded?.revisions[index]?.approvedAt ?? null,
     native: plan,
   };
 }

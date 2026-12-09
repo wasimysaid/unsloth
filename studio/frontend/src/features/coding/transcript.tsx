@@ -572,7 +572,7 @@ const BlockView = memo(function BlockView({
         <div className="min-w-0" data-reading-key={block.key}>
           <PlanCard
             plan={block.plan}
-            version={block.version}
+            version={null}
             slot={block.key}
             superseded={block.superseded}
             actions={actions}
@@ -632,7 +632,7 @@ export function TranscriptBlocks({
         <div key={block.key} className="min-w-0" data-reading-key={block.key}>
           <PlanCard
             plan={currentPlan}
-            version={block.kind === "plan" ? block.version : null}
+            version={currentPlan.version ?? null}
             slot={block.key}
             current
             actions={actionsAt(block.key)}
@@ -648,7 +648,7 @@ export function TranscriptBlocks({
       ))}
       {tailPlan && (
         <div key={tailPlan.id} className="min-w-0">
-          <PlanCard plan={tailPlan} version={null} current actions={turnActions} />
+          <PlanCard plan={tailPlan} version={tailPlan.version ?? null} current actions={turnActions} />
         </div>
       )}
     </RunEnding.Provider>

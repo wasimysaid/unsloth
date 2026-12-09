@@ -20,7 +20,6 @@ import { PanelEmpty } from "./panel-empty";
 import { InlineCode } from "./plan-card";
 import {
   type DiffLine,
-  type PlanRevision,
   type StepStatus,
   lineDiff,
   stageLabel,
@@ -28,6 +27,8 @@ import {
 import type { CodingRun } from "./run-session";
 import { Chip, ProgressSegments } from "./ui";
 import { type Plan, type PlanStep, toPlan } from "./workspace-model";
+
+type NumberedRevision = Plan["revisions"][number];
 
 const statusChips: Record<Plan["status"], { label: string; icon: ReactNode }> =
   {
@@ -58,7 +59,7 @@ function CurrentPlan({ run }: { run: CodingRun }) {
 /** The plan beside the chat: where it stands, its steps, how it changed and what was decided. */
 function PlanView({ plan }: { plan: Plan }) {
   const chip = statusChips[plan.status];
-  const decisions = plan.history?.decisions ?? [];
+  const decisions = plan.decisions;
   return (
     <article
       className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-1 font-heading"
@@ -101,19 +102,18 @@ function PlanView({ plan }: { plan: Plan }) {
             ),
         )
       )}
-      {plan.history && (
+      {plan.revisions.length > 0 && (
         <PanelSection title="Revisions" className="pt-2.5 pb-3">
-          {plan.history.revisions
-            .slice()
-            .reverse()
-            .map((revision) => (
+          {plan.revisions
+            .map((revision, index) => (
               <RevisionRow
                 key={revision.version}
                 revision={revision}
                 current={revision.version === plan.version}
-                previous={plan.history?.revisions[revision.version - 2] ?? null}
+                previous={plan.revisions[index - 1] ?? null}
               />
-            ))}
+            ))
+            .reverse()}
         </PanelSection>
       )}
       {decisions.length > 0 && (
@@ -274,9 +274,9 @@ function RevisionRow({
   current,
   previous,
 }: {
-  revision: PlanRevision;
+  revision: NumberedRevision;
   current: boolean;
-  previous: PlanRevision | null;
+  previous: NumberedRevision | null;
 }) {
   const [comparing, setComparing] = useState(false);
   const first = revision.version === 1;
