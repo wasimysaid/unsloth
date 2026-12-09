@@ -15,6 +15,43 @@ export interface CodingConversation {
   live?: boolean;
 }
 
+/** Studio's own per-account marks on a chat; native history stays unchanged. */
+export interface CodingChatMeta {
+  /** The user's name for the chat; null shows the native title. */
+  title: string | null;
+  pinned: boolean;
+  archived: boolean;
+  unread: boolean;
+  /** When the user last looked at the chat, in ms. */
+  seen_at: number | null;
+}
+
+/** `seen` stamps `seen_at` with the host's clock. */
+export type CodingChatMetaChange = Partial<
+  Pick<CodingChatMeta, "title" | "pinned" | "archived" | "unread">
+> & { seen?: true };
+
+/** A saved conversation as the chat list reads it. */
+export interface CodingListedConversation extends CodingConversation {
+  meta: CodingChatMeta;
+  /** Last activity in ms; not on the wire yet. */
+  updated_at: number | null;
+}
+
+/** A chat's branch and line counts, when its checkout can be read. */
+export interface CodingChatGit {
+  branch: string | null;
+  additions: number | null;
+  deletions: number | null;
+  /** The checkout is a task worktree the Git plugin made, so it can be removed. */
+  worktree: boolean;
+}
+
+/** The Git plugin's refusal to remove a worktree; the chat is kept. */
+export type CodingChatDeletion =
+  | { ok: true }
+  | { ok: false; code: string; message: string };
+
 export interface CodingProjectDirectory {
   path: string;
   parent: string | null;
@@ -32,7 +69,18 @@ export interface ReviewedPlanSource {
 }
 
 export interface CodingApi {
-  listConversations(): Promise<CodingConversation[]>;
+  listConversations(): Promise<CodingListedConversation[]>;
+  /** Returns the chat's marks after the change. */
+  changeChatMeta(
+    id: string,
+    change: CodingChatMetaChange,
+  ): Promise<CodingChatMeta>;
+  /** Releases the chat and drops it from this account's list. `removeWorktree`
+   * removes its task worktree first; uncommitted work needs `discard`. */
+  deleteChat(
+    id: string,
+    options: { removeWorktree: boolean; discard: boolean },
+  ): Promise<CodingChatDeletion>;
   /** The first request's model, chosen before the conversation existed. */
   createConversation(
     cwd: string | null,

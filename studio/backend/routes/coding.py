@@ -10,6 +10,9 @@ import json
 import os
 import subprocess
 import tempfile
+import time
+import unicodedata
+import uuid
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -18,9 +21,11 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth.authentication import get_current_credential
+from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
 from models.model_load_config import ModelLoadConfig
+from utils.account_context import current_account_id
 from utils.paths import studio_root
 
 
@@ -600,6 +605,32 @@ async def local_branches(path: str = Query(min_length = 1, max_length = 32768)):
     return os.fsdecode(result.stdout).splitlines()
 
 
+class RevealProject(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    path: str = Field(min_length = 1, max_length = 32768)
+
+
+@router.post("/projects/reveal")
+async def reveal_project(body: RevealProject):
+    from hub.services.models.account_access import require_installation_owner
+    from utils.paths.file_manager import file_manager_kind
+    from utils.paths.path_utils import reveal_in_file_manager
+
+    # The file manager opens on the Studio host, so only its owner may open one.
+    require_installation_owner()
+    _project_text(body.path, 32768)
+    if file_manager_kind() is None:
+        raise HTTPException(503, "No file manager is available on this machine")
+    try:
+        await asyncio.to_thread(reveal_in_file_manager, Path(body.path), expect_dir = True)
+    except FileNotFoundError as exc:
+        # A missing desktop opener raises this too, for a folder that exists.
+        if await asyncio.to_thread(os.path.isdir, body.path):
+            raise HTTPException(503, "No file manager is available on this machine") from exc
+        raise HTTPException(404, "That project folder no longer exists.") from exc
+    return {"ok": True}
+
+
 @router.get("/catalog")
 async def catalog(request: Request, cwd: str | None = Query(default = None, min_length = 1, max_length = 32768)):
     # Model choices before any folder is chosen are the host home's effective settings.
@@ -672,8 +703,122 @@ async def project_file(request: Request,
 @router.get("/conversations")
 async def conversations(request: Request, cursor: str | None = Query(default = None, max_length = 16384)):
     page = await _command(request, "list", {"cursor": cursor})
-    return {"conversations": [_conversation_info(info) for info in page["sessions"]],
+    account = current_account_id()
+    metas, deleted = await asyncio.gather(asyncio.to_thread(coding_chats.read, account),
+                                          asyncio.to_thread(coding_chats.deleted, account))
+    return {"conversations": [{**_conversation_info(info), "meta": metas.get(info["id"], coding_chats.DEFAULT_META)}
+                              for info in page["sessions"] if info["id"] not in deleted],
             "next_cursor": page.get("next_cursor")}
+
+
+class ChatMetaChange(BaseModel):
+    """Only the fields a request sends change anything."""
+    model_config = ConfigDict(extra = "forbid", strict = True)
+    title: str | None = None
+    pinned: bool = False
+    archived: bool = False
+    unread: bool = False
+    seen: Literal[True] = True
+
+
+@router.patch("/conversations/{conversation_id}/meta")
+async def change_chat_meta(conversation_id: str, body: ChatMetaChange):
+    if len(conversation_id) > 128 or any(unicodedata.category(char) == "Cc" for char in conversation_id):
+        raise HTTPException(422, "That chat ID is not valid.")
+    changes = body.model_dump(exclude_unset = True)
+    if not changes:
+        raise HTTPException(422, "Send at least one change for this chat.")
+    if changes.get("title") is not None:
+        title = changes["title"].strip()
+        if not 1 <= len(title) <= 160 or any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in title):
+            raise HTTPException(422, "Chat names must be one line of 1 to 160 characters.")
+        changes["title"] = title
+    if changes.pop("seen", False):
+        changes["seen_at"] = time.time_ns() // 1_000_000
+    return await asyncio.to_thread(coding_chats.update, current_account_id(), conversation_id, changes)
+
+
+async def _git_workspace(runtime, conversation_id: str, request: dict) -> dict:
+    operation_id = str(uuid.uuid4())
+    reply = await runtime.command("command", {"conversation_id": conversation_id, "operation_id": operation_id,
+                                              "name": "git-workspace", "tail": json.dumps(request)})
+    if (reply.get("conversation_id"), reply.get("operation_id"), reply.get("outcome")) != (
+            conversation_id, operation_id, "display") or reply.get("clipped"):
+        raise ValueError("incomplete Git workspace result")
+    result = json.loads(reply["text"])
+    if not isinstance(result, dict):
+        raise ValueError("unreadable Git workspace result")
+    return result
+
+
+def _count(value) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+@router.get("/conversations/{conversation_id}/git-summary")
+async def git_summary(request: Request, conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
+    """Best effort for the chat list: null whenever the chat is not hosted or Git cannot be read."""
+    try:
+        runtime = await _runtime(request)
+        workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
+        branch = workspace.get("branch")
+        if branch is not None and not isinstance(branch, str):
+            return None
+        comparison = "task" if workspace.get("base") else "uncommitted"
+        changes = await _git_workspace(runtime, conversation_id, {"op": "changes", "comparison": comparison, "offset": 0})
+    except (CodingRuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"branch": branch, "additions": _count(changes.get("additions")), "deletions": _count(changes.get("deletions")),
+            "worktree": bool(workspace.get("base") and workspace.get("id"))}
+
+
+class ChatDeletion(BaseModel):
+    model_config = ConfigDict(extra = "forbid", strict = True)
+    remove_worktree: bool = False
+    discard: bool = False
+
+
+def _busy(state: dict) -> bool:
+    return bool(state.get("active_request")) or any(
+        request.get("status") in ("queued", "running") for request in state.get("requests") or [])
+
+
+@router.delete("/conversations/{conversation_id}")
+async def delete_conversation(request: Request, body: ChatDeletion,
+                              conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
+    """Releases the chat, removes its task worktree when asked, and drops it from this account's list."""
+    try:
+        runtime = await _runtime(request)
+        try:
+            state = await runtime.command("state", {"conversation_id": conversation_id})
+        except CodingRuntimeError as exc:
+            if exc.code != "not_found":
+                raise
+            state = None
+        if body.remove_worktree and state is None:
+            # Git is reached through the chat's own session.
+            state = await runtime.command("open", {"conversation_id": conversation_id})
+        if state is not None and _busy(state):
+            raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
+        if body.remove_worktree:
+            try:
+                workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
+                if not (workspace.get("base") and workspace.get("id")):
+                    raise HTTPException(409, "This chat has no worktree to remove.")
+                removed = await _git_workspace(runtime, conversation_id,
+                                               {"op": "remove", "id": workspace["id"], "discard": body.discard})
+            except (ValueError, KeyError, TypeError) as exc:
+                raise HTTPException(502, "Studio could not read this chat's worktree.") from exc
+            if removed.get("ok") is not True:
+                # The Git plugin's own refusal, for example uncommitted work; the chat stays.
+                return {"ok": False, "code": str(removed.get("code") or "failed"),
+                        "message": str(removed.get("message") or "The worktree could not be removed.")}
+        if state is not None:
+            await runtime.command("close", {"conversation_id": conversation_id})
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
+    await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
+    return {"ok": True}
 
 
 def _chat_workspaces() -> Path:

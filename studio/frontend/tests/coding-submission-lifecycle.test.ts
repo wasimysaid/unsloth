@@ -473,6 +473,14 @@ function sessionApi(
 ): CodingApi {
   return {
     listConversations: async () => [],
+    deleteChat: async () => ({ ok: true }),
+    changeChatMeta: async () => ({
+      title: null,
+      pinned: false,
+      archived: false,
+      unread: false,
+      seen_at: null,
+    }),
     createConversation,
     openConversation: async (id) => ({ id, cwd: "/saved" }),
     browseProjects: async () => ({

@@ -34,10 +34,8 @@ def saved_row(page, identifier):
 
 
 def header_action(page, name):
-    """A Recents header button. They show while the header is hovered, as chat's do."""
-    button = page.get_by_role("button", name=name, exact=True)
-    button.locator("xpath=..").hover()
-    return button
+    """A button in the Coding chat list's first header."""
+    return page.locator(SAVED).get_by_role("button", name=name, exact=True)
 
 
 def show_sidebar(page):
@@ -100,14 +98,11 @@ def create_conversation(context, base, headers, project, **body):
 
 
 def refresh_saved(page):
-    expect = _expect()
+    """The chat list reads the saved conversations again when the window regains focus."""
     show_sidebar(page)
-    refresh = header_action(page, "Refresh conversations")
-    expect(refresh).to_be_enabled(timeout=60000)
     with page.expect_response(lambda response: urlparse(response.url).path == "/api/coding/conversations"
                               and response.request.method == "GET", timeout=60000):
-        refresh.click()
-    expect(refresh).to_be_enabled(timeout=60000)
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
 
 
 def open_saved(page, base, identifier, *, refresh=False, ready=True):
