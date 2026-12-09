@@ -5,6 +5,7 @@ import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
+import * as approvalModule from "../src/features/coding/approval.ts";
 import type { ChildAttempt } from "../src/features/coding/child-types.ts";
 import type { CodingCommand } from "../src/features/coding/command-types.ts";
 import type {
@@ -43,6 +44,7 @@ const { StatusCardView, duration } = loadWithStubs<typeof StatusCardModule>(
     "lucide-react": new Proxy({}, { get: () => () => null }),
     zustand: { create: () => () => () => ({}) },
     "zustand/middleware": { persist: (store: unknown) => store },
+    "./approval": approvalModule,
     "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
     "./ui": {
       DiffCount: ({

@@ -17,7 +17,7 @@ import { optionKeyAction } from "../src/features/coding/ui/option-keys.ts";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
-const { approvalOptions, approvalTitle, commandWhere, editCounts, editLines } =
+const { approvalOptions, approvalWording, commandWhere, editCounts, editLines } =
   approvalModule;
 const { toApproval } = workspaceModel;
 
@@ -99,7 +99,7 @@ test("a command offers Allow once, Always allow its prefix in Ask mode, and Deny
     "Allow once",
     "Deny",
   ]);
-  assert.equal(approvalTitle(read), "Run this command?");
+  assert.equal(approvalWording(read).question, "Run this command?");
 });
 
 test("a destructive or outside command offers no grant and selects Deny", () => {
@@ -113,7 +113,11 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
   const result = approvalOptions(rm, ask);
   assert.deepEqual(labels(result), ["Allow once", "Deny"]);
   assert.equal(result.selected, 1);
-  assert.equal(approvalTitle(rm), "Delete files outside the project?");
+  assert.deepEqual(approvalWording(rm), {
+    action: "Approve a command",
+    row: "Delete files outside the project",
+    question: "Delete files outside the project?",
+  });
   assert.equal(
     commandWhere(rm, "/home/me/code/studio"),
     "in /home/me/code/studio · outside studio · can't be undone",
@@ -127,7 +131,7 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
     }),
   );
   assert.equal(approvalOptions(look, ask).selected, 1);
-  assert.equal(approvalTitle(look), "Run this command outside the project?");
+  assert.equal(approvalWording(look).question, "Run this command outside the project?");
   assert.equal(
     commandWhere(look, null),
     "in /home/me/code/studio · outside the project",
@@ -144,7 +148,7 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
     "Allow once",
     "Deny",
   ]);
-  assert.equal(approvalTitle(inside), "Delete files?");
+  assert.equal(approvalWording(inside).question, "Delete files?");
 });
 
 test("a file edit is its own kind, with the goal grant only while a goal is active", () => {
@@ -162,7 +166,7 @@ test("a file edit is its own kind, with the goal grant only while a goal is acti
     }),
   );
   assert.equal(edit.kind, "edit");
-  assert.equal(approvalTitle(edit), "Edit download.py?");
+  assert.equal(approvalWording(edit).question, "Edit download.py?");
   assert.deepEqual(labels(approvalOptions(edit, ask)), [
     "Allow this edit",
     "Deny",

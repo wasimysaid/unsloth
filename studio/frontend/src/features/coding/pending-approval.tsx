@@ -19,7 +19,7 @@ import {
   type DiffLine,
   EFFECT_TAG,
   approvalOptions,
-  approvalTitle,
+  approvalWording,
   commandWhere,
   editCounts,
   editLines,
@@ -304,7 +304,7 @@ function ApprovalTitle({
       </span>
     );
   }
-  return approvalTitle(approval);
+  return approvalWording(approval).question;
 }
 
 function ApprovalBody({

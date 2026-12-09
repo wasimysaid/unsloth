@@ -29,6 +29,7 @@ import {
 } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { approvalWording } from "./approval";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
 import type { TodoItem, TodoSnapshot } from "./todos";
@@ -101,25 +102,25 @@ function requestCopy(
   switch (reason.kind) {
     case "approval": {
       const approval = request ? toApproval(request) : null;
-      if (approval?.kind === "command")
+      if (!approval)
         return {
-          action: "Approve a command",
-          title: "Run a command",
-          detail: approval.command,
-          mono: true,
+          action: "Approve a tool call",
+          title: "Approve a tool call",
+          detail: null,
+          mono: false,
         };
-      if (approval?.kind === "edit")
-        return {
-          action: "Approve an edit",
-          title: "Edit a file",
-          detail: approval.path,
-          mono: true,
-        };
+      const wording = approvalWording(approval);
+      const detail =
+        approval.kind === "command"
+          ? approval.command
+          : approval.kind === "edit"
+            ? approval.path
+            : null;
       return {
-        action: "Approve a tool call",
-        title: approval ? `Use ${approval.tool}` : "Approve a tool call",
-        detail: null,
-        mono: false,
+        action: wording.action,
+        title: wording.row,
+        detail,
+        mono: detail !== null,
       };
     }
     case "question":
