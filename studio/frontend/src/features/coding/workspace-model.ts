@@ -25,9 +25,8 @@ import { type TodoSnapshot, latestTodos, todoCounts } from "./todos.ts";
 /** Who raised a request: the chat's own agent or one of its subagents. */
 export type RequestOrigin = "main" | { subagentId: string };
 
-export type WaitKind = "approval" | "question" | "plan" | "goal_blocked";
 export interface WaitReason {
-  kind: WaitKind;
+  kind: "approval" | "question" | "plan" | "goal_blocked";
   from: RequestOrigin;
 }
 
@@ -111,10 +110,9 @@ export function toSubagent(
 
 // Goal
 
-export type GoalCheckStatus = "pending" | "active" | "met";
 export interface GoalCheck {
   text: string;
-  status: GoalCheckStatus;
+  status: "pending" | "active" | "met";
   evidence: string | null;
 }
 interface GoalBase {
@@ -242,7 +240,6 @@ export function toPlan(plan: NativePlan | null | undefined): Plan | null {
 
 // Approval
 
-export type ApprovalEffect = "read_only" | "runs_tests" | "writes" | "deletes";
 interface ApprovalBase {
   /** The native user request id. */
   id: string;
@@ -251,7 +248,7 @@ interface ApprovalBase {
   cwd: string;
   reason: string;
   /** What the command does; not on the wire yet. */
-  effect: ApprovalEffect | null;
+  effect: "read_only" | "runs_tests" | "writes" | "deletes" | null;
   /** Whether it reaches outside the project; not on the wire yet. */
   outsideProject: boolean | null;
 }
@@ -380,7 +377,7 @@ export function toGitSummary(
 
 // Context usage
 
-export const HIGH_CONTEXT_PERCENT = 85;
+const HIGH_CONTEXT_PERCENT = 85;
 export interface ContextUsage {
   used: number;
   window: number;
@@ -455,12 +452,14 @@ export type StatusPill =
 
 export type PanelTab =
   | { kind: "new"; id: string }
-  | { kind: "file"; path: string }
+  /** `path` null is the file browser before a file is open. `line` asks the
+   * file view to reveal that line. */
+  | { kind: "file"; path: string | null; line: number | null }
   | { kind: "changes" }
   | { kind: "agent"; child: ChildIdentity }
   | { kind: "agents" }
   | { kind: "plan" }
-  | { kind: "browser" }
+  | { kind: "browser"; url: string | null }
   | { kind: "terminal" };
 export type PanelTabKind = PanelTab["kind"];
 
@@ -470,7 +469,7 @@ export function panelTabId(tab: PanelTab): string {
     case "new":
       return `new:${tab.id}`;
     case "file":
-      return `file:${tab.path}`;
+      return `file:${tab.path ?? ""}`;
     case "agent":
       return `agent:${childKey(tab.child)}`;
     default:

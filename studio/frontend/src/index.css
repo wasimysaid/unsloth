@@ -76,6 +76,8 @@
 	--coding-hollow: #c4c4c2;
 	--coding-progress-active: #9a9a98;
 	--coding-strip: #ffffff;
+	--coding-panel: var(--background);
+	--coding-panel-bar: #f6f6f5;
 }
 .dark {
 	--coding-amber: #f5b54a;
@@ -94,6 +96,8 @@
 	--coding-hollow: #5c5c5c;
 	--coding-progress-active: #8a8a8a;
 	--coding-strip: #222222;
+	--coding-panel: #1e1e1e;
+	--coding-panel-bar: #1e1e1e;
 }
 @theme inline {
 	--color-coding-amber: var(--coding-amber);
@@ -112,6 +116,53 @@
 	--color-coding-hollow: var(--coding-hollow);
 	--color-coding-progress-active: var(--coding-progress-active);
 	--color-coding-strip: var(--coding-strip);
+	--color-coding-panel: var(--coding-panel);
+}
+
+/* The Coding side panel's tab bar: tabs sized to their title on a tinted bar, the active one a raised pill. */
+[data-coding-panel] .browser-chrome {
+	height: 44px;
+	gap: 4px;
+	padding-inline: 6px;
+	background: var(--coding-panel-bar);
+}
+.dark [data-coding-panel] .browser-chrome {
+	height: 48px;
+	padding-inline: 8px;
+	border-bottom: 1px solid #2a2a2a;
+}
+[data-coding-panel] .browser-tablist {
+	flex: 0 1 auto;
+}
+[data-coding-panel] .browser-tablist [role="tab"] {
+	flex: 0 0 auto;
+	min-width: 0;
+	max-width: 13.75rem;
+	height: 32px;
+	gap: 7px;
+	padding: 0 10px;
+	border-radius: 9px;
+	font-family: var(--font-heading);
+	font-size: 13px;
+	font-weight: 500;
+}
+[data-coding-panel] .browser-tablist [role="tab"] > span {
+	mask-image: none;
+	text-overflow: ellipsis;
+}
+[data-coding-panel] .browser-tablist [role="tab"] button svg {
+	width: 12px;
+	height: 12px;
+}
+[data-coding-panel] .browser-tablist [role="tab"][aria-selected="true"] {
+	padding-right: 6px;
+	background: var(--card);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+.dark [data-coding-panel] .browser-tablist [role="tab"][aria-selected="true"] {
+	border-radius: 10px;
+	background: var(--secondary);
+	box-shadow: none;
 }
 
 /* A filled Button's height (text-sm line, 7px padding, 1px border), for controls beside one. */

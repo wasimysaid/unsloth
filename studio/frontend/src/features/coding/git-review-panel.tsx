@@ -13,6 +13,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FileDiff,
   GitBranchPlus,
   GitCompareArrows,
   LoaderCircle,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import type { PanelView } from "./panel-controller";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -707,3 +709,19 @@ export function GitReviewPanel({
     </div>
   );
 }
+
+export const changesPanel: PanelView<"changes"> = {
+  title: () => "Changes",
+  icon: () => <FileDiff className="size-3.5 shrink-0" />,
+  keepMounted: true,
+  Body: ({ host, active }) =>
+    host.conversation && host.git ? (
+      <GitReviewPanel
+        conversation={host.conversation}
+        workspace={host.git.workspace}
+        visible={active}
+        refreshKey={host.git.refreshKey}
+        onChangeCount={host.git.onChangeCount}
+      />
+    ) : null,
+};

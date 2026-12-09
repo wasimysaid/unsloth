@@ -476,8 +476,9 @@ test("tasks are unknown while reading earlier history", () => {
 
 test("a file or agent opens in one tab; each New tab is its own", () => {
   assert.equal(
-    panelTabId({ kind: "file", path: "a.ts" }),
-    panelTabId({ kind: "file", path: "a.ts" }),
+    panelTabId({ kind: "file", path: "a.ts", line: 4 }),
+    panelTabId({ kind: "file", path: "a.ts", line: null }),
+    "revealing a line reuses the file's tab",
   );
   assert.notEqual(
     panelTabId({ kind: "agent", child: { handle: "h", attempt: 1 } }),

@@ -3,6 +3,7 @@
 
 import { Button } from "@/components/ui/button";
 import { useEffect, useId, useRef, useState } from "react";
+import type { StripView } from "./dock-strips";
 import {
   codingGoalLabel,
   goalActionDisabledReason,
@@ -316,3 +317,5 @@ export function GoalSummary({
     </details>
   );
 }
+
+export const goalStrip: StripView<"goal"> = GoalSummary;

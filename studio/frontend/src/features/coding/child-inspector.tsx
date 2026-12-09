@@ -12,17 +12,18 @@ import {
 } from "./child-types";
 import type { ChildView } from "./child-view";
 import { HistoryEdge } from "./history-edge";
-import { createHistoryScroll, type HistoryScroll } from "./history-scroll";
-import {
-  createTranscriptReader,
-  type TranscriptReader,
-} from "./transcript-reader";
+import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
+import type { PanelView } from "./panel-controller";
 import { DisclosureMemory } from "./tool-report";
 import { TranscriptBlocks } from "./transcript";
 import {
   type TranscriptBlock,
   createTranscriptProjection,
 } from "./transcript-model";
+import {
+  type TranscriptReader,
+  createTranscriptReader,
+} from "./transcript-reader";
 
 /** The delegated brief is long and structured; show its objective, collapsed. */
 function TaskBrief({ text, readingKey }: { text: string; readingKey: string }) {
@@ -381,3 +382,28 @@ export function ChildInspector({ view }: { view: ChildView }) {
     </section>
   );
 }
+
+export const agentPanel: PanelView<"agent"> = {
+  title: (tab, host) => {
+    const state = host.children?.getSnapshot();
+    const child = state?.attempts.find((item) => sameChild(item, tab.child));
+    if (!child) return "Agent";
+    const retried = state?.tabs.some(
+      (other) =>
+        other.handle === child.handle && other.attempt !== child.attempt,
+    );
+    return childDescription(child) + (retried ? ` · Attempt ${child.attempt}` : "");
+  },
+  icon: (tab, host) => {
+    const child = host.children
+      ?.getSnapshot()
+      .attempts.find((item) => sameChild(item, tab.child));
+    return child && !child.historical && !terminalChild(child) ? (
+      <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
+    ) : (
+      <Bot className="size-3.5 shrink-0" />
+    );
+  },
+  Body: ({ host }) =>
+    host.children ? <ChildInspector view={host.children} /> : null,
+};
