@@ -1326,6 +1326,13 @@ def _attach_command_policy(event) -> None:
             continue
         if launch and isinstance(command, str) and isinstance(cwd, str):
             approval["policy"] = classify(command, cwd)
+            approval["where"] = _home_relative(cwd)
+
+
+def _home_relative(path: str) -> str:
+    """A folder as the person reads it, with `~` for this host's home."""
+    home = str(Path.home()).rstrip("/")
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
 
 
 def _attach_turn_elapsed(event) -> None:

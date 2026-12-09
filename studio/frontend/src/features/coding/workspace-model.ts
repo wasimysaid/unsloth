@@ -409,6 +409,8 @@ interface ApprovalBase {
   from: RequestOrigin;
   tool: string;
   cwd: string;
+  /** `cwd` as the person reads it. */
+  where: string;
   reason: string;
   /** What the command does; null when Studio cannot tell. */
   effect: ApprovalEffect | null;
@@ -460,6 +462,7 @@ export function toApproval(request: NativeUserRequest): Approval | null {
     from: requestOrigin(request.source),
     tool: details.tool,
     cwd: details.cwd,
+    where: details.where ?? details.cwd,
     reason: details.reason,
     effect: policy?.effect ?? null,
     outsideProject: policy?.outside_project ?? null,

@@ -141,7 +141,7 @@ export function commandWhere(
   approval: Approval,
   project: string | null,
 ): string {
-  const parts = [`in ${approval.cwd}`];
+  const parts = [`in ${approval.where}`];
   if (approval.outsideProject === true)
     parts.push(
       project ? `outside ${projectName(project)}` : "outside the project",

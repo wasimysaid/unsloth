@@ -158,6 +158,11 @@ test("a destructive or outside command offers no grant and selects Deny", () => 
     commandWhere(rm, "/home/me/code/studio"),
     "in /home/me/code/studio · outside studio · can't be undone",
   );
+  assert.equal(
+    commandWhere({ ...rm, where: "~/code/studio" }, "/home/me/code/studio"),
+    "in ~/code/studio · outside studio · can't be undone",
+    "the folder reads as the backend names it, with ~ for the host's home",
+  );
   // Reading outside the project is amber, but nothing says it can't be undone.
   const look = approval(
     shell("cat ~/notes", {

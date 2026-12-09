@@ -283,6 +283,21 @@ async def test_a_shell_launch_carries_its_command_policy_whatever_else_it_sets(c
 
 
 @pytest.mark.asyncio
+async def test_a_shell_launch_names_its_folder_with_a_tilde_for_the_host_home(coding_app):
+    home = str(Path.home())
+    states = [
+        _approval("shell", {"command": "git status"}, cwd = home + "/code/project"),
+        _approval("shell", {"command": "git status"}, cwd = home),
+        _approval("shell", {"command": "git status"}, cwd = home + "-other/project"),
+        _approval("shell", {"command": "git status"}, cwd = "/work/project"),
+    ]
+    _, observed = await _stream(coding_app, states)
+    assert [event["state"]["user_requests"][0]["approval"]["where"] for event in observed[:4]] == [
+        "~/code/project", "~", home + "-other/project", "/work/project",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_inspecting_or_stopping_a_retained_shell_session_gets_no_command_policy(coding_app):
     states = [
         _approval("shell", {"action": "inspect", "session_id": 3, "yield_time_ms": 10000}),
