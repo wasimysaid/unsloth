@@ -26,7 +26,7 @@ import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
 import { duration } from "./format";
 import { type NativePlan, samePlanContent } from "./plan-types";
-import { PlanCard } from "./plan-card";
+import { PlanCard, PlanRequestChip } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
 import { SubagentRow } from "./subagent-card";
@@ -116,12 +116,14 @@ function UserMessage({
   readingKey,
   nativeEntry,
   clipped = false,
+  chip,
 }: {
   text: string;
   imageCount: number;
   readingKey: string;
   nativeEntry?: string;
   clipped?: boolean;
+  chip?: React.ReactNode;
 }) {
   return (
     <div
@@ -131,7 +133,10 @@ function UserMessage({
     >
       <div className="min-w-0 max-w-[85%] rounded-[18px] bg-muted px-4 py-2.5 text-[15px] leading-6 dark:bg-accent">
         <Bounded text={text}>
-          <p className="whitespace-pre-wrap break-words">{text}</p>
+          <p className="whitespace-pre-wrap break-words">
+            {chip}
+            {text}
+          </p>
         </Bounded>
         {imageCount > 0 && (
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -157,6 +162,7 @@ function UserBlock({
       readingKey={block.key}
       nativeEntry={block.row.id}
       clipped={block.row.clipped}
+      chip={block.mode === "plan" && <PlanRequestChip />}
     />
   );
 }
@@ -531,6 +537,7 @@ const BlockView = memo(function BlockView({
         <div className="min-w-0" data-reading-key={block.key}>
           <PlanCard
             plan={block.plan}
+            version={block.version}
             slot={block.key}
             superseded={block.superseded}
             actions={actions}
@@ -600,6 +607,7 @@ export function TranscriptBlocks({
         <div key={block.key} className="min-w-0" data-reading-key={block.key}>
           <PlanCard
             plan={currentPlan}
+            version={block.kind === "plan" ? block.version : null}
             slot={block.key}
             current
             actions={actionsAt(block.key)}
@@ -615,7 +623,7 @@ export function TranscriptBlocks({
       ))}
       {tailPlan && (
         <div key={tailPlan.id} className="min-w-0">
-          <PlanCard plan={tailPlan} current actions={turnActions} />
+          <PlanCard plan={tailPlan} version={null} current actions={turnActions} />
         </div>
       )}
     </>
