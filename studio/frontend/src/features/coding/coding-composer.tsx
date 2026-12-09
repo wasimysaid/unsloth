@@ -61,6 +61,8 @@ import { useComposerPillFit } from "@/hooks/use-composer-pill-fit";
 import { FollowUpMenu, PendingFollowUps } from "./follow-ups";
 import { FOLLOW_UP_DELIVERIES, useFollowUpDelivery } from "./use-follow-up-delivery";
 import { ComposerDecisionHost, decisionOwnsInput } from "./composer-decisions";
+import { openGoalDraft } from "./goal-draft";
+import { goalPlaceholder } from "./goal";
 import { composerToolbarChips } from "./composer-toolbar";
 import { submitCodingDraft } from "./run-runtime";
 import {
@@ -416,7 +418,12 @@ export function CodingComposer({
       draft.syncText(rest, { start, end });
       close(true);
       commitText(rest, start);
-      run.draftGoal("start");
+      openGoalDraft(run, (objective) => {
+        const prompt = input.current?.value ?? "";
+        const next = prompt.trim() ? `${prompt}\n${objective}` : objective;
+        draft.syncText(next);
+        commitText(next, next.length);
+      });
       return;
     }
     const token = `/${option.name} `;
@@ -715,7 +722,7 @@ export function CodingComposer({
               aria-activedescendant={
                 menu && current ? mentionOptionId(LIST_ID, active ?? 0) : undefined
               }
-              placeholder="Do anything…"
+              placeholder={goalPlaceholder(state) ?? "Do anything…"}
               submitMode={landing ? "none" : "enter"}
               disabled={!canEdit}
               minRows={1}
@@ -826,7 +833,7 @@ export function CodingComposer({
             />
           </div>
           <div className="unsloth-composer-left" ref={pillRowRef} data-pill-compact={pillCompact}>
-            <button
+            {decision?.kind !== "goal_draft" && <button
               type="button"
               aria-label="Attach images"
               title={IMAGE_LIMITS}
@@ -835,7 +842,7 @@ export function CodingComposer({
               onClick={() => files.current?.click()}
             >
               <Paperclip className="size-4.5" aria-hidden="true" />
-            </button>
+            </button>}
             {busy && (
               <FollowUpMenu
                 delivery={followUps.delivery}

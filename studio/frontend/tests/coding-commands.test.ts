@@ -241,6 +241,8 @@ function commandComposer(run: ReturnType<typeof createCodingRun>) {
       ...followUpControls,
       "./composer-decisions": { ComposerDecisionHost: () => null, decisionOwnsInput: () => false },
       "./composer-toolbar": { composerToolbarChips: [] },
+      "./goal-draft": { openGoalDraft: () => {} },
+      "./goal": { goalPlaceholder: () => null },
       "./workspace-model": { composerDecision: () => null },
       "./pending-submission": pendingSubmission,
       "./run-runtime": runRuntime,

@@ -26,7 +26,7 @@ import {
   composerDecision,
   dockStrips,
 } from "@/features/coding/workspace-model";
-import { Command, Paperclip } from "lucide-react";
+import { Command } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { SmokeSection } from "./smoke-coding-harness-main";
 import { runState } from "./tests/helpers/coding-fixtures";
@@ -213,13 +213,6 @@ function DraftComposer({ typed }: { typed: string }) {
       <div className="unsloth-composer-line" data-expanded="true">
         <div ref={setInput} className="contents" />
         <div className="unsloth-composer-left">
-          <button
-            type="button"
-            aria-label="Attach images"
-            className="flex size-8 items-center justify-center rounded-full text-muted-foreground"
-          >
-            <Paperclip className="size-4.5" aria-hidden="true" />
-          </button>
           {composerToolbarChips.map(({ id, Chip }) => (
             <Chip key={id} state={current} run={run} />
           ))}
@@ -317,55 +310,55 @@ export const goalSections: SmokeSection[] = [
   {
     id: "goal-command-menu",
     title: "Commands, with /goal chosen",
-    width: 480,
+    width: 453,
     render: () => <Menu />,
   },
   {
     id: "goal-draft",
     title: "Goal draft in the composer",
-    width: 480,
+    width: 453,
     render: () => <DraftComposer typed={objective} />,
   },
   {
     id: "goal-strip-running",
     title: "Running strip",
-    width: 600,
+    width: 453,
     render: () => <GoalDock initial={running} />,
   },
   {
     id: "goal-card-running",
     title: "Running, opened from the strip",
-    width: 600,
+    width: 453,
     render: () => <GoalDock initial={running} open={true} />,
   },
   {
     id: "goal-card-paused",
     title: "Paused, opened",
-    width: 600,
+    width: 453,
     render: () => <GoalDock initial={paused} open={true} />,
   },
   {
     id: "goal-card-turn-limit",
     title: "Turn limit reached, opened",
-    width: 600,
+    width: 453,
     render: () => <GoalDock initial={turnLimit} open={true} />,
   },
   {
     id: "goal-card-blocked",
     title: "Blocked, opened",
-    width: 600,
+    width: 453,
     render: () => <GoalDock initial={blocked} open={true} />,
   },
   {
     id: "goal-card-verified",
     title: "Verified, opened",
-    width: 600,
+    width: 453,
     render: () => <GoalDock initial={verified} open={true} />,
   },
   {
     id: "goal-transcript-events",
     title: "Goal events in the transcript",
-    width: 600,
+    width: 453,
     render: () => (
       <div className="flex flex-col gap-1">
         <TranscriptBlocks

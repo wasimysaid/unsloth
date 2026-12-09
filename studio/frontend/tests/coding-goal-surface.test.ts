@@ -6,6 +6,8 @@ import {
   draftValues,
   goalButtons,
   goalChangeFromDraft,
+  goalDraftKey,
+  goalPlaceholder,
   goalStatusLine,
   goalStripModel,
 } from "../src/features/coding/goal.ts";
@@ -434,4 +436,83 @@ test("goal rows become goal lines, and the message that started the goal is mark
     true,
     "a kept block picks up its mark",
   );
+});
+
+test("leaving the draft by keyboard keeps a new goal's typed objective as the prompt", () => {
+  const typed = { objective: "Ship it", doneWhen: "Tests pass", maxTurns: 30 };
+  const empty = { ...typed, objective: "" };
+  const key = (name: string, emptyObjectiveStart = false, shift = false) => ({
+    key: name,
+    shift,
+    emptyObjectiveStart,
+  });
+  assert.deepEqual(goalDraftKey(key("Escape"), "start", typed), {
+    kind: "leave",
+    restore: "Ship it",
+  });
+  assert.deepEqual(
+    goalDraftKey(key("Escape"), "edit", typed),
+    { kind: "leave", restore: null },
+    "leaving an edit does not copy the goal into the prompt",
+  );
+  assert.deepEqual(goalDraftKey(key("Escape"), "start", empty), {
+    kind: "leave",
+    restore: null,
+  });
+  assert.deepEqual(goalDraftKey(key("Backspace", true), "start", empty), {
+    kind: "leave",
+    restore: null,
+  });
+  assert.equal(
+    goalDraftKey(key("Backspace"), "start", typed),
+    null,
+    "Backspace in text only deletes",
+  );
+  assert.deepEqual(goalDraftKey(key("Enter"), "start", typed), {
+    kind: "submit",
+  });
+  assert.equal(goalDraftKey(key("Enter", false, true), "start", typed), null);
+});
+
+test("the composer says what typing does while a goal runs or is blocked", () => {
+  const controls = (admitted: GoalAction[]) => ({
+    revision: "r",
+    actions: all.map((action) => ({
+      action,
+      admitted: admitted.includes(action),
+      reason: null,
+    })),
+  });
+  assert.equal(
+    goalPlaceholder(
+      runState({}, { goal: native(), goal_controls: controls(["pause"]) }),
+    ),
+    "Steer the goal or queue a message…",
+  );
+  assert.equal(
+    goalPlaceholder(
+      runState(
+        {},
+        {
+          goal: native({ phase: "blocked", reason: "Needs a token" }),
+          goal_controls: controls(["resume"]),
+        },
+      ),
+    ),
+    "Tell the agent how to continue; sending resumes the goal…",
+  );
+  assert.equal(
+    goalPlaceholder(
+      runState(
+        {},
+        {
+          goal: native({ phase: "blocked", reason: "Needs a token" }),
+          goal_controls: controls([]),
+        },
+      ),
+    ),
+    null,
+    "no resume promise when resuming is refused",
+  );
+  assert.equal(goalPlaceholder(runState()), null);
 });

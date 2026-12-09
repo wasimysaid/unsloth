@@ -308,3 +308,45 @@ export function goalChangeFromDraft(
     ...(values.maxTurns === null ? {} : { max_rounds: values.maxTurns }),
   };
 }
+
+export type GoalDraftKey =
+  /** Back to the ordinary composer; `restore` is text to keep as the prompt. */
+  { kind: "leave"; restore: string | null } | { kind: "submit" };
+
+/** What a key does in the draft. Leaving a new goal keeps its typed
+ * objective as plain prompt text; leaving an edit drops the copy. */
+export function goalDraftKey(
+  key: {
+    key: string;
+    shift: boolean;
+    /** Backspace with the caret at the start of an empty objective. */
+    emptyObjectiveStart: boolean;
+  },
+  action: "start" | "edit",
+  values: GoalDraftValues,
+): GoalDraftKey | null {
+  if (key.key === "Escape")
+    return {
+      kind: "leave",
+      restore:
+        action === "start" && values.objective.trim() ? values.objective : null,
+    };
+  if (key.key === "Backspace" && key.emptyObjectiveStart)
+    return { kind: "leave", restore: null };
+  if (key.key === "Enter" && !key.shift) return { kind: "submit" };
+  return null;
+}
+
+/** The composer's placeholder while a goal runs or waits on the user. */
+export function goalPlaceholder(state: CodingRunState | null): string | null {
+  const goal = state?.native?.goal;
+  if (
+    goalWaiting(goal) &&
+    state &&
+    goalActionDisabledReason(state, "resume") === null
+  )
+    return "Tell the agent how to continue; sending resumes the goal…";
+  if (goal?.phase === "active" && goal.cause !== "restart")
+    return "Steer the goal or queue a message…";
+  return null;
+}

@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ChevronDown, ShieldCheck, Target, X } from "lucide-react";
+import { ChevronDown, ShieldCheck, Target } from "lucide-react";
 import {
   type KeyboardEvent,
   useEffect,
@@ -26,6 +26,7 @@ import {
   draftValues,
   goalActionDisabledReason,
   goalChangeFromDraft,
+  goalDraftKey,
 } from "./goal";
 import type { CodingRun, CodingRunState } from "./run-session";
 import { composerDecision } from "./workspace-model";
@@ -33,16 +34,27 @@ import { composerDecision } from "./workspace-model";
 /** The open draft's values, shared by the input, the toolbar and Start. */
 const drafts = new WeakMap<
   CodingRun,
-  { values: GoalDraftValues; listeners: Set<() => void> }
+  {
+    values: GoalDraftValues;
+    listeners: Set<() => void>;
+    /** Puts text back in the ordinary prompt when a new goal is left. */
+    restore: ((text: string) => void) | null;
+  }
 >();
 
 function draftOf(run: CodingRun) {
   let draft = drafts.get(run);
   if (!draft) {
-    draft = { values: draftValues(null), listeners: new Set() };
+    draft = { values: draftValues(null), listeners: new Set(), restore: null };
     drafts.set(run, draft);
   }
   return draft;
+}
+
+/** Opens a new goal's draft from the composer, which takes back typed text on leaving. */
+export function openGoalDraft(run: CodingRun, restore: (text: string) => void) {
+  draftOf(run).restore = restore;
+  run.draftGoal("start");
 }
 
 function useDraft(run: CodingRun) {
@@ -113,20 +125,35 @@ function GoalDraft({
     },
     [],
   );
-  const close = () => run.draftGoal(null);
+  const leave = (restore: string | null) => {
+    run.draftGoal(null);
+    if (restore !== null) draftOf(run).restore?.(restore);
+  };
   const refusal = goalActionDisabledReason(state, action);
   const busy = state.goalChanging === action;
   const ready = !refusal && !busy && values.objective.trim() !== "";
   const label = action === "start" ? "Start goal" : "Save goal";
-  const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const keys = (
+    event: KeyboardEvent<HTMLTextAreaElement>,
+    objective: boolean,
+  ) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-    } else if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (ready) submit(run, state, action, values);
-    }
+    const outcome = goalDraftKey(
+      {
+        key: event.key,
+        shift: event.shiftKey,
+        emptyObjectiveStart:
+          objective &&
+          values.objective === "" &&
+          event.currentTarget.selectionStart === 0,
+      },
+      action,
+      values,
+    );
+    if (!outcome) return;
+    event.preventDefault();
+    if (outcome.kind === "leave") leave(outcome.restore);
+    else if (ready) submit(run, state, action, values);
   };
   const notice = busy
     ? null
@@ -147,23 +174,18 @@ function GoalDraft({
           <div className="coding-prompt-editor">
             <span
               ref={chip}
-              className="absolute top-2.5 left-[7px] z-10 inline-flex h-5 items-center gap-1 rounded-[6px] pr-0.5 pl-1.5 font-heading text-ui-12p5 font-semibold text-nav-fg coding-wash [&>svg]:size-3"
+              aria-hidden={true}
+              className="pointer-events-none absolute top-2.5 left-[7px] z-10 inline-flex h-5 items-center gap-1 rounded-[6px] px-1.5 font-heading text-ui-12p5 font-semibold text-nav-fg coding-wash [&>svg]:size-3"
             >
-              <Target strokeWidth={2} aria-hidden={true} />
+              <Target strokeWidth={2} />
               goal
-              <button
-                type="button"
-                aria-label="Cancel goal draft"
-                className="grid size-4 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={close}
-              >
-                <X className="size-3" strokeWidth={2} aria-hidden={true} />
-              </button>
             </span>
             <textarea
               ref={objective}
               aria-label={action === "start" ? "Goal" : "Edit goal"}
-              aria-describedby={notice ? noticeId : undefined}
+              aria-describedby={
+                notice ? `${noticeId} ${noticeId}-keys` : `${noticeId}-keys`
+              }
               placeholder="What should the agent keep working on?"
               rows={1}
               maxLength={65536}
@@ -177,17 +199,11 @@ function GoalDraft({
                 focused.current = false;
               }}
               onChange={(event) => change({ objective: event.target.value })}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Backspace" &&
-                  values.objective === "" &&
-                  event.currentTarget.selectionStart === 0
-                ) {
-                  event.preventDefault();
-                  close();
-                } else keys(event);
-              }}
+              onKeyDown={(event) => keys(event, true)}
             />
+            <span id={`${noticeId}-keys`} className="sr-only">
+              Enter starts the goal. Escape goes back to an ordinary message.
+            </span>
             <label className="mr-1.5 mb-1 flex flex-col gap-0.5 rounded-xl px-3 py-2 coding-wash-faint">
               <span className="font-heading text-ui-12 font-medium text-muted-foreground">
                 Done when
@@ -204,7 +220,7 @@ function GoalDraft({
                   focused.current = false;
                 }}
                 onChange={(event) => change({ doneWhen: event.target.value })}
-                onKeyDown={keys}
+                onKeyDown={(event) => keys(event, false)}
               />
             </label>
           </div>,
