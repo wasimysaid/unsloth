@@ -8,6 +8,9 @@ import * as ReactDOM from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as ApprovalModule from "../src/features/coding/pending-approval.tsx";
 import type * as QuestionCardModule from "../src/features/coding/question-card.tsx";
+import * as approvalModule from "../src/features/coding/approval.ts";
+import * as childTypes from "../src/features/coding/child-types.ts";
+import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import * as lucide from "lucide-react";
 import * as questionFlow from "../src/features/coding/question-flow.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
@@ -165,6 +168,20 @@ function harness() {
   };
 }
 
+/** The real numbered option card, as the decisions render it. */
+function optionCard() {
+  return loadWithStubs<Record<string, unknown>>(
+    new URL("../src/features/coding/ui/numbered-option-card.tsx", import.meta.url),
+    {
+      react: React,
+      "react/jsx-runtime": jsxRuntime,
+      "@/lib/utils": { cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") },
+      "lucide-react": lucide,
+    },
+    { relativePassthrough: true },
+  );
+}
+
 function loadQuestionCard() {
   const card = loadWithStubs<typeof QuestionCardModule>(
     new URL("../src/features/coding/question-card.tsx", import.meta.url),
@@ -175,6 +192,7 @@ function loadQuestionCard() {
       "@/components/ui/button": { Button: "button" },
       "lucide-react": lucide,
       "./question-flow": questionFlow,
+      "./ui": optionCard(),
     },
   );
   /** The connected composer pieces, as the composer places them. */
@@ -212,7 +230,7 @@ test("rendered question controls and submission preserve long native IDs, labels
     }));
     assert.doesNotMatch(html, /<form\b/, "the composer's own form is the only form");
     assert.equal(/\bmaxlength=/i.test(html), false, "the textarea must not impose an independent answer cap");
-    assert.equal(html.includes(`value="${label}"`), true);
+    assert.equal(html.includes(`>${label}<`), true, "the option shows its full native label");
     assert.equal(html.includes(freeform), true, "the rendered draft is not clipped or normalized");
     await h.run.answer(target);
     assert.deepEqual(h.calls, [{ id: "conversation", target, answers: input }]);
@@ -692,14 +710,13 @@ test("wrong ACK identity and late replies after reconnect are not acceptance", a
 
 
 test("the composer presents only a host-confirmed approval with the complete effective command", async () => {
-  const composerDecision = loadWithStubs(
-    new URL("../src/features/coding/composer-decision.tsx", import.meta.url),
-    { react: React, "react/jsx-runtime": jsxRuntime },
-  );
   const { PendingApproval } = loadWithStubs<typeof ApprovalModule>(
     new URL("../src/features/coding/pending-approval.tsx", import.meta.url),
-    { react: React, "react/jsx-runtime": jsxRuntime, "@/components/ui/button": { Button: "button" },
-      "lucide-react": { ShieldQuestion: "svg" }, "./composer-decision": composerDecision },
+    { react: React, "react-dom": ReactDOM, "react/jsx-runtime": jsxRuntime,
+      "@/components/ui/button": { Button: "button" }, "@/lib/utils": { cn: (...parts: unknown[]) => parts.filter(Boolean).join(" ") },
+      "lucide-react": lucide, "./api": { alwaysAllowCommand: async () => {} }, "./approval": approvalModule,
+      "./child-types": childTypes, "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+      "./ui": { ...optionCard(), DiffCount: () => null }, "./workspace-model": workspaceModel },
   );
   const h = harness();
   const state = waiting();
@@ -707,7 +724,14 @@ test("the composer presents only a host-confirmed approval with the complete eff
   state.user_request.questions = [{ id: "approve_tool_execution", prompt: "Allow shell?",
     allow_multiple: false, options: [{ label: "Approve", description: "Run the command" },
     {label: "Deny", description: "Decline the command"}] }];
-  const render = () => renderToStaticMarkup(React.createElement(PendingApproval, { state: h.run.getSnapshot(), run: h.run }));
+  const render = () => {
+    const decision = workspaceModel.composerDecision(h.run.getSnapshot());
+    if (decision?.kind !== "approval") return "";
+    return renderToStaticMarkup(React.createElement(PendingApproval, {
+      decision, state: h.run.getSnapshot(), run: h.run, slots: { input: null, action: null },
+      focusOnArrival: false, onReleaseFocus: () => {},
+    }));
+  };
   try {
     await h.start(state);
     assert.equal(render(), "", "an ordinary question cannot impersonate a tool approval");
@@ -756,11 +780,11 @@ test("the composer asks one question at a time with numbered options, paging and
     // Only the first question is asked; the rest wait behind Next.
     assert.match(html, /<h3[^>]*>Which change\?<\/h3>/);
     assert.doesNotMatch(html, /Which checks\?|Anything else\?/);
-    assert.match(html, /data-testid="coding-question-counter">1\/3</);
+    assert.match(html, /1 of 3/);
     assert.match(html, /data-testid="coding-question-next"/);
     assert.doesNotMatch(html, /data-testid="coding-submit-answer"/);
-    assert.doesNotMatch(html, /data-testid="coding-question-back"/);
-    assert.match(html, /type="radio"[^>]*aria-label="Focused"/);
+    assert.doesNotMatch(html, /aria-label="Previous question"/);
+    assert.match(html, /aria-keyshortcuts="1"[^>]*>.*?Focused.*?<\/button>/);
     assert.match(html, /aria-label="Which change\? — Additional or custom answer"/);
     // The answer sits in the composer's own input slot and button place.
     assert.match(html, /<textarea[^>]*class="aui-composer-input unsloth-composer-input/);

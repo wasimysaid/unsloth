@@ -29,6 +29,7 @@ import {
 } from "./question-flow";
 import type { CodingRun } from "./run-session";
 import type { NativeAnswer, NativeQuestion } from "./run-types";
+import { type NumberedOption, NumberedOptionCard } from "./ui";
 
 // A pointer or digit pick on a single-choice page moves on after this beat, so
 // the selection is seen before the next question replaces it.
@@ -52,6 +53,8 @@ interface QuestionWizard {
   back: () => void;
   advance: () => void;
   pick: (label: string, auto: boolean) => void;
+  /** Enter on an option: a single choice is taken and moves on; several move on once any is picked. */
+  confirm: (label: string) => void;
   type: (text: string) => void;
   /** Keyboard routing for the composer shell; ignores everything but answer controls. */
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
@@ -219,16 +222,10 @@ export function useQuestionWizard({
       return;
     // Buttons act on their own Enter/Space; none of them submits a form.
     if (target instanceof HTMLButtonElement) return;
+    // Digits, and Enter on an empty answer, reach the option card first.
     const typed =
       target instanceof HTMLTextAreaElement && target.value.length > 0;
     const modified = event.altKey || event.ctrlKey || event.metaKey;
-    if (/^[1-9]$/.test(event.key) && !modified && !typed) {
-      const option = question.options[Number(event.key) - 1];
-      if (!option) return;
-      event.preventDefault();
-      pick(option.label, true);
-      return;
-    }
     if (event.key === "Enter" && !event.shiftKey && !modified) {
       // Never an implicit submission of the composer's own form.
       event.preventDefault();
@@ -260,6 +257,18 @@ export function useQuestionWizard({
     back,
     advance,
     pick,
+    confirm: (label) => {
+      if (!editable) return;
+      cancelAdvance();
+      if (question.allow_multiple) {
+        if (hasAnswer(answer)) advance();
+        else change(pickOption(question, answer, label));
+        return;
+      }
+      change(pickOption(question, answer, label));
+      if (last) void run.answer(form.target);
+      else go(index + 1);
+    },
     type: (text) => {
       cancelAdvance();
       change({ ...answer, freeform_text: text || null });
@@ -271,7 +280,12 @@ export function useQuestionWizard({
 /** The top of the composer shell while a question is open: prompt and choices. */
 export function QuestionPrompt({ wizard }: { wizard: QuestionWizard }) {
   const { form, question, answer, index, count, ids } = wizard;
-  const pointerPick = useRef(false);
+  const options: NumberedOption[] = question.options.map((option) => ({
+    id: option.label,
+    label: option.label,
+    detail: option.description || null,
+    checked: answer.selected_options.includes(option.label),
+  }));
   return (
     <section
       {...{ [CONTROL]: "" }}
@@ -282,131 +296,67 @@ export function QuestionPrompt({ wizard }: { wizard: QuestionWizard }) {
       data-request-id={form.target.request_id}
       data-subscription={form.target.subscription}
       data-question-page={index + 1}
-      className="mx-1 min-w-0 px-2 pt-1 text-sm"
+      className="min-w-0"
     >
-      <div className="flex min-w-0 items-start gap-2">
-        <MessageCircleQuestionMark
-          aria-hidden="true"
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        />
-        <div className="min-w-0 flex-1">
-          <h3
-            ref={wizard.headingRef}
-            id={ids.heading}
-            tabIndex={-1}
-            className="whitespace-pre-wrap break-words rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {question.prompt}
-          </h3>
-          {question.allow_multiple && question.options.length > 0 && (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Select any that apply.
-            </p>
-          )}
-        </div>
-        {count > 1 && (
-          <div className="flex shrink-0 items-center gap-1">
-            {index > 0 && (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={form.status === "submitting"}
-                data-testid="coding-question-back"
-                className="h-5 px-1.5 text-[11px] text-muted-foreground"
-                onClick={wizard.back}
-              >
-                Back
-              </Button>
-            )}
-            <span
-              className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] leading-4 font-medium text-muted-foreground tabular-nums"
-              aria-label={`Question ${index + 1} of ${count}`}
-              data-testid="coding-question-counter"
-            >
-              {index + 1}/{count}
-            </span>
-          </div>
+      <NumberedOptionCard
+        key={index}
+        headingRef={wizard.headingRef}
+        headingId={ids.heading}
+        icon={<MessageCircleQuestionMark strokeWidth={1.75} />}
+        title={question.prompt}
+        subtitle={
+          question.allow_multiple && question.options.length > 0
+            ? "Select any that apply"
+            : null
+        }
+        pager={
+          count > 1
+            ? {
+                index,
+                total: count,
+                noun: "question",
+                onPrevious: index > 0 ? wizard.back : null,
+                onNext:
+                  !wizard.last && wizard.canAdvance ? wizard.advance : null,
+              }
+            : null
+        }
+        label={question.prompt}
+        options={options}
+        defaultSelected={Math.max(
+          0,
+          options.findIndex((option) => option.checked),
         )}
-      </div>
-      {question.options.length > 0 && (
-        <fieldset
-          disabled={!wizard.editable}
-          className="-mx-2 mt-1.5 grid max-h-[40dvh] min-w-0 gap-0.5 overflow-y-auto overscroll-contain"
-          data-testid="coding-question-options"
-        >
-          <legend className="sr-only">{question.prompt}</legend>
-          {question.options.map((option, optionIndex) => {
-            const checked = answer.selected_options.includes(option.label);
-            const descriptionId = `${ids.answer}-${index}-${optionIndex}`;
-            return (
-              <label
-                key={option.label}
-                onPointerDown={() => {
-                  pointerPick.current = true;
-                }}
-                className={`flex min-h-8 min-w-0 cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 transition-colors has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 pointer-coarse:min-h-11 ${checked ? "bg-muted" : "hover:bg-muted/60"}`}
-              >
-                <input
-                  type={question.allow_multiple ? "checkbox" : "radio"}
-                  name={`${ids.answer}-${index}`}
-                  value={option.label}
-                  aria-label={option.label}
-                  aria-describedby={
-                    option.description ? descriptionId : undefined
-                  }
-                  checked={checked}
-                  className="sr-only"
-                  onChange={() => {
-                    const auto = pointerPick.current;
-                    pointerPick.current = false;
-                    wizard.pick(option.label, auto);
-                  }}
-                  onKeyDown={() => {
-                    pointerPick.current = false;
-                  }}
-                />
-                <span
-                  aria-hidden="true"
-                  className={`grid size-5 shrink-0 place-items-center rounded-full text-xs leading-none font-semibold tabular-nums ${checked ? "bg-foreground text-background" : "bg-muted text-muted-foreground"}`}
-                >
-                  {optionIndex + 1}
-                </span>
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                  <span className="min-w-0 break-words">{option.label}</span>
-                  {option.description && (
-                    <span
-                      id={descriptionId}
-                      className="min-w-0 whitespace-pre-wrap break-words text-xs text-muted-foreground"
-                    >
-                      {option.description}
-                    </span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
-      )}
-      {form.error && (
-        <p role="alert" className="mt-1 break-words text-xs text-destructive">
-          {form.error}
-        </p>
-      )}
-      <output
-        ref={wizard.statusRef}
-        id={ids.status}
-        tabIndex={-1}
-        aria-live="polite"
-        data-testid="coding-answer-status"
-        className={
-          wizard.status
-            ? "mt-1 block rounded text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            : "sr-only"
+        disabled={!wizard.editable}
+        onChoose={(option, via) =>
+          via === "enter"
+            ? wizard.confirm(option.id)
+            : wizard.pick(option.id, true)
         }
       >
-        {wizard.status || "Waiting for your answer"}
-      </output>
+        {form.error && (
+          <p
+            role="alert"
+            className="mx-1.5 break-words text-ui-12 text-destructive"
+          >
+            {form.error}
+          </p>
+        )}
+        <output
+          ref={wizard.statusRef}
+          id={ids.status}
+          tabIndex={-1}
+          aria-live="polite"
+          data-testid="coding-answer-status"
+          className={
+            wizard.status
+              ? "mx-1.5 block rounded text-ui-12 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              : "sr-only"
+          }
+        >
+          {wizard.status || "Waiting for your answer"}
+        </output>
+      </NumberedOptionCard>
     </section>
   );
 }

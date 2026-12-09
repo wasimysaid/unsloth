@@ -51,6 +51,7 @@ export function NumberedOptionCard({
   typing = false,
   disabled = false,
   headingRef,
+  headingId,
   children,
 }: {
   /** A lucide icon element, sized 15px here. */
@@ -72,6 +73,7 @@ export function NumberedOptionCard({
   disabled?: boolean;
   /** The title takes focus through this on arrival. */
   headingRef?: Ref<HTMLHeadingElement>;
+  headingId?: string;
   /** Status and errors under the options. */
   children?: ReactNode;
 }) {
@@ -83,7 +85,13 @@ export function NumberedOptionCard({
     const scope = root.current?.closest<HTMLElement>(KEY_SCOPE) ?? root.current;
     if (!scope) return;
     const onKey = (event: KeyboardEvent) => {
-      const { options, selected, onChoose, typing: held, disabled } = latest.current;
+      const {
+        options,
+        selected,
+        onChoose,
+        typing: held,
+        disabled,
+      } = latest.current;
       const target = event.target;
       if (disabled || event.defaultPrevented || event.isComposing) return;
       // A focused button answers Enter and Space itself.
@@ -105,7 +113,7 @@ export function NumberedOptionCard({
   }, []);
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-2 pb-1">
-      <div className="flex h-6.5 min-w-0 items-center gap-2 pr-0.5 pl-1.5 font-heading">
+      <div className="flex min-h-6.5 min-w-0 items-center gap-2 pr-0.5 pl-1.5 font-heading">
         <span
           className={cn(
             "grid shrink-0 place-items-center [&>svg]:size-3.75",
@@ -116,8 +124,9 @@ export function NumberedOptionCard({
         </span>
         <h3
           ref={headingRef}
+          id={headingId}
           tabIndex={-1}
-          className="min-w-0 truncate rounded text-ui-13p5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 break-words whitespace-pre-wrap rounded text-ui-13p5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {title}
         </h3>

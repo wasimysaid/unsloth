@@ -2,121 +2,453 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import { Button } from "@/components/ui/button";
-import { ShieldQuestion } from "lucide-react";
-import { ComposerDecision } from "./composer-decision";
-import type { DecisionView } from "./composer-decisions";
-import type { CodingRun, CodingRunState } from "./run-session";
+import { cn } from "@/lib/utils";
+import {
+  ArrowUp,
+  Bot,
+  PanelRight,
+  Pencil,
+  Shield,
+  TriangleAlert,
+} from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { alwaysAllowCommand } from "./api";
+import {
+  type ApprovalChoice,
+  type DiffLine,
+  EFFECT_TAG,
+  approvalOptions,
+  approvalTitle,
+  commandWhere,
+  editCounts,
+  editLines,
+  fileFolder,
+  fileName,
+} from "./approval";
+import { childKey } from "./child-types";
+import type { DecisionProps, DecisionView } from "./composer-decisions";
+import { useCodingPanel } from "./panel-controller";
+import type { CodingRunState } from "./run-session";
+import { DiffCount, NumberedOptionCard } from "./ui";
+import { type Approval, approvalDestructive } from "./workspace-model";
 
-function presentInput(input: unknown): string {
-  if (
-    input &&
-    typeof input === "object" &&
-    "command" in input &&
-    typeof input.command === "string" &&
-    Object.keys(input).length === 1
-  ) {
-    // Make invisible control and bidi characters visible in the command a person approves.
-    return input.command.replace(
-      /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,
-      (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"),
-    );
-  }
-  return JSON.stringify(input, null, 2);
-}
-
-export function PendingApproval({
-  state,
-  run,
-}: { state: CodingRunState; run: CodingRun }) {
-  const pending = state.native?.user_request;
-  const details = pending?.approval;
-  if (!details) return null;
-  const form = state.answerForms.find(
-    (item) =>
-      item.target.user_request_id === pending?.id &&
-      item.target.request_id === state.native?.active_request,
+/** Make invisible control and bidi characters visible in a command a person approves. */
+const visible = (command: string) =>
+  command.replace(
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,
+    (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"),
   );
-  if (
-    !form ||
-    form.status === "accepted" ||
-    form.status === "inactive"
-  )
-    return null;
-  const choice = form.question.questions[0];
-  if (!choice) return null;
-  const live =
+
+function liveFor(
+  state: CodingRunState,
+  decision: DecisionProps<"approval">["decision"],
+) {
+  const { target, status } = decision.form;
+  const current = state.answerTarget;
+  return (
     state.connection === "connected" &&
     !state.stopping &&
-    state.answerTarget?.subscription === form.target.subscription &&
-    state.answerTarget?.request_id === form.target.request_id &&
-    state.answerTarget?.user_request_id === form.target.user_request_id &&
-    (form.status === "waiting" || form.status === "error");
-  function respond(label: string) {
-    if (!form || !live) return;
+    current?.subscription === target.subscription &&
+    current?.request_id === target.request_id &&
+    current?.user_request_id === target.user_request_id &&
+    (status === "waiting" || status === "error")
+  );
+}
+
+/** A pending tool approval, answered in the composer: numbered options, or typed text that denies. */
+function ApprovalDecision({
+  decision,
+  state,
+  run,
+  slots,
+  focusOnArrival,
+  onReleaseFocus,
+}: DecisionProps<"approval">) {
+  const { approval, form } = decision;
+  const panel = useCodingPanel();
+  const children = useSyncExternalStore(
+    run.childView.subscribe,
+    run.childView.getSnapshot,
+    run.childView.getSnapshot,
+  );
+  const subagent =
+    approval.from === "main"
+      ? null
+      : (children.attempts.find(
+          (child) =>
+            childKey(child) ===
+            (approval.from as { subagentId: string }).subagentId,
+        ) ?? null);
+  const name = subagent
+    ? subagent.presentation?.agent || subagent.profile || "Subagent"
+    : null;
+  const question = form.question.questions[0];
+  const reason = form.answers[0]?.freeform_text ?? "";
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const live = liveFor(state, decision);
+  const disabled = !live || working || form.status === "submitting";
+  const permissions = state.terminalPermissions;
+  const { options, selected } = approvalOptions(approval, {
+    terminal:
+      permissions?.kind === "ready" ? permissions.permissions.terminal : null,
+    goalActive: state.native?.goal?.phase === "active",
+  });
+
+  const arrived = useRef(focusOnArrival);
+  const release = useRef(onReleaseFocus);
+  release.current = onReleaseFocus;
+  useEffect(() => {
+    if (
+      arrived.current &&
+      (document.activeElement === document.body || !document.activeElement)
+    )
+      heading.current?.focus({ preventScroll: true });
+    const node = heading.current;
+    return () => {
+      if (node && document.activeElement === document.body)
+        release.current(approval.id);
+    };
+  }, [approval.id]);
+
+  const send = async (label: "Approve" | "Deny", text: string | null) => {
+    if (!question) return;
     run.editAnswer(form.target, [
       {
-        question_id: choice.id,
+        question_id: question.id,
         selected_options: [label],
-        freeform_text: null,
+        freeform_text: text,
       },
     ]);
-    void run.answer(form.target);
-  }
+    await run.answer(form.target);
+  };
+  const deny = () => send("Deny", reason.trim() || null);
+  const choose = async (choice: ApprovalChoice) => {
+    if (disabled) return;
+    if (choice === "deny") return void deny();
+    setWorking(true);
+    setError(null);
+    try {
+      if (choice === "always" && approval.kind === "command")
+        await alwaysAllowCommand(approval.cwd, approval.command);
+      if (choice === "edits_until_goal")
+        await run.changePermissions({ allow_edits_until_goal_ends: true });
+      await send("Approve", null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setWorking(false);
+    }
+  };
+  const placeholder =
+    approval.kind === "edit"
+      ? "Or tell the agent what to change…"
+      : `Or tell ${name ?? "the agent"} what to do instead…`;
+  const destructive = approvalDestructive(approval);
+
   return (
-    <ComposerDecision
-      icon={ShieldQuestion}
-      question={details.tool === "shell" ? "Run this command?" : `Allow ${details.tool}?`}
-      testId="coding-tool-approval"
-    >
-      {details.input === null ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          This input is too large to display in full.
-        </p>
-      ) : (
-        <pre
-          aria-label="Proposed action"
-          dir="ltr"
-          className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/60 px-2.5 py-2 font-mono text-xs"
-          tabIndex={0}
-        >
-          {presentInput(details.input)}
-        </pre>
-      )}
-      <div className="space-y-0.5 text-xs text-muted-foreground">
-        {details.reason && <p className="break-words">{details.reason}</p>}
-        <p dir="auto" className="truncate font-mono" title={details.cwd}>
-          {details.cwd}
-        </p>
-      </div>
-      {form.error && (
-        <p role="alert" className="text-xs text-destructive">
-          {form.error}
-        </p>
-      )}
-      <div className="flex flex-wrap justify-end gap-1.5">
-        {choice.options
-          .map((option) => (
-            <Button
-              key={option.label}
+    <div data-testid="coding-tool-approval" data-request-id={approval.id}>
+      <NumberedOptionCard
+        key={approval.id}
+        headingRef={heading}
+        icon={
+          name ? (
+            <span className="grid size-5 place-items-center rounded-md bg-secondary">
+              <Bot strokeWidth={1.75} />
+            </span>
+          ) : destructive ? (
+            <TriangleAlert strokeWidth={1.75} />
+          ) : approval.kind === "edit" ? (
+            <Pencil strokeWidth={1.75} />
+          ) : (
+            <Shield strokeWidth={1.75} />
+          )
+        }
+        tone={destructive ? "amber" : "default"}
+        title={<ApprovalTitle approval={approval} name={name} />}
+        subtitle={
+          approval.kind === "edit" ? (
+            <EditMeta
+              approval={approval}
+              onOpen={() => panel.open({ kind: "file", path: approval.path })}
+            />
+          ) : subagent ? (
+            <button
               type="button"
-              size="sm"
-              variant={option.label === "Approve" ? "primary" : "ghost"}
-              disabled={
-                !live || (details.input === null && option.label !== "Deny")
+              onClick={() =>
+                panel.open({
+                  kind: "agent",
+                  child: { handle: subagent.handle, attempt: subagent.attempt },
+                })
               }
-              title={option.description}
-              onClick={() => respond(option.label)}
+              className="rounded font-medium text-nav-fg hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {option.label === "Approve" ? "Allow once" : option.label}
-            </Button>
-          ))
-          .reverse()}
-      </div>
-    </ComposerDecision>
+              Open agent
+            </button>
+          ) : (
+            "Main agent"
+          )
+        }
+        pager={null}
+        label={approval.kind === "edit" ? "Edit approval" : "Command approval"}
+        body={<ApprovalBody approval={approval} destructive={destructive} />}
+        options={options}
+        defaultSelected={selected}
+        disabled={disabled}
+        onChoose={(option) => void choose(option.id as ApprovalChoice)}
+      >
+        {(error ?? form.error) && (
+          <p role="alert" className="mx-1.5 text-ui-12 text-destructive">
+            {error ?? form.error}
+          </p>
+        )}
+      </NumberedOptionCard>
+      {slots.input &&
+        createPortal(
+          <div className="coding-prompt-editor">
+            <textarea
+              aria-label="Tell the agent what to do instead"
+              placeholder={placeholder}
+              rows={1}
+              disabled={disabled}
+              value={reason}
+              className="aui-composer-input unsloth-composer-input max-h-60 [field-sizing:content] disabled:cursor-not-allowed"
+              onChange={(event) =>
+                question &&
+                run.editAnswer(form.target, [
+                  {
+                    question_id: question.id,
+                    selected_options: [],
+                    freeform_text: event.target.value || null,
+                  },
+                ])
+              }
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.nativeEvent.isComposing
+                )
+                  return;
+                event.preventDefault();
+                if (reason.trim()) void deny();
+              }}
+            />
+          </div>,
+          slots.input,
+        )}
+      {slots.action &&
+        reason.trim() &&
+        createPortal(
+          <Button
+            type="button"
+            size="icon"
+            aria-label="Deny and send"
+            title="Deny and send (Enter)"
+            disabled={disabled}
+            className="aui-composer-send ml-1 size-8 shrink-0 rounded-full"
+            onClick={() => void deny()}
+          >
+            <ArrowUp className="size-4" aria-hidden="true" />
+          </Button>,
+          slots.action,
+        )}
+    </div>
   );
+}
+
+function ApprovalTitle({
+  approval,
+  name,
+}: { approval: Approval; name: string | null }) {
+  if (name && approval.kind === "command")
+    return (
+      <>
+        <span className="font-semibold">{name}</span> wants to run a command
+      </>
+    );
+  if (approval.kind === "edit")
+    return (
+      <>
+        Edit{" "}
+        <span className="font-mono text-ui-12p5">
+          {fileName(approval.path)}
+        </span>
+        ?
+      </>
+    );
+  return approvalTitle(approval);
+}
+
+function EditMeta({
+  approval,
+  onOpen,
+}: { approval: Approval & { kind: "edit" }; onOpen: () => void }) {
+  const counts = editCounts(approval.change, editLines(approval.change));
+  const folder = fileFolder(approval.path);
+  return (
+    <span className="flex items-center gap-2">
+      {folder && <span className="max-w-48 truncate">{folder}</span>}
+      <DiffCount added={counts.added} removed={counts.removed} />
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex h-6.5 items-center gap-1.5 rounded-full bg-secondary px-2.5 font-medium text-foreground hover:bg-chat-icon-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <PanelRight
+          aria-hidden="true"
+          className="size-3.5"
+          strokeWidth={1.75}
+        />
+        Open in panel
+      </button>
+    </span>
+  );
+}
+
+function ApprovalBody({
+  approval,
+  destructive,
+}: { approval: Approval; destructive: boolean }) {
+  const reason = approval.reason && (
+    <p className="mx-1.5 mt-0.5 mb-1 font-sans text-ui-13p5 leading-5 break-words text-nav-fg">
+      {approval.reason}
+    </p>
+  );
+  if (approval.kind === "edit") return <MiniDiff approval={approval} />;
+  if (approval.kind === "tool")
+    return (
+      <>
+        {approval.input === null ? (
+          <p role="status" className="mx-1.5 text-ui-12 text-muted-foreground">
+            This input is too large to display in full.
+          </p>
+        ) : (
+          <pre
+            aria-label="Proposed action"
+            dir="ltr"
+            tabIndex={0}
+            className="mx-1.5 max-h-32 overflow-auto rounded-xl bg-panel-input-surface px-3 py-2.5 font-mono text-ui-12 break-all whitespace-pre-wrap"
+          >
+            {JSON.stringify(approval.input, null, 2)}
+          </pre>
+        )}
+        {reason}
+      </>
+    );
+  const tag = approval.effect ? EFFECT_TAG[approval.effect] : null;
+  return (
+    <>
+      <div
+        className={cn(
+          "mx-1.5 flex items-start gap-2.5 rounded-xl px-3 py-2.5",
+          destructive
+            ? "bg-coding-amber-tint-strong"
+            : "bg-panel-input-surface",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 flex-col gap-0.75">
+          <code
+            aria-label="Command"
+            dir="ltr"
+            className="font-mono text-ui-12p5 leading-[19px] break-all whitespace-pre-wrap"
+          >
+            <span aria-hidden="true" className="text-muted-foreground">
+              ${" "}
+            </span>
+            {visible(approval.command)}
+          </code>
+          <span
+            className={cn(
+              "font-heading text-ui-12",
+              destructive ? "text-coding-amber-text" : "text-muted-foreground",
+            )}
+          >
+            {commandWhere(approval)}
+          </span>
+        </div>
+        {tag && (
+          <span
+            className={cn(
+              "flex h-5.5 shrink-0 items-center rounded-full bg-card px-2 font-heading text-ui-11p5 whitespace-nowrap",
+              destructive
+                ? "font-semibold text-coding-amber-text"
+                : "font-medium text-chat-icon-fg",
+            )}
+          >
+            {tag}
+          </span>
+        )}
+      </div>
+      {reason}
+    </>
+  );
+}
+
+function MiniDiff({ approval }: { approval: Approval & { kind: "edit" } }) {
+  const { change } = approval;
+  // A whole-file write shows its new content; Studio does not read the file it replaces.
+  const rows: DiffLine[] =
+    change.kind === "write"
+      ? change.content
+          .replace(/\n$/, "")
+          .split("\n")
+          .map((text) => ({ kind: "context", text }))
+      : (editLines(change) ?? []);
+  return (
+    <div
+      role="region"
+      aria-label={
+        change.kind === "write" ? "New file content" : "Proposed change"
+      }
+      tabIndex={0}
+      dir="ltr"
+      className="mx-1.5 max-h-60 overflow-auto rounded-xl bg-coding-panel py-1.5 font-mono text-ui-11p5 leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {rows.map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: diff rows have no identity beyond their position
+        <div
+          key={index}
+          className={cn(
+            "flex min-w-max",
+            line.kind === "removed" && "bg-[rgb(229_72_77/0.09)]",
+            line.kind === "added" && "bg-[rgb(23_184_139/0.10)]",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "w-6 shrink-0 text-center",
+              line.kind === "removed"
+                ? "text-coding-red-text"
+                : "text-coding-green-text",
+            )}
+          >
+            {line.kind === "removed" ? "−" : line.kind === "added" ? "+" : ""}
+          </span>
+          <span className="sr-only">
+            {line.kind === "removed"
+              ? "Removed: "
+              : line.kind === "added"
+                ? "Added: "
+                : ""}
+          </span>
+          <span className="pr-3 whitespace-pre text-foreground">
+            {line.text}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function PendingApproval(props: DecisionProps<"approval">) {
+  return <ApprovalDecision key={props.decision.approval.id} {...props} />;
 }
 
 export const approvalDecision: DecisionView<"approval"> = {
   Component: PendingApproval,
-  ownsInput: false,
+  ownsInput: true,
 };
