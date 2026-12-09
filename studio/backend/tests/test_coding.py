@@ -76,6 +76,8 @@ def coding_app(monkeypatch, tmp_path):
     ("GET", "/conversations/known-id/commands/command-op", None),
     ("POST", "/conversations/known-id/commit-message", {"comparison": "task"}),
     ("GET", "/conversations/known-id/children/agent-exact/attempts/1", None),
+    ("POST", "/conversations/known-id/children/agent-exact/attempts/1/messages", {"text": "Check the fixture."}),
+    ("POST", "/conversations/known-id/children/agent-exact/attempts/1/stop", None),
 ])
 async def test_every_surface_requires_existing_studio_auth(coding_app, method, path, body):
     app, _ = coding_app
@@ -407,7 +409,7 @@ async def test_goal_commands_preserve_native_admission_identity_and_refusals(cod
 
 
 @pytest.mark.asyncio
-async def test_child_inspection_forwards_exact_attempt_and_native_cut_without_controls(coding_app):
+async def test_child_inspection_forwards_exact_attempt_and_native_cut(coding_app):
     app, headers = coding_app
     calls = []
     outcome = {"handle": "agent-exact", "attempt": 1, "status": "completed", "result": "earlier result", "error": None}
@@ -439,13 +441,57 @@ async def test_child_inspection_forwards_exact_attempt_and_native_cut_without_co
         for journal in ["child", {"child": ""}, {"child": "agent-exact", "private": True}, {"child": "x" * 129}]:
             response = await client.post(prefix + "/entries", json = {"cut": {"journal": journal, "leaf": None}})
             assert response.status_code == 422
-        for action in ["launch", "continue", "steer", "stop"]:
+        for action in ["launch", "continue", "steer"]:
             response = await client.post(prefix + "/children/agent-exact/attempts/1/" + action)
             assert response.status_code == 404
     assert calls == [
         ("child_detail", {"conversation_id": "exact-conversation", "handle": "agent-exact", "attempt": 1}),
         ("read_entries", {"conversation_id": "exact-conversation", "cut": cut, "anchor": "latest", "max_entries": 100, "max_bytes": 262144}),
         ("child_detail", {"conversation_id": "exact-conversation", "handle": "agent-exact", "attempt": 3}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_person_messages_or_stops_exactly_one_running_subagent(coding_app):
+    app, headers = coding_app
+    calls = []
+    control = {"agent-live": "accepted", "agent-done": "terminal", "agent-closing": "finalizing", "agent-old": "attempt_changed"}
+    class RecordingRuntime(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            assert expected_generation == 1
+            calls.append((method, params))
+            if params["handle"] == "agent-unknown":
+                raise CodingRuntimeError("not_found", "Subagent was not found.")
+            state = control[params["handle"]]
+            return {"conversation_id": params["conversation_id"], "handle": params["handle"], "attempt": params["attempt"],
+                    "control": state, "current_attempt": 3 if state == "attempt_changed" else None}
+    app.state.coding_runtime = RecordingRuntime()
+    prefix = "/api/coding/conversations/exact-conversation/children"
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        sent = await client.post(prefix + "/agent-live/attempts/2/messages", json = {"text": "Check the fixture first."})
+        assert sent.status_code == 202
+        assert sent.json()["control"] == "accepted"
+        stopped = await client.post(prefix + "/agent-live/attempts/2/stop")
+        assert stopped.status_code == 202
+        assert stopped.json()["control"] == "accepted"
+        for handle, words in (("agent-done", "already finished"), ("agent-closing", "finishing"), ("agent-old", "started again")):
+            for action, body in (("messages", {"text": "Too late."}), ("stop", None)):
+                refused = await client.post(f"{prefix}/{handle}/attempts/1/{action}", json = body)
+                assert refused.status_code == 409, (handle, action)
+                assert words in refused.json()["detail"]
+        missing = await client.post(prefix + "/agent-unknown/attempts/1/stop")
+        assert missing.status_code == 404
+        before = len(calls)
+        for body in ({"text": ""}, {"text": "  \n"}, {"text": "x" * 65537}, {"text": "ok", "attempt": 1}, {}):
+            assert (await client.post(prefix + "/agent-live/attempts/2/messages", json = body)).status_code == 422, body
+        for attempt in ("0", "4294967296", "latest"):
+            assert (await client.post(prefix + f"/agent-live/attempts/{attempt}/stop")).status_code == 422
+        unpinned = await client.post(prefix + "/agent-live/attempts/2/stop", headers = {"X-Mimir-Runtime-Generation": ""})
+        assert unpinned.status_code == 422
+        assert len(calls) == before, "invalid input never reaches the agent"
+    assert calls[:2] == [
+        ("message_child", {"conversation_id": "exact-conversation", "handle": "agent-live", "attempt": 2, "text": "Check the fixture first."}),
+        ("stop_child", {"conversation_id": "exact-conversation", "handle": "agent-live", "attempt": 2}),
     ]
 
 
