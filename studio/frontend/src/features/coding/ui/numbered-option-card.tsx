@@ -3,7 +3,14 @@
 
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { type OptionChoice, optionKeyAction } from "./option-keys";
 
 export type NumberedOption = {
@@ -78,6 +85,7 @@ export function NumberedOptionCard({
   children?: ReactNode;
 }) {
   const [selected, setSelected] = useState(defaultSelected);
+  const details = useId();
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef({ options, selected, onChoose, typing, disabled });
   latest.current = { options, selected, onChoose, typing, disabled };
@@ -159,6 +167,12 @@ export function NumberedOptionCard({
               <button
                 type="button"
                 aria-keyshortcuts={String(index + 1)}
+                aria-label={
+                  typeof option.label === "string" ? option.label : undefined
+                }
+                aria-describedby={
+                  option.detail ? `${details}-${index}` : undefined
+                }
                 aria-pressed={option.checked}
                 onClick={() => onChoose(option, "pointer")}
                 className="flex min-h-10 min-w-0 flex-1 items-center gap-2.75 rounded-md pr-2.5 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -177,7 +191,10 @@ export function NumberedOptionCard({
                 <span className="min-w-0 shrink-0 truncate whitespace-nowrap text-ui-14 font-semibold text-foreground">
                   {option.label}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-ui-12p5 text-muted-foreground">
+                <span
+                  id={`${details}-${index}`}
+                  className="min-w-0 flex-1 truncate text-ui-12p5 text-muted-foreground"
+                >
                   {option.detail}
                 </span>
                 {(isSelected || escHint) && (

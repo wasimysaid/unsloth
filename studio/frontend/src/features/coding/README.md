@@ -147,9 +147,13 @@ The current plan reads as an unboxed document in reply typography under a quiet
 `Plan · status` label. A long plan previews to a viewport-bounded height (fading out
 with an alpha mask) and unfolds with **Show full plan**; its complete Markdown is
 always in the document, and keyboard focus inside the fold unfolds it. Copy and the
-turn's reply actions sit beneath it. The composer asks for a decision with three
-vertically stacked actions. Saving dismisses the question and leaves a collapsed
-control to resume implementation. Earlier plans and saved lifecycle rows are
+turn's reply actions sit beneath it. The composer asks for a decision on the
+numbered option card (see Composer decisions): 1 Implement, 2 Implement with fresh
+context (with Change model), 3 Save and stop. The design's "Keep planning" has no
+native decision, so the third answer is named by what it does; typing a message in
+the prompt below is the feedback path. While the plan cannot be decided the card
+shows the reason and no options. Saving dismisses the question and leaves a
+collapsed control to resume implementation. Earlier plans and saved lifecycle rows are
 inspection-only one-line records (`Plan`, name, lifecycle) that open to the full
 plan, without actionable controls. Clipping is disclosed.
 
@@ -184,17 +188,19 @@ Stable selectors: `coding-plan-decision`, `coding-current-plan`, `coding-histori
 The authoritative `state.user_request` supplies question IDs, prompts, native option
 labels/descriptions, and single/multiple selection. The open question is asked
 inside the composer shell (`question-card.tsx`, `question-flow.ts`), one question
-per page: the prompt and its numbered options (radio/checkbox inputs) at the top
-of the shell, with an `n/N` counter and Back when there are several; the typed
-answer in the composer's own input slot (same look and place); Next / Submit
-answer where Send sits. The composer's toolbar, model picker and Stop stay where
-they are. The ordinary prompt and its draft stay mounted but hidden, so the
-draft is untouched by answering. Tool approvals keep their own composer prompt.
+per page on the numbered option card: the prompt and its numbered options (a
+picked option's number is filled; `aria-pressed` on multiple choice), with an
+`n of N` pager when there are several; the typed answer in the composer's own
+input slot; Next / Submit answer where Send sits. The composer's toolbar, model
+picker and Stop stay where they are. The ordinary prompt and its draft stay
+mounted but hidden, so the draft is untouched by answering.
 
 There is no nested form: every control is an explicit button, and Enter is routed
 (newline with Shift) and never submits the composer form. Digits 1–9 pick an
 option unless text is being typed; a pointer or digit pick on a single-choice page
-moves to the next page, the last page never submits by itself. Escape goes back.
+moves to the next page, the last page never submits by itself. Enter on an empty
+answer takes the selected option and moves on (or submits on the last page).
+Escape goes back.
 While simply waiting there is no visible status line (the text stays available to
 assistive technology); submitting, unconfirmed and error states are shown in the
 shell. A newly asked question focuses its heading only while following latest
@@ -227,10 +233,41 @@ replays an answer.
 
 Evidence selectors: `coding-question-card` (the question section, with native
 `data-question-id`, `data-request-id`, `data-subscription`, `data-question-page`),
-`coding-question-counter`, `coding-question-back`, `coding-question-next`,
+`coding-question-next`,
 `coding-submit-answer`, `coding-answer-status`, `coding-question-answer` and
 `coding-question-chip`. The question leaves the composer when its accepted native
 transcript row is visible; no optimistic or duplicate answer row is added.
+
+## Composer decisions and approvals
+
+Approvals, the plan decision and questions render on one card at the top of the
+composer shell (`ui/numbered-option-card.tsx`), from `composerDecision(state)` in
+`workspace-model.ts`. Digits choose an option, Enter the selected one, Esc the
+cancel option and the arrows move the selection, from anywhere in the composer
+shell while the focused input is empty; once it holds text the keys type.
+
+A tool approval (`pending-approval.tsx`, logic in `approval.ts`) owns the composer
+input. Typing there and pressing Enter (or the send button) denies the call with the
+text, which reaches the model as the user's reason. The Studio backend adds
+`approval.policy {effect, outside_project, always_allow}` to a pending terminal
+command: the effect tag (Read-only, Runs tests, Writes, Deletes files) shows only
+when Studio can tell. A deletion or a command outside the project is amber, selects
+Deny, and offers no grant; "can't be undone" shows only for a deletion or a write
+outside the project. "Always allow `<prefix>`" adds the backend's prefix to the
+project's allowlist (`POST /api/coding/command-allowlist`) and then allows the call.
+It is offered only in the Ask terminal mode, the only mode the allowlist changes.
+A file edit (`edit_file`, `write_file`, raised while "Ask before edits" is on) shows
+the file, its folder, `+/−` for a single replacement and a mini diff built from the
+tool input (no line numbers: Studio does not read the file), with Open in panel.
+"Allow edits until the goal ends" shows only while a goal is active.
+
+The permissions pill (`terminal-permission-pill.tsx`) reads and changes
+`GET/PUT /api/coding/conversations/{id}/permissions`
+(`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
+then "Ask before edits", else the terminal mode.
+
+Stable selectors: `coding-tool-approval` (with `data-request-id`),
+`coding-plan-decision`, `coding-plan-fresh-model`, `coding-question-card`.
 
 ## Concurrent conversations and overlap (#247)
 
