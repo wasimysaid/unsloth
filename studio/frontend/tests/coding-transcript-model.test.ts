@@ -193,15 +193,16 @@ test("a call the person denied or a plugin refused reads as such, not as a failu
   const plain = ended("a", "The user denied this tool call.");
   const said = ended("b", "The user denied this tool call and said: use the test fixture instead");
   const blocked = ended("c", "Tool execution denied: Writes outside the project are off.");
+  const unlaunched = ended("e", "Shell launch refused: This command was not checked under the current terminal permissions. Run it again.");
   const broken = ended("d", "exit status 2");
-  const items = [plain, said, blocked, broken].map((row) => ({
+  const items = [plain, said, blocked, unlaunched, broken].map((row) => ({
     kind: "tool" as const,
     key: row.id,
     row,
     child: null,
   }));
   const summary = summarizeActivity(items);
-  assert.equal(summary.text, "Ran 1 command · 2 denied · 1 refused · 1 failed");
+  assert.equal(summary.text, "Ran 1 command · 2 denied · 2 refused · 1 failed");
   assert.equal(summary.failed, 1);
   const words = (row: CodingRow) => {
     const no = declined(row.tool as NonNullable<CodingRow["tool"]>);
@@ -215,6 +216,10 @@ test("a call the person denied or a plugin refused reads as such, not as a failu
   assert.deepEqual(words(blocked), {
     label: "Refused",
     sentence: "Refused without asking: Writes outside the project are off.",
+  });
+  assert.deepEqual(words(unlaunched), {
+    label: "Refused",
+    sentence: "Refused without asking: This command was not checked under the current terminal permissions. Run it again.",
   });
   assert.equal(words(broken), null);
   // A lone denied command is named by what happened to it.

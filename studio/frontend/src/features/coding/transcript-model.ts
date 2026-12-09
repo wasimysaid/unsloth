@@ -232,6 +232,7 @@ const DECLINED: [prefix: string, by: Declined["by"], hasReason: boolean][] = [
   ["The user denied this tool call and said: ", "you", true],
   ["The user denied this tool call.", "you", false],
   ["Tool execution denied: ", "plugin", true],
+  ["Shell launch refused: ", "plugin", true],
 ];
 export function declined(tool: NonNullable<CodingRow["tool"]>): Declined | null {
   if (tool.status !== "failed") return null;
