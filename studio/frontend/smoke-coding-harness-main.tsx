@@ -13,6 +13,7 @@ import { approvalSections } from "./smoke-coding-harness-approvals";
 import { browserSections } from "./smoke-coding-harness-browser";
 import { filesSections } from "./smoke-coding-harness-files";
 import { panelSections } from "./smoke-coding-harness-panel";
+import { planSections } from "./smoke-coding-harness-plan";
 import { primitiveSections } from "./smoke-coding-harness-primitives";
 import { chatListSections } from "./smoke-coding-harness-sidebar";
 import { statusSections } from "./smoke-coding-harness-status";
@@ -33,6 +34,7 @@ const sections: SmokeSection[] = [
   ...approvalSections,
   ...chatListSections,
   ...browserSections,
+  ...planSections,
 ];
 
 if (new URLSearchParams(location.search).get("theme") === "dark") {

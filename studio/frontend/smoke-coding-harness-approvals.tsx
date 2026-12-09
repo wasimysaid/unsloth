@@ -7,6 +7,7 @@
 import { childKey } from "@/features/coding/child-types";
 import { createChildView } from "@/features/coding/child-view";
 import { ComposerFooter } from "@/features/coding/composer-footer";
+import { composerToolbarChips } from "@/features/coding/composer-toolbar";
 import {
   ComposerDecisionHost,
   decisionOwnsInput,
@@ -109,13 +110,14 @@ function useFixtureRun(initial: CodingRunState) {
       answer: async () => {},
       changePermissions: async () => {},
       decidePlan: async () => {},
+      setMode: async () => {},
     } as unknown as CodingRun;
   });
   return { state, run };
 }
 
 /** The composer shell as the Coding composer lays it out, with its input and action slots. */
-function Composer({
+export function Composer({
   initial,
   from,
 }: { initial: CodingRunState; from?: "subagent" }) {
@@ -165,6 +167,9 @@ function Composer({
           >
             <Paperclip className="size-4.5" aria-hidden="true" />
           </button>
+          {composerToolbarChips.map(({ id, Chip }) => (
+            <Chip key={id} state={state} run={run} />
+          ))}
         </div>
         <div className="aui-composer-action-wrapper flex min-w-0 shrink items-center gap-1">
           <span className="px-2.5 font-heading text-ui-13p5 font-medium">
@@ -291,36 +296,6 @@ export const approvalSections: SmokeSection[] = [
             questions: [approvalQuestion],
           },
           { goal: { phase: "active" } as NativeState["goal"] },
-        )}
-      />
-    ),
-  },
-  {
-    id: "plan-decision",
-    title: "Plan decision",
-    width: 712,
-    render: () => (
-      <Composer
-        initial={runState(
-          {},
-          {
-            configuration: {
-              provider: "local",
-              model: "model",
-              reasoning: null,
-              mode: "plan",
-            },
-            plan: {
-              id: "plan-1",
-              name: "GGUF export for merged LoRA checkpoints",
-              path: "plan.md",
-              markdown: "# Plan",
-              status: "review_pending",
-              revision: "r2",
-              clipped: false,
-              action_disabled_reason: null,
-            },
-          },
         )}
       />
     ),
