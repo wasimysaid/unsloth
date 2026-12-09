@@ -94,7 +94,6 @@ export interface NativeGoalEvent {
     | "round_limit"
     | "verified"
     | "alternative_accepted";
-  at: string;
   /** Indexes into `goal.done_when` this change's review found met first. */
   newly_met: number[];
   /** The goal as this change left it. */
@@ -271,6 +270,8 @@ export interface CodingRow {
   child?: ChildAttempt;
   text?: string;
   entry_id?: string | null;
+  /** When its journal entry was saved; null while live, absent on fragments and placeholders. */
+  at?: string | null;
   request_id?: string | null;
   clipped?: boolean;
   historical?: boolean;

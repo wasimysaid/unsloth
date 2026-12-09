@@ -620,7 +620,6 @@ test("subagents restored as running from history are not shown as running", () =
     ["unknown", "failed"],
   );
   assert.equal(view.status.kind, "idle");
-  assert.equal(view.subagents[0].startedAt, null);
   assert.equal(view.subagents[0].permissions, null);
 });
 

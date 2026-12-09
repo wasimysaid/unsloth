@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import type { PanelView } from "./panel-controller";
+import { clockTime } from "./goal";
 import { PanelEmpty } from "./panel-empty";
 import { InlineCode } from "./plan-card";
 import {
@@ -142,13 +143,14 @@ function PlanView({ plan }: { plan: Plan }) {
   );
 }
 
-/** "Step 2 of 4 · v2 approved by you" while building; what the plan holds before. */
+/** "Step 2 of 4 · v2 approved by you at 10:24" while building; what the plan holds before. */
 function PlanStanding({ plan }: { plan: Plan }) {
   const progress = plan.progress;
+  const approvedTime = clockTime(plan.approvedAt);
   const approved =
     plan.version !== null &&
     (plan.status === "building" || plan.status === "done")
-      ? `v${plan.version} approved by you`
+      ? `v${plan.version} approved by you${approvedTime ? ` at ${approvedTime}` : ""}`
       : null;
   const steps = plan.steps?.length ?? 0;
   const files = plan.document.files;
@@ -278,6 +280,10 @@ function RevisionRow({
 }) {
   const [comparing, setComparing] = useState(false);
   const first = revision.version === 1;
+  // Feedback's time when it led to this revision, else when it was proposed.
+  const time = clockTime(
+    revision.feedback ? revision.feedbackAt : revision.at,
+  );
   return (
     <div
       className="flex min-w-0 gap-2.5 py-1.5"
@@ -302,17 +308,26 @@ function RevisionRow({
         >
           {first ? "First draft" : (revision.feedback ?? "Revised")}
         </span>
-        {previous && (
+        {(previous || time) && (
           <span className="text-ui-12 text-muted-foreground">
-            {revision.feedback && "Your feedback · "}
-            <button
-              type="button"
-              aria-expanded={comparing}
-              onClick={() => setComparing((open) => !open)}
-              className="rounded text-nav-fg underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {comparing ? "Hide changes" : `Compare with v${previous.version}`}
-            </button>
+            {[revision.feedback && "Your feedback", time]
+              .filter(Boolean)
+              .join(" · ")}
+            {previous && (
+              <>
+                {(revision.feedback || time) && " · "}
+                <button
+                  type="button"
+                  aria-expanded={comparing}
+                  onClick={() => setComparing((open) => !open)}
+                  className="rounded text-nav-fg underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {comparing
+                    ? "Hide changes"
+                    : `Compare with v${previous.version}`}
+                </button>
+              </>
+            )}
           </span>
         )}
         {comparing && previous && (

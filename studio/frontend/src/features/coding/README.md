@@ -209,10 +209,13 @@ n steps · Implement" once its card has scrolled up out of view; while it is
 built, "Building · current step · progress · 2/4" opens the Plan tab.
 
 **The Plan tab** (`panel-plan.tsx`) shows the title with Ready, Building, Done or
-Abandoned; while building, progress and "Step 2 of 4 · v2 approved by you"; the
-steps with their status, file and "in progress"; the revisions newest first with
-the feedback that caused each and **Compare with v1** (a line diff of the two
-records); and "Decided along the way".
+Abandoned; while building, progress and "Step 2 of 4 · v2 approved by you at 10:24"
+(the first accepting record's `at`); the steps with their status, file and "in
+progress"; the revisions newest first with the feedback that caused each, its time
+("Your feedback · 10:20", else when the revision was proposed) and **Compare with
+v1** (a line diff of the two records); and "Decided along the way". Times come only
+from saved rows' `at`; a live row's is null and hides the time. Steps show no time:
+the task list carries none.
 
 One plan identity reads in one place. Mimir records each lifecycle step (saved,
 accepted, implementing, implemented) as another plan entry, often under a new
@@ -632,9 +635,11 @@ verified; one without it reads "Goal ended". `goal.ts` derives what each phase s
 Reopening never resumes work, Pause is not Stop, and Clear does not delete history.
 
 Goal changes arrive as transcript rows (`kind:"goal"`, `goal_event`) with empty text.
-`goal-events.ts` writes each as one quiet line with its time (started, edited by you,
-paused, resumed, check met, blocked, alternative accepted, turn limit reached,
-verified, cleared), and marks the user's message that started a goal with a `goal`
+`goal-events.ts` writes each as one quiet line (started, edited by you, paused,
+resumed, check met, blocked, alternative accepted, turn limit reached, verified,
+cleared) with the row's `at`, the time its entry was saved; a live row has none and
+shows no time. A met check in the running or paused card shows the time of the saved
+change whose review met it (`checkTimes`, matched by the check's text). It marks the user's message that started a goal with a `goal`
 chip: the harness runs the objective as that message, next to the `started` row.
 
 `POST /conversations/{id}/goal` forwards `{revision, action, objective?, done_when?,

@@ -92,8 +92,6 @@ export interface Subagent {
   model: string | null;
   tokens: number | null;
   elapsedMs: number | null;
-  /** Not on the wire yet. */
-  startedAt: number | null;
   /** Permission profile label ("Read-only"); not on the wire yet. */
   permissions: string | null;
 }
@@ -126,7 +124,6 @@ export function toSubagent(child: ChildAttempt): Subagent {
     // Zero is what Mimir reports for a run it has not measured, such as one restored after a restart.
     tokens: presentation?.tokens || null,
     elapsedMs: presentation?.elapsed_ms || null,
-    startedAt: null,
     permissions: null,
   };
 }
@@ -217,7 +214,6 @@ export const summarySubagents = (summary: ConversationSummary): Subagent[] => {
       model: null,
       tokens: null,
       elapsedMs: null,
-      startedAt: null,
       permissions: null,
     }),
   );
@@ -380,6 +376,8 @@ export interface Plan {
   progress: PlanProgress | null;
   /** Revisions oldest first, and what the user decided while it was planned. */
   history: PlanHistory | null;
+  /** When the user approved the current text; null when unknown. */
+  approvedAt: string | null;
   native: NativePlan;
 }
 
@@ -425,6 +423,7 @@ export function toPlan(
     document,
     progress: statuses ? planProgress(statuses) : null,
     history,
+    approvedAt: current?.approvedAt ?? null,
     native: plan,
   };
 }

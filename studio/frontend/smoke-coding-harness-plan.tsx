@@ -116,10 +116,16 @@ const heldWrite: CodingRow = {
     display_kind: "file_change",
   },
 };
-const planRow = (id: string, record: NativePlan): CodingRow => ({
+const at = (time: string) => `2026-12-01T${time}:00.000Z`;
+const planRow = (
+  id: string,
+  record: NativePlan,
+  time: string | null = null,
+): CodingRow => ({
   id,
   kind: "plan",
   text: "",
+  at: time && at(time),
   plan: record,
 });
 
@@ -128,20 +134,23 @@ const rows: CodingRow[] = [
     id: "ask",
     kind: "user",
     request_id: "first",
+    at: at("10:11"),
     text: "Add GGUF export for merged LoRA checkpoints",
   },
   {
     id: "quant",
     kind: "user",
     request_id: "first",
+    at: at("10:11"),
     text: "q4_k_m",
     answer: { request_id: "first", user_request_id: "quant", answers: [] },
   },
-  planRow("v1", plan(draft, "review_pending")),
+  planRow("v1", plan(draft, "review_pending"), "10:12"),
   {
     id: "feedback",
     kind: "user",
     request_id: "plan-request",
+    at: at("10:20"),
     text: "Use the llama.cpp converter instead of writing our own",
   },
   ...[
@@ -156,7 +165,7 @@ const rows: CodingRow[] = [
     "pyproject.toml",
   ].map(read),
   heldWrite,
-  planRow("v2", plan(revised, "review_pending")),
+  planRow("v2", plan(revised, "review_pending"), "10:21"),
 ];
 
 export const planning = (status: NativePlan["status"]) =>
@@ -165,7 +174,7 @@ export const planning = (status: NativePlan["status"]) =>
       rows:
         status === "review_pending"
           ? rows
-          : [...rows, planRow("accepted", plan(revised, status))],
+          : [...rows, planRow("accepted", plan(revised, status), "10:24")],
     },
     {
       configuration: {

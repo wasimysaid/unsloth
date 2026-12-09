@@ -170,6 +170,50 @@ test("revisions number distinct text in order, each caused by the user's message
   assert.equal(planHistory(rows, "missing"), null);
 });
 
+test("each revision carries when it was proposed, the feedback's time and when it was approved; live rows have none", () => {
+  const at = (row: CodingRow, time: string | null): CodingRow => ({
+    ...row,
+    at: time && `2026-12-01T${time}:00.000Z`,
+  });
+  const history = planHistory(
+    [
+      at(planRow("v1", plan("# A")), "10:12"),
+      at(user("u2", "Use the converter"), "10:20"),
+      at(planRow("v2", plan("# B")), "10:21"),
+      at(planRow("accepted", plan("# B", "accepted")), "10:24"),
+      at(planRow("implementing", plan("# B", "implementing")), "10:25"),
+    ],
+    "p1",
+  );
+  assert.deepEqual(
+    history?.revisions.map(({ at, feedbackAt, approvedAt }) => [
+      at,
+      feedbackAt,
+      approvedAt,
+    ]),
+    [
+      ["2026-12-01T10:12:00.000Z", null, null],
+      [
+        "2026-12-01T10:21:00.000Z",
+        "2026-12-01T10:20:00.000Z",
+        "2026-12-01T10:24:00.000Z",
+      ],
+    ],
+    "approval is the first accepting record, not a later one",
+  );
+  const live = planHistory(
+    [
+      at(planRow("v1", plan("# A")), null),
+      at(planRow("accepted", plan("# A", "accepted")), null),
+    ],
+    "p1",
+  );
+  assert.deepEqual(
+    [live?.revisions[0].at, live?.revisions[0].approvedAt],
+    [null, null],
+  );
+});
+
 test("a lifecycle record without text keeps the revision's text", () => {
   const history = planHistory(
     [planRow("v1", plan("# A")), planRow("saved", plan("", "saved_stopped"))],
