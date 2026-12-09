@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
+import * as ReactDOM from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as ApprovalModule from "../src/features/coding/pending-approval.tsx";
 import type * as QuestionCardModule from "../src/features/coding/question-card.tsx";
@@ -169,6 +170,7 @@ function loadQuestionCard() {
     new URL("../src/features/coding/question-card.tsx", import.meta.url),
     {
       react: React,
+      "react-dom": ReactDOM,
       "react/jsx-runtime": jsxRuntime,
       "@/components/ui/button": { Button: "button" },
       "lucide-react": lucide,

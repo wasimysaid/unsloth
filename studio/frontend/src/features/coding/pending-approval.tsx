@@ -4,6 +4,7 @@
 import { Button } from "@/components/ui/button";
 import { ShieldQuestion } from "lucide-react";
 import { ComposerDecision } from "./composer-decision";
+import type { DecisionView } from "./composer-decisions";
 import type { CodingRun, CodingRunState } from "./run-session";
 
 function presentInput(input: unknown): string {
@@ -114,3 +115,8 @@ export function PendingApproval({
     </ComposerDecision>
   );
 }
+
+export const approvalDecision: DecisionView<"approval"> = {
+  Component: PendingApproval,
+  ownsInput: false,
+};

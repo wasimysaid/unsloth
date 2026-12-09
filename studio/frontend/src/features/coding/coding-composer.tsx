@@ -61,21 +61,15 @@ import { useComposerPillFit } from "@/hooks/use-composer-pill-fit";
 import { TerminalPermissionPill } from "./terminal-permission-pill";
 import { FollowUpMenu, PendingFollowUps } from "./follow-ups";
 import { FOLLOW_UP_DELIVERIES, useFollowUpDelivery } from "./use-follow-up-delivery";
-import { PlanDecisionPrompt } from "./plan-decision";
-import {
-  QuestionAnswerButton,
-  QuestionAnswerInput,
-  QuestionPrompt,
-  useQuestionWizard,
-} from "./question-card";
-import { composerQuestionForm, questionLive } from "./question-flow";
-import { PendingApproval } from "./pending-approval";
+import { ComposerDecisionHost, decisionOwnsInput } from "./composer-decisions";
+import { composerToolbarChips } from "./composer-toolbar";
 import { submitCodingDraft } from "./run-runtime";
 import {
   type CodingRun,
   type CodingRunState,
   codingStopTarget,
 } from "./run-session";
+import { composerDecision } from "./workspace-model";
 
 const LIST_ID = "coding-mention-options";
 const megabytes = (bytes: number) =>
@@ -540,27 +534,19 @@ export function CodingComposer({
     (model.reading.length
       ? "Wait for attached images to finish reading."
       : null);
-  // The composer asks the open native question in place of other decisions:
-  // choices at the top of the shell, the answer in the input slot and Next /
-  // Submit where Send sits. The ordinary prompt and its draft stay mounted.
-  const question =
-    state && !state.native?.user_request?.approval
-      ? composerQuestionForm(state)
-      : null;
-  const wizard = useQuestionWizard({
-    form: question,
-    run,
-    live: Boolean(state && question && questionLive(state, question)),
-    focus: questionFocus,
-    onReleaseFocus: onQuestionFocusRelease ?? (() => focus()),
-  });
+  // A decision that answers through the input takes its slot and Send's; the
+  // ordinary prompt and its draft stay mounted underneath.
+  const decision = state ? composerDecision(state) : null;
+  const ownsInput = decisionOwnsInput(decision);
+  const [inputSlot, setInputSlot] = useState<HTMLElement | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   return (
     <ComposerPrimitive.Root
       className="aui-composer-root relative flex w-full min-w-0 flex-col"
       aria-label="Coding composer"
       onSubmit={(event) => {
         // An open question never submits the prompt form (Enter or a button).
-        if (blocked || landing || wizard) event.preventDefault();
+        if (blocked || landing || ownsInput) event.preventDefault();
       }}
     >
       {menu && (
@@ -604,15 +590,19 @@ export function CodingComposer({
         ref={dropRef}
         className={`unsloth-composer-surface min-w-0 ${dragging ? "ring-2 ring-primary/60" : ""}`}
         data-testid="coding-composer-surface"
-        data-question-open={wizard ? "" : undefined}
-        onKeyDown={wizard?.onKeyDown}
+        data-decision={decision?.kind}
         {...dragHandlers}
       >
-        {state && run && (state.native?.user_request?.approval
-          ? <PendingApproval state={state} run={run} />
-          : wizard
-            ? <QuestionPrompt wizard={wizard} />
-            : <PlanDecisionPrompt state={state} run={run} />)}
+        {state && run && decision && (
+          <ComposerDecisionHost
+            decision={decision}
+            state={state}
+            run={run}
+            slots={{ input: inputSlot, action: actionSlot }}
+            focusOnArrival={questionFocus}
+            onReleaseFocus={onQuestionFocusRelease ?? (() => focus())}
+          />
+        )}
         {(model.images.length > 0 ||
           model.reading.length > 0) && (
           <div className="mx-1 mb-1 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
@@ -677,11 +667,11 @@ export function CodingComposer({
           className="unsloth-composer-line"
           data-expanded="true"
         >
-          {wizard && <QuestionAnswerInput wizard={wizard} />}
+          <div ref={setInputSlot} className="contents" />
           <div
             className="coding-prompt-editor"
             // The answer takes the input slot; the prompt and its draft stay mounted.
-            hidden={Boolean(wizard)}
+            hidden={ownsInput}
             data-decorated={(compositionText === null && model.mentions.length > 0) || undefined}>
             {compositionText === null && model.mentions.length > 0 && (
               <div
@@ -855,6 +845,11 @@ export function CodingComposer({
             {projectTerminal && conversationId && run && state && (
               <TerminalPermissionPill run={run} state={state} conversationId={conversationId} />
             )}
+            {run &&
+              state &&
+              composerToolbarChips.map(({ id, Chip }) => (
+                <Chip key={id} state={state} run={run} />
+              ))}
           </div>
           <div className="aui-composer-action-wrapper flex min-w-0 shrink items-center gap-1">
             {modelPicker}
@@ -887,9 +882,7 @@ export function CodingComposer({
                     />
                   )}
                 </Button>
-                {wizard ? (
-                  <QuestionAnswerButton wizard={wizard} />
-                ) : model.text.trim() && (
+                {!ownsInput && model.text.trim() && (
                   <Button
                     type="button"
                     size="icon"
@@ -905,9 +898,7 @@ export function CodingComposer({
                   </Button>
                 )}
               </>
-            ) : wizard ? (
-              <QuestionAnswerButton wizard={wizard} />
-            ) : landing ? (
+            ) : ownsInput ? null : landing ? (
               <Button
                 type="button"
                 size="icon"
@@ -943,6 +934,7 @@ export function CodingComposer({
                 </Button>
               </ComposerPrimitive.Send>
             )}
+            <span ref={setActionSlot} className="contents" />
           </div>
         </div>
         <input
