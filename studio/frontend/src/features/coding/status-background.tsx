@@ -118,14 +118,14 @@ function Row({
       <Dot pulse={!finished} />
       <span
         title={terminal.command}
-        className="min-w-0 truncate font-mono text-[12px] text-foreground"
+        className="min-w-12 shrink-[1000] truncate font-mono text-[12px] text-foreground"
       >
         {terminal.command}
       </span>
       {owner && (
         <span
           title={owner}
-          className="max-w-[45%] shrink-0 truncate text-[12.5px] text-muted-foreground"
+          className="min-w-0 max-w-[45%] truncate text-[12.5px] text-muted-foreground"
         >
           {owner}
         </span>
@@ -156,7 +156,7 @@ function WorkingRow({
             type="button"
             aria-label={`Open ${address(url)} in the side panel browser`}
             className={cn(
-              "ml-auto grid size-7 shrink-0 place-items-center rounded-full text-chat-icon-fg hover:bg-accent hover:text-foreground",
+              "-mr-[7px] ml-auto grid size-7 shrink-0 place-items-center rounded-full text-chat-icon-fg hover:bg-accent hover:text-foreground",
               FOCUS,
             )}
             onClick={() => panel.open({ kind: "browser", url })}
@@ -165,7 +165,7 @@ function WorkingRow({
           </button>
         </>
       ) : startedAt !== null ? (
-        <span className={QUIET}>
+        <span className={cn(QUIET, "ml-auto")}>
           <Elapsed since={startedAt} />
         </span>
       ) : null}
@@ -205,7 +205,7 @@ function FinishedRow({
           type="button"
           aria-label={`Stop ${terminal.command}`}
           className={cn(
-            "ml-auto h-6.5 shrink-0 rounded-full px-2.5 text-[12.5px] font-medium text-chat-icon-fg hover:bg-accent hover:text-foreground",
+            "-mr-1 ml-auto h-6.5 shrink-0 rounded-full px-2.5 text-[12.5px] font-medium text-chat-icon-fg hover:bg-accent hover:text-foreground",
             FOCUS,
           )}
           onClick={onStop}
@@ -242,7 +242,7 @@ export function BackgroundSection({
   owners,
 }: { terminals: readonly BackgroundTerminal[]; owners: OwnerNames }) {
   return terminals.length > 0 ? (
-    <section aria-label="Background" className="pt-2.5 pr-2 pb-2 pl-3.5">
+    <section aria-label="Background" className="px-3.5 pt-2.5 pb-2">
       <h3 className="mb-0.5 flex h-5 items-center text-[12px] font-medium text-muted-foreground">
         Background
       </h3>
