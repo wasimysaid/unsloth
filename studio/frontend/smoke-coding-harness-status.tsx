@@ -6,7 +6,11 @@
 import type { ChildAttempt } from "@/features/coding/child-types";
 import type { CodingCommand } from "@/features/coding/command-types";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
-import type { CodingRow, NativeState } from "@/features/coding/run-types";
+import type {
+  CodingRow,
+  NativeState,
+  NativeUserRequest,
+} from "@/features/coding/run-types";
 import { StatusCardView } from "@/features/coding/status-card";
 import {
   type GitChangeTotals,
@@ -212,32 +216,35 @@ const finished = runState(
   },
 );
 
+const command = (
+  id: string,
+  line: string,
+  source: NativeUserRequest["source"],
+): NativeUserRequest => ({
+  id,
+  approval: { tool: "shell", cwd: "/demo", reason: "", input: { command: line } },
+  questions: [],
+  source,
+});
+const roundTrip = agent("roundtrip", "Round-trip test", "Check the GGUF export", {
+  ms: 41_000,
+});
 const approval = runState(
   { rows: [tasks] },
   {
     ...running,
-    user_request: {
-      id: "ur-1",
-      approval: {
-        tool: "shell",
-        cwd: "/demo",
-        reason: "Convert the merged model",
-        input: {
-          command: "python -m llama_cpp.convert --outtype q4_k_m ./merged",
-        },
-      },
-      questions: [],
-    },
-    plan: {
-      id: "plan-1",
-      name: "Export merged LoRA to GGUF",
-      path: "/plans/p.md",
-      markdown: "# Export",
-      status: "review_pending",
-      revision: "rev",
-      clipped: false,
-      action_disabled_reason: null,
-    },
+    user_requests: [
+      command(
+        "ur-1",
+        "python -m llama_cpp.convert --outtype q4_k_m ./merged",
+        { kind: "main" },
+      ),
+      command("ur-2", "pytest export/test_gguf.py", {
+        kind: "child",
+        handle: roundTrip.handle,
+        attempt: roundTrip.attempt,
+      }),
+    ],
   },
 );
 
@@ -273,6 +280,7 @@ export const statusSections: SmokeSection[] = [
     render: () => (
       <Card
         state={approval}
+        children={[roundTrip]}
         git={workspace("feat/gguf-export", {
           total: 3,
           additions: 96,
@@ -357,6 +365,7 @@ export const statusSections: SmokeSection[] = [
     render: () => (
       <Card
         state={approval}
+        children={[roundTrip]}
         git={workspace("feat/gguf-export", {
           total: 3,
           additions: 96,

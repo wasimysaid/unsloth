@@ -14,21 +14,26 @@ import type { SessionUsage } from "./command-types.ts";
 import type { GitChanges, GitWorkspace } from "./git-workspace-client.ts";
 import { goalActionDisabledReason } from "./goal.ts";
 import type { NativePlan } from "./plan-types.ts";
-import {
-  type OpenQuestionForm,
-  composerQuestionForm,
-} from "./question-flow.ts";
+import { type OpenQuestionForm, openForm } from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
-import type { GoalAction, NativeGoal, NativeUserRequest } from "./run-types.ts";
+import type {
+  GoalAction,
+  NativeGoal,
+  NativeUserRequest,
+  UserRequestSource,
+} from "./run-types.ts";
 import { type TodoSnapshot, latestTodos, todoCounts } from "./todos.ts";
 
 /** Who raised a request: the chat's own agent or one of its subagents. */
 export type RequestOrigin = "main" | { subagentId: string };
 
-export interface WaitReason {
-  kind: "approval" | "question" | "plan" | "goal_blocked";
-  from: RequestOrigin;
-}
+const requestOrigin = (source: UserRequestSource): RequestOrigin =>
+  source.kind === "main" ? "main" : { subagentId: childKey(source) };
+
+/** Approvals and questions name the pending request they wait on. */
+export type WaitReason =
+  | { kind: "approval" | "question"; from: RequestOrigin; requestId: string }
+  | { kind: "plan" | "goal_blocked"; from: RequestOrigin };
 
 /** Waiting beats running, and running beats finished-unread. */
 export type ChatStatus =
@@ -106,6 +111,23 @@ export function toSubagent(
     startedAt: null,
     permissions: null,
   };
+}
+
+/** A subagent with a pending request waits on the user, whatever its attempt reports. */
+export function toSubagents(
+  parentChatId: string,
+  children: readonly ChildAttempt[],
+  requests: readonly NativeUserRequest[],
+): Subagent[] {
+  const asking = new Set(
+    requests.flatMap((request) =>
+      request.source.kind === "child" ? [childKey(request.source)] : [],
+    ),
+  );
+  return children.map((child) => {
+    const agent = toSubagent(parentChatId, child);
+    return asking.has(agent.id) ? { ...agent, status: "waiting" } : agent;
+  });
 }
 
 // Goal
@@ -296,7 +318,7 @@ export function toApproval(request: NativeUserRequest): Approval | null {
   const policy = details.policy;
   const base: ApprovalBase = {
     id: request.id,
-    from: "main",
+    from: requestOrigin(request.source),
     tool: details.tool,
     cwd: details.cwd,
     reason: details.reason,
@@ -328,39 +350,59 @@ export const approvalDestructive = (approval: Approval) =>
 
 // Composer decision: what the composer asks the user before anything else.
 
-export type ComposerDecision =
-  | { kind: "approval"; approval: Approval; form: QuestionAnswerForm }
-  | { kind: "question"; form: OpenQuestionForm }
-  | { kind: "plan"; plan: Plan };
-
-/** An approval's form under the current request, while it is still open. */
-function approvalForm(state: CodingRunState): QuestionAnswerForm | null {
-  const request = state.native?.user_request;
-  const form = state.answerForms.find(
-    (item) =>
-      item.target.user_request_id === request?.id &&
-      item.target.request_id === state.native?.active_request,
-  );
-  return form &&
-    form.status !== "accepted" &&
-    form.status !== "inactive" &&
-    form.question.questions[0]
-    ? form
-    : null;
+/** The shown request's place among the answerable pending ones, and its neighbours. */
+export interface RequestQueue {
+  index: number;
+  total: number;
+  previous: string | null;
+  next: string | null;
 }
 
-/** A pending approval owns the composer even before its form is answerable. */
+export type ComposerDecision =
+  | {
+      kind: "approval";
+      approval: Approval;
+      form: QuestionAnswerForm;
+      queue: RequestQueue;
+    }
+  | { kind: "question"; form: OpenQuestionForm; queue: RequestQueue }
+  | { kind: "plan"; plan: Plan };
+
+/** Pending requests own the composer even before their forms are answerable.
+ * It shows the one the user paged to, else the oldest. */
 export function composerDecision(
   state: CodingRunState,
 ): ComposerDecision | null {
-  const request = state.native?.user_request;
-  const approval = request ? toApproval(request) : null;
-  if (approval) {
-    const form = approvalForm(state);
-    return form ? { kind: "approval", approval, form } : null;
+  const requests = state.native?.user_requests ?? [];
+  if (requests.length) {
+    const open = requests.flatMap((request) => {
+      const form = state.answerForms.find(
+        (item) => item.target.user_request_id === request.id,
+      );
+      const answered = state.rows.some(
+        (row) => row.answer?.user_request_id === request.id,
+      );
+      return form && openForm(form) && form.question.questions[0] && !answered
+        ? [{ request, form }]
+        : [];
+    });
+    if (!open.length) return null;
+    const index = Math.max(
+      0,
+      open.findIndex(({ request }) => request.id === state.shownRequest),
+    );
+    const { request, form } = open[index];
+    const queue: RequestQueue = {
+      index,
+      total: open.length,
+      previous: open[index - 1]?.request.id ?? null,
+      next: open[index + 1]?.request.id ?? null,
+    };
+    const approval = toApproval(request);
+    return approval
+      ? { kind: "approval", approval, form, queue }
+      : { kind: "question", form, queue };
   }
-  const question = composerQuestionForm(state);
-  if (question) return { kind: "question", form: question };
   const plan = toPlan(state.native?.plan);
   if (plan && (plan.status === "ready" || plan.status === "saved"))
     return { kind: "plan", plan };
@@ -551,25 +593,19 @@ export interface CodingWorkspaceView {
   context: ContextUsage | null;
 }
 
-function waitReasons(
-  state: CodingRunState,
-  goal: Goal | null,
-  subagents: readonly Subagent[],
-): WaitReason[] {
+function waitReasons(state: CodingRunState, goal: Goal | null): WaitReason[] {
   const native = state.native;
-  const reasons: WaitReason[] = [];
-  if (native?.user_request)
-    reasons.push({
-      kind: native.user_request.approval ? "approval" : "question",
-      from: "main",
-    });
+  const reasons: WaitReason[] = (native?.user_requests ?? []).map(
+    (request) => ({
+      kind: request.approval ? "approval" : "question",
+      from: requestOrigin(request.source),
+      requestId: request.id,
+    }),
+  );
   if (native?.plan?.status === "review_pending")
     reasons.push({ kind: "plan", from: "main" });
   if (goal?.status === "blocked")
     reasons.push({ kind: "goal_blocked", from: "main" });
-  for (const agent of subagents)
-    if (agent.status === "waiting")
-      reasons.push({ kind: "question", from: { subagentId: agent.id } });
   return reasons;
 }
 
@@ -579,8 +615,10 @@ export function deriveWorkspace(
   const { run: state, git } = sources;
   const native = state.native;
   const goal = toGoal(native?.goal);
-  const subagents = sources.children.map((child) =>
-    toSubagent(sources.conversationId, child),
+  const subagents = toSubagents(
+    sources.conversationId,
+    sources.children,
+    native?.user_requests ?? [],
   );
   const runningAgents = subagents.filter(
     (agent) => agent.status === "running",
@@ -590,7 +628,7 @@ export function deriveWorkspace(
     Boolean(native?.requests.some((request) => request.status === "queued")) ||
     runningAgents > 0;
   const status = chatStatus({
-    waits: waitReasons(state, goal, subagents),
+    waits: waitReasons(state, goal),
     running,
     finishedUnread: sources.finishedUnread,
   });

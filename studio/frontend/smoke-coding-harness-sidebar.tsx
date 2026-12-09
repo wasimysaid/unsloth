@@ -104,7 +104,9 @@ const activity: Record<string, ChatActivity> = {
   resume: {
     ...quiet,
     running: true,
-    waits: [{ kind: "approval", from: { subagentId: "runner" } }],
+    waits: [
+      { kind: "approval", from: { subagentId: "runner" }, requestId: "u1" },
+    ],
     subagents: [
       agent("runner", "Test runner", "Run the hub tests", "waiting"),
       agent("explore", "Explore", "other retry paths", "running"),
@@ -112,7 +114,10 @@ const activity: Record<string, ChatActivity> = {
     ],
   },
   gguf: { ...quiet, running: true, doing: "Building · step 2 of 4" },
-  notebook: { ...quiet, waits: [{ kind: "question", from: "main" }] },
+  notebook: {
+    ...quiet,
+    waits: [{ kind: "question", from: "main", requestId: "u2" }],
+  },
 };
 const git: Record<string, CodingChatGit> = {
   tokenizer: { branch: "fix/tok-cache", additions: 42, deletions: 8 },

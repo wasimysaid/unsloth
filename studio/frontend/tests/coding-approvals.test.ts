@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as approvalModule from "../src/features/coding/approval.ts";
 import * as childTypes from "../src/features/coding/child-types.ts";
+import * as questionFlow from "../src/features/coding/question-flow.ts";
 import type * as ApprovalView from "../src/features/coding/pending-approval.tsx";
 import type {
   NativeAnswer,
@@ -35,6 +36,7 @@ const request = (approval: ToolApprovalDetails): NativeUserRequest => ({
       ],
     },
   ],
+  source: { kind: "main" },
 });
 const shell = (command: string, policy?: ToolApprovalDetails["policy"]) =>
   request({
@@ -227,6 +229,12 @@ type CardProps = {
   options: { id: string; label: string; cancel?: boolean }[];
   defaultSelected: number;
   onChoose: (option: CardProps["options"][number], via: string) => void;
+  pager: {
+    index: number;
+    total: number;
+    onPrevious: (() => void) | null;
+    onNext: (() => void) | null;
+  } | null;
 };
 let card: CardProps | null = null;
 const portals: React.ReactElement[] = [];
@@ -254,6 +262,7 @@ const { PendingApproval } = loadWithStubs<typeof ApprovalView>(
     "./approval": approvalModule,
     "./child-types": childTypes,
     "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+    "./question-flow": questionFlow,
     "./ui": {
       DiffCount: () => null,
       NumberedOptionCard: (props: CardProps) => {
@@ -269,14 +278,17 @@ function decide(
   req: NativeUserRequest,
   typed: string | null = null,
   goal = false,
+  queue = { index: 0, total: 1, previous: null, next: null } as {
+    index: number;
+    total: number;
+    previous: string | null;
+    next: string | null;
+  },
 ) {
-  const target = {
-    subscription: "s",
-    request_id: "r",
-    user_request_id: req.id,
-  };
+  const target = { subscription: "s", user_request_id: req.id };
   const sent: { answers: NativeAnswer[] }[] = [];
   const log: string[] = [];
+  const shown: string[] = [];
   let answers: NativeAnswer[] = [
     {
       question_id: "approve_tool_execution",
@@ -295,6 +307,7 @@ function decide(
     answer: async () => void sent.push({ answers }),
     changePermissions: async (change: unknown) =>
       void log.push(JSON.stringify(change)),
+    showRequest: (id: string) => void shown.push(id),
   };
   const render = () => {
     card = null;
@@ -309,7 +322,7 @@ function decide(
     const state = {
       connection: "connected",
       stopping: null,
-      answerTarget: target,
+      answerTargets: [target],
       terminalPermissions: {
         kind: "ready",
         permissions: {
@@ -325,7 +338,7 @@ function decide(
     };
     renderToStaticMarkup(
       React.createElement(PendingApproval, {
-        decision: { kind: "approval", approval: approval(req), form },
+        decision: { kind: "approval", approval: approval(req), form, queue },
         state,
         run,
         slots: { input: {}, action: {} },
@@ -368,6 +381,7 @@ function decide(
   return {
     sent,
     log,
+    shown,
     press,
     textarea,
     render,
@@ -490,4 +504,20 @@ test("Shift+Enter and an empty input never send", async () => {
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(empty.sent.length + typed.sent.length, 0);
+});
+
+test("several pending requests page as 1 of n, and paging shows the neighbour", () => {
+  const first = decide(gitStatus(), null, false, {
+    index: 0,
+    total: 2,
+    previous: null,
+    next: "ur-next",
+  });
+  const pager = first.render().pager;
+  assert.equal(pager?.index, 0);
+  assert.equal(pager?.total, 2);
+  assert.equal(pager?.onPrevious, null);
+  pager?.onNext?.();
+  assert.deepEqual(first.shown, ["ur-next"]);
+  assert.equal(decide(gitStatus()).render().pager, null, "one request has no pager");
 });

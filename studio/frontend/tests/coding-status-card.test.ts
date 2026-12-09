@@ -157,16 +157,19 @@ test("waiting on you names the request in the pill and lists every request in th
     {},
     {
       ...running,
-      user_request: {
-        id: "ur-1",
-        approval: {
-          tool: "shell",
-          cwd: "/p",
-          reason: "Convert",
-          input: { command: "python convert.py" },
+      user_requests: [
+        {
+          id: "ur-1",
+          approval: {
+            tool: "shell",
+            cwd: "/p",
+            reason: "Convert",
+            input: { command: "python convert.py" },
+          },
+          questions: [],
+          source: { kind: "main" },
         },
-        questions: [],
-      },
+      ],
       plan: {
         id: "plan-1",
         name: "Export to GGUF",
@@ -191,6 +194,39 @@ test("waiting on you names the request in the pill and lists every request in th
     /Allow|Deny|Approve</,
     "approvals are answered only in the composer",
   );
+});
+
+test("waiting on you lists every pending request with who asks, and marks the one shown", () => {
+  const command = (id: string, line: string, source: NativeState["user_requests"][number]["source"]) => ({
+    id,
+    approval: { tool: "shell", cwd: "/p", reason: "", input: { command: line } },
+    questions: [{ id: "approve_tool_execution", prompt: "Allow?", allow_multiple: false, options: [] }],
+    source,
+  });
+  const requests = [
+    command("main", "git status", { kind: "main" }),
+    command("child", "pytest export", { kind: "child", handle: "runner", attempt: 1 }),
+  ];
+  const state = (shownRequest: string | null) =>
+    runState(
+      {
+        shownRequest,
+        answerForms: requests.map((question) => ({
+          target: { subscription: "s", user_request_id: question.id },
+          question,
+          answers: [],
+          status: "waiting" as const,
+          error: null,
+        })),
+      },
+      { ...running, user_requests: requests },
+    );
+  const children = [childAttempt("runner", { profile: "Test runner" })];
+  const card = render(state(null), { children });
+  assert.match(card, /2 requests/);
+  assert.match(card, /Run a command.*git status.*Answer ↓.*Test runner · run a command.*pytest export.*next/);
+  const paged = render(state("child"), { children });
+  assert.match(paged, /git status.*next.*Test runner · run a command.*pytest export.*Answer ↓/);
 });
 
 test("a finished turn folds into summaries with Review and Commit", () => {

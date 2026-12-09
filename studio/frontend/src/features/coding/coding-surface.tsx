@@ -414,7 +414,7 @@ export function CodingSurface({
     reader.current?.restore();
   }, [
     state?.rows,
-    state?.native?.user_request,
+    state?.native?.user_requests,
     state?.activityVersion,
     state?.acceptedSubmission,
     state?.viewingEarlier,
@@ -607,7 +607,7 @@ export function CodingSurface({
                   </DisclosureMemory>
                   {state?.native?.active_request &&
                     !state.viewingEarlier &&
-                    !state.native.pending_user_request && (
+                    !state.native.user_requests.length && (
                       // Mounted for the whole request so its timer is stable.
                       <WorkingLine
                         key={state.native.active_request}

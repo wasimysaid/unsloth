@@ -208,11 +208,12 @@ activity and only when focus is free; reconnect does not steal focus from an
 existing draft or earlier reading. When controls that held focus disappear after
 acceptance, focus moves to the accepted answer row.
 
-`POST /conversations/{id}/requests/{request_id}/questions/{user_request_id}/answers`
-uses `{subscription, answers:[{question_id,selected_options,freeform_text}]}`. Every
-answer captures the exact current live view, running request and pending native
-question identity. Browser guards invalidate old controls on Stop, replacement,
-completion, reconnect and detach; host/native validation is the final authority.
+`POST /conversations/{id}/user-requests/{user_request_id}/answers` uses
+`{subscription, answers:[{question_id,selected_options,freeform_text}]}`. Every
+answer captures the exact current live view and pending request identity.
+Browser guards invalidate old controls on Stop, replacement, completion of the
+main agent's turn, reconnect and detach; host/native validation is the final
+authority.
 A command being sent is **Submitting**, never accepted. Only a matching native
 acceptance or typed saved public answer evidence can confirm **Accepted**. The
 transcript shows native accepted answers as a quiet one-line **Answered** record
@@ -226,12 +227,12 @@ waiting, the retained draft is actionable only through explicit resubmission usi
 the new live view. If it is gone with no available accepted evidence, its outcome
 stays unconfirmed and the old draft cannot answer a replacement.
 Transport loss neither cancels the question nor releases the host owner. Native
-errors remain visible with their draft. Up to eight answer drafts are ephemeral,
-not saved public history; a full browser reload drops unsent drafts but never
+errors remain visible with their draft. Drafts for every pending request and up to
+eight others are ephemeral, not saved public history; a full browser reload drops unsent drafts but never
 replays an answer.
 
 Evidence selectors: `coding-question-card` (the question section, with native
-`data-question-id`, `data-request-id`, `data-subscription`, `data-question-page`),
+`data-question-id`, `data-subscription`, `data-question-page`),
 `coding-question-next`, `coding-submit-answer`, `coding-answer-status` and
 `coding-question-answer`. The question leaves the composer when its accepted native
 transcript row is visible; no optimistic or duplicate answer row is added.
@@ -243,6 +244,16 @@ composer shell (`ui/numbered-option-card.tsx`), from `composerDecision(state)` i
 `workspace-model.ts`. Digits choose an option, Enter the selected one, Esc the
 cancel option and the arrows move the selection, from anywhere in the composer
 shell while the focused input is empty; once it holds text the keys type.
+
+Native state lists every pending request (`user_requests`, oldest first), each from
+the main agent or one subagent attempt. All of them wait in the status card, the
+sidebar row and the Agents list; a subagent with a pending request reads as
+waiting. The composer shows one at a time, the oldest unless the user paged:
+"1 of n" with previous and next on the card, or a Waiting row in the status card.
+Each request keeps its own draft, so a typed reason stays with the request it was
+typed for. A subagent's request names the subagent with "Open agent"; the main
+agent's says "Main agent". A main-agent request is answerable while its turn
+runs; a subagent's while the view lists it.
 
 A tool approval (`pending-approval.tsx`, logic in `approval.ts`) owns the composer
 input. Typing there and pressing Enter (or the send button) denies the call with the
@@ -265,7 +276,8 @@ The permissions control in the composer footer, after the project and branch
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
 then "Ask before edits", else the terminal mode.
 
-Stable selectors: `coding-tool-approval` (with `data-request-id`),
+Stable selectors: `coding-tool-approval` (with `data-request-id`, the pending
+request's id),
 `coding-plan-decision`, `coding-plan-fresh-model`, `coding-question-card`.
 
 ## Concurrent conversations and overlap (#247)

@@ -543,6 +543,7 @@ function handoffSource() {
       info: { id: "source", cwd: "/saved" },
       configuration: { provider: "studio-local", model: "original", mode: "plan" },
       requests: [],
+      user_requests: [],
     },
     rows: [],
     terminalPermissions: { kind: "ready", permissions: { terminal: "ask", edits: "allow", allowEditsUntilGoalEnds: false } },

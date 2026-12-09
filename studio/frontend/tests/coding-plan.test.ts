@@ -38,8 +38,7 @@ const native = (): NativeState => ({
   running_configuration: null,
   active_request: null,
   requests: [],
-  pending_user_request: false,
-  user_request: null,
+  user_requests: [],
   plan,
   action_disabled_reason: null,
 });
@@ -700,7 +699,9 @@ test("goal admission blocks mode and plan decisions until native reconstruction"
 test("pending questions and overlap drafts cannot be bypassed by plan decisions", async () => {
   const h = harness();
   const waiting = native();
-  waiting.pending_user_request = true;
+  waiting.user_requests = [
+    { id: "question", questions: [], source: { kind: "main" } },
+  ];
   await h.start(waiting);
   await h.run.decidePlan(plan, "implement");
   assert.deepEqual(h.calls, []);

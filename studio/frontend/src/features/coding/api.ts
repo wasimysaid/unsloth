@@ -382,7 +382,7 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
   },
   async answer(id, target, answers) {
     const response = await codingRequest(
-      `/conversations/${encodeURIComponent(id)}/requests/${encodeURIComponent(target.request_id)}/questions/${encodeURIComponent(target.user_request_id)}/answers`,
+      `/conversations/${encodeURIComponent(id)}/user-requests/${encodeURIComponent(target.user_request_id)}/answers`,
       {
         method: "POST",
         headers: { ...generationHeaders, "Content-Type": "application/json" },

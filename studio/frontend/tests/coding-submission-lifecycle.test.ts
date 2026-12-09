@@ -76,7 +76,7 @@ const native = (
   configuration: { provider: "p", model: "m", mode: "build", reasoning: null },
   active_request: null,
   requests,
-  pending_user_request: false,
+  user_requests: [],
 });
 
 async function harness(

@@ -255,7 +255,7 @@ test("the second line says what needs you, what it does, or its branch; compact 
   ];
   const activity: Record<string, ChatActivity> = {
     ask: {
-      waits: [{ kind: "approval", from: "main" }],
+      waits: [{ kind: "approval", from: "main", requestId: "u" }],
       running: false,
       doing: null,
       subagents: [],
@@ -314,7 +314,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
   });
   const activity: Record<string, ChatActivity> = {
     a: {
-      waits: [{ kind: "approval", from: { subagentId: "w" } }],
+      waits: [{ kind: "approval", from: { subagentId: "w" }, requestId: "u" }],
       running: true,
       doing: null,
       subagents: [

@@ -63,7 +63,7 @@ def coding_app(monkeypatch, tmp_path):
     ("POST", "/conversations/known-id/configuration", {"provider": "native-provider", "model": "native-model"}),
     ("POST", "/conversations/known-id/requests/exact-request/withdraw", None),
     ("POST", "/conversations/known-id/requests/exact-request/cancel", None),
-    ("POST", "/conversations/known-id/requests/exact-request/questions/exact-question/answers", {
+    ("POST", "/conversations/known-id/user-requests/exact-question/answers", {
         "subscription": "live-view", "answers": [{"question_id": "choice", "selected_options": ["One"], "freeform_text": None}]}),
     ("POST", "/conversations/known-id/entries", {"cut": {"journal": "root", "leaf": None}}),
     ("POST", "/conversations/known-id/mode", {"mode": "plan"}),

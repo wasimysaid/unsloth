@@ -20,10 +20,9 @@ export function nativeState(overrides: Partial<NativeState> = {}): NativeState {
     running_configuration: null,
     active_request: null,
     requests: [],
-    pending_user_request: false,
     plan: null,
     action_disabled_reason: null,
-    user_request: null,
+    user_requests: [],
     ...overrides,
   };
 }
@@ -62,7 +61,8 @@ export function runState(
     goalChanging: null,
     reconcilingGoal: null,
     goalNotice: null,
-    answerTarget: null,
+    answerTargets: [],
+    shownRequest: null,
     answerForms: [],
     commands: null,
     discoveringCommands: false,

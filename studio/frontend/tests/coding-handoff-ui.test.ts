@@ -199,6 +199,7 @@ const state = (extra: Record<string, unknown> = {}) => ({
     plan,
     active_request: null,
     requests: [],
+    user_requests: [],
   },
   ...extra,
 });

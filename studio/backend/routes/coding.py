@@ -1059,13 +1059,12 @@ async def change_goal(conversation_id: str, body: GoalChange, request: Request,
                                                   **body.model_dump(exclude_unset = True)}, generation = generation)
 
 
-@router.post("/conversations/{conversation_id}/requests/{request_id}/questions/{user_request_id}/answers")
-async def answer_questions(conversation_id: str, request_id: str, user_request_id: str,
-                           body: AnswerSubmission, request: Request,
-                           generation: Generation):
+@router.post("/conversations/{conversation_id}/user-requests/{user_request_id}/answers")
+async def answer_user_request(conversation_id: str, user_request_id: str,
+                              body: AnswerSubmission, request: Request,
+                              generation: Generation):
     return await _command(request, "answer", {"conversation_id": conversation_id,
-                          "request_id": request_id, "user_request_id": user_request_id,
-                          **body.model_dump()}, generation = generation)
+                          "user_request_id": user_request_id, **body.model_dump()}, generation = generation)
 
 
 @router.get("/conversations/{conversation_id}/commands")
@@ -1161,15 +1160,20 @@ async def child_detail(conversation_id: str, request: Request,
 
 
 def _attach_command_policy(event) -> None:
-    """Start, reset and state events carry the native state, whose shell approval the composer card describes."""
+    """Start, reset and state events carry the native state, whose shell approvals the composer card describes."""
     try:
-        approval = event["state"]["user_request"]["approval"]
-        command, cwd = approval["input"]["command"], approval["cwd"]
-        shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
+        requests = event["state"]["user_requests"]
     except (KeyError, TypeError):
         return
-    if shell and isinstance(command, str) and isinstance(cwd, str):
-        approval["policy"] = classify(command, cwd)
+    for user_request in requests if isinstance(requests, list) else ():
+        try:
+            approval = user_request["approval"]
+            command, cwd = approval["input"]["command"], approval["cwd"]
+            shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
+        except (KeyError, TypeError):
+            continue
+        if shell and isinstance(command, str) and isinstance(cwd, str):
+            approval["policy"] = classify(command, cwd)
 
 
 @router.get("/conversations/{conversation_id}/events")

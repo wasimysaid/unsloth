@@ -81,7 +81,10 @@ function requestCopy(
   view: CodingWorkspaceView,
   state: CodingRunState,
 ): RequestCopy {
-  const request = state.native?.user_request;
+  const request =
+    "requestId" in reason
+      ? state.native?.user_requests.find((item) => item.id === reason.requestId)
+      : undefined;
   switch (reason.kind) {
     case "approval": {
       const approval = request ? toApproval(request) : null;
@@ -755,15 +758,27 @@ function ContextFooter({
 function WaitingCard({
   view,
   state,
+  run,
   reasons,
   onCollapse,
 }: {
   view: CodingWorkspaceView;
   state: CodingRunState;
+  run: CodingRun | null;
   reasons: readonly WaitReason[];
   onCollapse: () => void;
 }) {
   const names = new Map(view.subagents.map((agent) => [agent.id, agent.name]));
+  const shown =
+    view.decision?.kind === "approval" || view.decision?.kind === "question"
+      ? view.decision.form.target.user_request_id
+      : null;
+  const current = Math.max(
+    0,
+    reasons.findIndex(
+      (reason) => "requestId" in reason && reason.requestId === shown,
+    ),
+  );
   const todos = view.todos;
   const done = todos?.items.filter(
     (item) => item.status === "completed",
@@ -798,18 +813,21 @@ function WaitingCard({
               ? `${asker} · ${copy.title.charAt(0).toLowerCase()}${copy.title.slice(1)}`
               : copy.title;
             return (
-              <li key={`${reason.kind}:${asker ?? "main"}`}>
+              <li key={"requestId" in reason ? reason.requestId : reason.kind}>
                 <button
                   type="button"
                   data-testid="coding-status-request"
                   className={cn(
                     "-ml-1 flex w-[calc(100%+4px)] items-center gap-2.5 rounded-xl px-2.5 py-2 text-left",
-                    index === 0
+                    index === current
                       ? "bg-coding-amber-tint-strong"
                       : "hover:bg-panel-input-surface",
                     FOCUS,
                   )}
-                  onClick={focusComposer}
+                  onClick={() => {
+                    if ("requestId" in reason) run?.showRequest(reason.requestId);
+                    focusComposer();
+                  }}
                 >
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-[13px] font-medium text-foreground">
@@ -829,12 +847,12 @@ function WaitingCard({
                   <span
                     className={cn(
                       "shrink-0 whitespace-nowrap text-[12px]",
-                      index === 0
+                      index === current
                         ? "font-medium text-nav-fg"
                         : "text-muted-foreground",
                     )}
                   >
-                    {index === 0 ? "Answer ↓" : "next"}
+                    {index === current ? "Answer ↓" : "next"}
                   </span>
                 </button>
               </li>
@@ -1109,6 +1127,7 @@ export function StatusCardView({
       <WaitingCard
         view={view}
         state={state}
+        run={run}
         reasons={pill.reasons}
         onCollapse={collapse}
       />

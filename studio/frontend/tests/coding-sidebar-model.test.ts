@@ -33,7 +33,7 @@ import {
   type WaitReason,
   deriveWorkspace,
 } from "../src/features/coding/workspace-model.ts";
-import { runState } from "./helpers/coding-fixtures.ts";
+import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
 
 const chat = (
   id: string,
@@ -119,7 +119,7 @@ const order = (list: SidebarSection[]) => allChats(list).map((row) => row.id);
 
 test("a waiting subagent makes its chat and its project need you, over running and unread", () => {
   const waits: WaitReason[] = [
-    { kind: "approval", from: { subagentId: "runner" } },
+    { kind: "approval", from: { subagentId: "runner" }, requestId: "u1" },
   ];
   const list = sections(
     [chat("a", "/work/studio", { unread: true }), chat("b")],
@@ -183,7 +183,15 @@ test("the chat's own need names what it waits for", () => {
   const needs = (reason: WaitReason["kind"]) =>
     find(
       sections([chat("a")], {
-        activity: { a: activity({ waits: [{ kind: reason, from: "main" }] }) },
+        activity: {
+          a: activity({
+            waits: [
+              reason === "approval" || reason === "question"
+                ? { kind: reason, from: "main", requestId: "u" }
+                : { kind: reason, from: "main" },
+            ],
+          }),
+        },
       }),
       "a",
     ).secondLine;
@@ -327,7 +335,9 @@ test("grouped by status: needs you, running, finished, idle, leaving out empty g
       prefs: { groupBy: "status" },
       activity: {
         busy: activity({ running: true }),
-        ask: activity({ waits: [{ kind: "question", from: "main" }] }),
+        ask: activity({
+          waits: [{ kind: "question", from: "main", requestId: "u" }],
+        }),
       },
     },
   );
@@ -564,18 +574,23 @@ test("the open chat reports its plan step or current task while it runs", () => 
   assert.equal(idle.doing, null);
   const asking = report([], {
     ...running,
-    user_request: {
-      id: "u",
-      questions: [],
-      approval: {
-        tool: "bash",
-        cwd: "/",
-        reason: "",
-        input: { command: "ls" },
+    user_requests: [
+      {
+        id: "u",
+        questions: [],
+        approval: {
+          tool: "bash",
+          cwd: "/",
+          reason: "",
+          input: { command: "ls" },
+        },
+        source: { kind: "main" },
       },
-    },
+    ],
   });
-  assert.deepEqual(asking.waits, [{ kind: "approval", from: "main" }]);
+  assert.deepEqual(asking.waits, [
+    { kind: "approval", from: "main", requestId: "u" },
+  ]);
   assert.equal(asking.turnEndedAt, null);
 });
 
@@ -636,4 +651,40 @@ test("the open chat's report reaches the list once per change and leaves with th
   assert.equal(changes, 2);
   assert.equal(useLiveChats.getState().activity.a, undefined);
   stop();
+});
+
+test("a subagent's pending approval in the open chat waits on its row and bubbles up to the chat", () => {
+  const run = runState(
+    {},
+    {
+      user_requests: [
+        {
+          id: "u",
+          questions: [],
+          approval: { tool: "shell", cwd: "/", reason: "", input: { command: "pytest" } },
+          source: { kind: "child", handle: "runner", attempt: 1 },
+        },
+      ],
+    },
+  );
+  const reported = openChatActivity(
+    deriveWorkspace({
+      conversationId: "a",
+      run,
+      children: [childAttempt("runner", { profile: "Test runner" })],
+      git: null,
+      finishedUnread: false,
+    }),
+    run,
+  );
+  const row = find(sections([chat("a")], { activity: { a: reported } }), "a");
+  assert.equal(row.status.kind, "waiting");
+  assert.deepEqual(row.secondLine, {
+    kind: "needs_you",
+    text: "Test runner needs approval",
+  });
+  assert.deepEqual(
+    row.subagents.map((agent) => [agent.name, agent.status, agent.wait]),
+    [["Test runner", "waiting", "approval"]],
+  );
 });

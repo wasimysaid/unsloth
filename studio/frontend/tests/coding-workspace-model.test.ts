@@ -50,10 +50,10 @@ const shellApproval: NativeUserRequest = {
       ],
     },
   ],
+  source: { kind: "main" },
 };
 const target = (userRequest: string) => ({
   subscription: "s",
-  request_id: "r1",
   user_request_id: userRequest,
 });
 const form = (
@@ -105,7 +105,7 @@ const statusReport = (output: string, request = "r1"): CodingRow => ({
 });
 
 test("a chat needing the user outranks running work, and running outranks an unread finish", () => {
-  const approval = { kind: "approval", from: "main" } as const;
+  const approval = { kind: "approval", from: "main", requestId: "u" } as const;
   assert.equal(
     chatStatus({ waits: [approval], running: true, finishedUnread: true }).kind,
     "waiting",
@@ -191,8 +191,7 @@ test("a pending shell approval owns the composer and makes the chat wait on the 
       { answerForms: [form(shellApproval)] },
       {
         active_request: "r1",
-        pending_user_request: true,
-        user_request: shellApproval,
+        user_requests: [shellApproval],
         plan: plan("review_pending"),
       },
     ),
@@ -215,7 +214,7 @@ test("a pending shell approval owns the composer and makes the chat wait on the 
   assert.deepEqual(view.status, {
     kind: "waiting",
     reasons: [
-      { kind: "approval", from: "main" },
+      { kind: "approval", from: "main", requestId: "ur-1" },
       { kind: "plan", from: "main" },
     ],
   });
@@ -228,7 +227,7 @@ test("an answered approval leaves the composer empty rather than falling through
       { answerForms: [form(shellApproval, "accepted")] },
       {
         active_request: "r1",
-        user_request: shellApproval,
+        user_requests: [shellApproval],
         plan: plan("review_pending"),
       },
     ),
@@ -249,7 +248,7 @@ test("a non-shell tool approval keeps its raw input", () => {
   const view = workspace({
     run: runState(
       { answerForms: [form(request)] },
-      { active_request: "r1", user_request: request },
+      { active_request: "r1", user_requests: [request] },
     ),
   });
   assert.equal(
@@ -264,13 +263,14 @@ test("an open question asks in the composer before a plan decision", () => {
     questions: [
       { id: "q", prompt: "Which?", allow_multiple: false, options: [] },
     ],
+    source: { kind: "main" },
   };
   const view = workspace({
     run: runState(
       { answerForms: [form(question)] },
       {
         active_request: "r1",
-        user_request: question,
+        user_requests: [question],
         plan: plan("review_pending"),
       },
     ),
@@ -280,6 +280,81 @@ test("an open question asks in the composer before a plan decision", () => {
     view.status.kind === "waiting" && view.status.reasons[0].kind,
     "question",
   );
+});
+
+const childApproval: NativeUserRequest = {
+  ...shellApproval,
+  id: "ur-child",
+  source: { kind: "child", handle: "agent-a", attempt: 2 },
+};
+
+test("every pending request waits, oldest first, and the composer pages through them", () => {
+  const question: NativeUserRequest = {
+    id: "ur-q",
+    questions: [{ id: "q", prompt: "Which?", allow_multiple: false, options: [] }],
+    source: { kind: "main" },
+  };
+  const requests = [shellApproval, childApproval, question];
+  const run = (shownRequest: string | null) =>
+    runState(
+      { answerForms: requests.map((item) => form(item)), shownRequest },
+      { active_request: "r1", user_requests: requests },
+    );
+  const view = workspace({ run: run(null) });
+  assert.deepEqual(
+    view.status.kind === "waiting" && view.status.reasons,
+    [
+      { kind: "approval", from: "main", requestId: "ur-1" },
+      {
+        kind: "approval",
+        from: { subagentId: '["agent-a",2]' },
+        requestId: "ur-child",
+      },
+      { kind: "question", from: "main", requestId: "ur-q" },
+    ],
+  );
+  assert.deepEqual(
+    view.decision?.kind === "approval" && view.decision.queue,
+    { index: 0, total: 3, previous: null, next: "ur-child" },
+  );
+  const paged = workspace({ run: run("ur-child") }).decision;
+  assert.equal(paged?.kind === "approval" && paged.approval.id, "ur-child");
+  assert.deepEqual(paged?.kind === "approval" && paged.approval.from, {
+    subagentId: '["agent-a",2]',
+  });
+  assert.deepEqual(paged?.kind === "approval" && paged.queue, {
+    index: 1,
+    total: 3,
+    previous: "ur-1",
+    next: "ur-q",
+  });
+  const last = workspace({ run: run("ur-q") }).decision;
+  assert.equal(last?.kind, "question");
+  // A shown request that was answered falls back to the oldest still pending.
+  const gone = workspace({ run: run("answered-elsewhere") }).decision;
+  assert.equal(gone?.kind === "approval" && gone.approval.id, "ur-1");
+});
+
+test("a subagent with a pending request reads as waiting and needs the user", () => {
+  const view = workspace({
+    run: runState(
+      { answerForms: [form(childApproval)] },
+      { user_requests: [childApproval] },
+    ),
+    children: [
+      childAttempt("agent-a", { attempt: 2, profile: "Test runner" }),
+      childAttempt("agent-b", { profile: "Explore" }),
+    ],
+  });
+  assert.deepEqual(
+    view.subagents.map((agent) => [agent.name, agent.status]),
+    [
+      ["Test runner", "waiting"],
+      ["Explore", "running"],
+    ],
+  );
+  assert.equal(view.status.kind, "waiting");
+  assert.equal(view.pill.kind, "waiting");
 });
 
 test("a plan awaiting review is a composer decision; a plan being built is a strip", () => {

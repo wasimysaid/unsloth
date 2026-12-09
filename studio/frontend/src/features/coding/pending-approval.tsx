@@ -29,6 +29,7 @@ import {
 import { childKey } from "./child-types";
 import type { DecisionProps, DecisionView } from "./composer-decisions";
 import { useCodingPanel } from "./panel-controller";
+import { questionLive, requestPager } from "./question-flow";
 import type { CodingRunState } from "./run-session";
 import { DiffCount, NumberedOptionCard } from "./ui";
 import { type Approval, approvalDestructive } from "./workspace-model";
@@ -44,14 +45,11 @@ function liveFor(
   state: CodingRunState,
   decision: DecisionProps<"approval">["decision"],
 ) {
-  const { target, status } = decision.form;
-  const current = state.answerTarget;
+  const { status } = decision.form;
   return (
     state.connection === "connected" &&
     !state.stopping &&
-    current?.subscription === target.subscription &&
-    current?.request_id === target.request_id &&
-    current?.user_request_id === target.user_request_id &&
+    questionLive(state, decision.form) &&
     (status === "waiting" || status === "error")
   );
 }
@@ -199,7 +197,7 @@ function ApprovalDecision({
             "Main agent"
           )
         }
-        pager={null}
+        pager={requestPager(decision.queue, run.showRequest)}
         label={approval.kind === "edit" ? "Edit approval" : "Command approval"}
         body={
           <ApprovalBody

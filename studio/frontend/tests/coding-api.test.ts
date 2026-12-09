@@ -630,10 +630,9 @@ test("coding transport failure stays unconfirmed without claiming native work di
   );
 });
 
-test("answers address exact conversation, request, question and live view without transport replay", async () => {
+test("answers address the exact conversation, pending request and live view without transport replay", async () => {
   const target = {
     subscription: "live-view",
-    request_id: "request/id?",
     user_request_id: "question/id?",
   };
   const answers = [
@@ -655,7 +654,7 @@ test("answers address exact conversation, request, question and live view withou
   );
   assert.deepEqual(c.requests, [
     {
-      path: "/api/coding/conversations/conversation%2Fid%3F/requests/request%2Fid%3F/questions/question%2Fid%3F/answers",
+      path: "/api/coding/conversations/conversation%2Fid%3F/user-requests/question%2Fid%3F/answers",
       init: {
         method: "POST",
         headers: { "X-Mimir-Runtime-Generation": "7", "Content-Type": "application/json" },

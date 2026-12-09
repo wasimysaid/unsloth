@@ -136,9 +136,9 @@ for method, suffix, operation, body, params, success in (
     ("POST", "prompts", "prompt", {"submission_key": "matrix-submission", "text": "matrix prompt"}, {}, 202),
     ("POST", "requests/{request_id}/withdraw", "withdraw", None, {"request_id": "matrix-request"}, 200),
     ("POST", "requests/{request_id}/cancel", "cancel", None, {"request_id": "matrix-request"}, 200),
-    ("POST", "requests/{request_id}/questions/{user_request_id}/answers", "answer", {
+    ("POST", "user-requests/{user_request_id}/answers", "answer", {
         "subscription": "matrix-view", "answers": [{"question_id": "matrix-question", "selected_options": ["One"]}],
-    }, {"request_id": "matrix-request", "user_request_id": "matrix-user-request"}, 200),
+    }, {"user_request_id": "matrix-user-request"}, 200),
 ):
     key = f"routes.coding:{method}:/conversations/{{conversation_id}}/{suffix}"
     assert key not in FACTORIES and key not in NATIVE_OPERATIONS
