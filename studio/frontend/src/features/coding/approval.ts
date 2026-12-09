@@ -98,7 +98,7 @@ export function approvalOptions(
 }
 
 /** One wording per request: the status pill's action, the Waiting row and the card's question. */
-export interface ApprovalWording {
+interface ApprovalWording {
   action: string;
   row: string;
   question: string;
