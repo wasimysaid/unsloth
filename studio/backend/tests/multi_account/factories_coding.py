@@ -58,7 +58,7 @@ class NativeCodingBoundary:
         assert method in NATIVE_OPERATIONS.values()
         # Authorization-only response, not a claim about native execution.
         # Full native result shapes are asserted in the focused coding tests.
-        return {"title": SENTINEL}
+        return {"title": SENTINEL, "mode": SENTINEL}
 
     async def public_entry(self, conversation_id, *, cut, entry_id, expected_generation):
         assert conversation_id == CONVERSATION_ID
@@ -114,7 +114,7 @@ NATIVE_OPERATIONS = {
     "routes.coding:POST:/conversations/{conversation_id}/public-entry": "public_entry",
 }
 GENERATION_METHODS = {
-    "configure", "prompt", "cancel", "withdraw", "answer", "set_mode", "decide_plan", "change_goal", "command", "read_entries",
+    "configure", "prompt", "cancel", "withdraw", "answer", "decide_plan", "change_goal", "command", "read_entries",
 }
 
 for method, suffix, operation, body, params, success in (
@@ -130,15 +130,15 @@ for method, suffix, operation, body, params, success in (
     ("POST", "configuration", "configure", {"provider": "matrix-provider", "model": "matrix-model"}, {}, 200),
     ("POST", "entries", "read_entries", {"cut": {"journal": "root", "leaf": None}}, {}, 200),
     ("POST", "goal", "change_goal", {"revision": "matrix-goal-revision", "action": "pause"}, {}, 200),
-    ("POST", "mode", "set_mode", {"mode": "plan"}, {}, 200),
+    ("POST", "mode", "configure", {"mode": "plan"}, {}, 200),
     ("POST", "models/refresh", "models.refresh", None, {}, 200),
     ("POST", "plan-actions", "decide_plan", {"plan_id": "matrix-plan", "revision": "matrix-plan-revision", "decision": "implement"}, {}, 200),
     ("POST", "prompts", "prompt", {"submission_key": "matrix-submission", "text": "matrix prompt"}, {}, 202),
     ("POST", "requests/{request_id}/withdraw", "withdraw", None, {"request_id": "matrix-request"}, 200),
     ("POST", "requests/{request_id}/cancel", "cancel", None, {"request_id": "matrix-request"}, 200),
-    ("POST", "requests/{request_id}/questions/{user_request_id}/answers", "answer", {
+    ("POST", "user-requests/{user_request_id}/answers", "answer", {
         "subscription": "matrix-view", "answers": [{"question_id": "matrix-question", "selected_options": ["One"]}],
-    }, {"request_id": "matrix-request", "user_request_id": "matrix-user-request"}, 200),
+    }, {"user_request_id": "matrix-user-request"}, 200),
 ):
     key = f"routes.coding:{method}:/conversations/{{conversation_id}}/{suffix}"
     assert key not in FACTORIES and key not in NATIVE_OPERATIONS

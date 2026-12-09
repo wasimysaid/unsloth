@@ -49,7 +49,9 @@ export interface CodingChatGit {
 
 /** The Git plugin's refusal to remove a worktree; the chat is kept. */
 export type CodingChatDeletion =
-  | { ok: true }
+  /** Mimir cannot delete a session yet, so the chat only leaves this account's
+   * list and its saved history stays. A real delete adds "deleted". */
+  | { ok: true; history: "kept" }
   | { ok: false; code: string; message: string };
 
 export interface CodingProjectDirectory {
@@ -75,8 +77,8 @@ export interface CodingApi {
     id: string,
     change: CodingChatMetaChange,
   ): Promise<CodingChatMeta>;
-  /** Releases the chat and drops it from this account's list. `removeWorktree`
-   * removes its task worktree first; uncommitted work needs `discard`. */
+  /** Releases the chat and drops it from this account's list; its history stays.
+   * `removeWorktree` removes its task worktree first; uncommitted work needs `discard`. */
   deleteChat(
     id: string,
     options: { removeWorktree: boolean; discard: boolean },

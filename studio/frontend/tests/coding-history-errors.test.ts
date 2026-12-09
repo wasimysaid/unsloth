@@ -74,10 +74,9 @@ test("main history ignores unrelated run errors and retains paging recovery afte
     active_request: null,
     running_configuration: null,
     requests: [],
-    pending_user_request: false,
     plan: null,
     action_disabled_reason: null,
-    user_request: null,
+    user_requests: [],
   };
   let deliver!: (event: unknown) => Promise<void>;
   let reads = 0;

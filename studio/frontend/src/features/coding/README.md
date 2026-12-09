@@ -208,11 +208,12 @@ activity and only when focus is free; reconnect does not steal focus from an
 existing draft or earlier reading. When controls that held focus disappear after
 acceptance, focus moves to the accepted answer row.
 
-`POST /conversations/{id}/requests/{request_id}/questions/{user_request_id}/answers`
-uses `{subscription, answers:[{question_id,selected_options,freeform_text}]}`. Every
-answer captures the exact current live view, running request and pending native
-question identity. Browser guards invalidate old controls on Stop, replacement,
-completion, reconnect and detach; host/native validation is the final authority.
+`POST /conversations/{id}/user-requests/{user_request_id}/answers` uses
+`{subscription, answers:[{question_id,selected_options,freeform_text}]}`. Every
+answer captures the exact current live view and pending request identity.
+Browser guards invalidate old controls on Stop, replacement, completion of the
+main agent's turn, reconnect and detach; host/native validation is the final
+authority.
 A command being sent is **Submitting**, never accepted. Only a matching native
 acceptance or typed saved public answer evidence can confirm **Accepted**. The
 transcript shows native accepted answers as a quiet one-line **Answered** record
@@ -226,12 +227,12 @@ waiting, the retained draft is actionable only through explicit resubmission usi
 the new live view. If it is gone with no available accepted evidence, its outcome
 stays unconfirmed and the old draft cannot answer a replacement.
 Transport loss neither cancels the question nor releases the host owner. Native
-errors remain visible with their draft. Up to eight answer drafts are ephemeral,
-not saved public history; a full browser reload drops unsent drafts but never
+errors remain visible with their draft. Drafts for every pending request and up to
+eight others are ephemeral, not saved public history; a full browser reload drops unsent drafts but never
 replays an answer.
 
 Evidence selectors: `coding-question-card` (the question section, with native
-`data-question-id`, `data-request-id`, `data-subscription`, `data-question-page`),
+`data-question-id`, `data-subscription`, `data-question-page`),
 `coding-question-next`, `coding-submit-answer`, `coding-answer-status` and
 `coding-question-answer`. The question leaves the composer when its accepted native
 transcript row is visible; no optimistic or duplicate answer row is added.
@@ -243,6 +244,16 @@ composer shell (`ui/numbered-option-card.tsx`), from `composerDecision(state)` i
 `workspace-model.ts`. Digits choose an option, Enter the selected one, Esc the
 cancel option and the arrows move the selection, from anywhere in the composer
 shell while the focused input is empty; once it holds text the keys type.
+
+Native state lists every pending request (`user_requests`, oldest first), each from
+the main agent or one subagent attempt. All of them wait in the status card, the
+sidebar row and the Agents list; a subagent with a pending request reads as
+waiting. The composer shows one at a time, the oldest unless the user paged:
+"1 of n" with previous and next on the card, or a Waiting row in the status card.
+Each request keeps its own draft, so a typed reason stays with the request it was
+typed for. A subagent's request names the subagent with "Open agent"; the main
+agent's says "Main agent". A main-agent request is answerable while its turn
+runs; a subagent's while the view lists it.
 
 A tool approval (`pending-approval.tsx`, logic in `approval.ts`) owns the composer
 input. Typing there and pressing Enter (or the send button) denies the call with the
@@ -265,7 +276,8 @@ The permissions control in the composer footer, after the project and branch
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
 then "Ask before edits", else the terminal mode.
 
-Stable selectors: `coding-tool-approval` (with `data-request-id`),
+Stable selectors: `coding-tool-approval` (with `data-request-id`, the pending
+request's id),
 `coding-plan-decision`, `coding-plan-fresh-model`, `coding-question-card`.
 
 ## Concurrent conversations and overlap (#247)
@@ -785,9 +797,19 @@ line totals opens Changes, the running-agents count opens Agents and shows them 
 hover, the tasks count and the chevron pin the card open. Waiting and a blocked goal
 turn the pill amber and name the request; a finished turn shows a green check.
 Pinned open (remembered per browser) it is a 300px card: branch with file count,
-line totals, worktree and Review; the agent's task list; subagents, each opening in
+line totals, worktree and Review; the agent's task list (native `state.todos`, the
+model's own `update_status` list: progress it reports, not verified work, shown with
+the present-tense form while in progress); subagents with their latest activity
+line while they run (native `ChildDTO.activity`; the sidebar's subagent rows show it
+too), each opening in
 the side panel; and a context footer whose ring turns amber above 85% with Compact
-(the native compaction command, shown only when it can run). While something waits
+(the native compaction command, shown only when it can run). While the turn runs the
+footer shows the last model response's output speed (`usage.last_response`, output
+tokens over its streaming time), else the turn's time so far. The plugin stamps a
+request's start on its own clock, so the backend adds `execution.elapsed_ms` to each
+view event and the run rebases it on the browser's clock when it arrives. A finished
+turn reads "Done · 9m" in the pill and "Turn finished 9m 12s" in the card, from
+`usage.execution.duration_ms`. While something waits
 it lists every pending request instead, and each row scrolls to and focuses the
 composer, which is the only place requests are answered. After a turn it folds into
 Review, Commit (both open Changes), goal, task and agent summaries. Values the
@@ -875,11 +897,14 @@ Rows keep `data-conversation-id`, `aria-current`, `aria-busy` and the cwd title.
 F2 or **Rename** in the right-click menu renames a row in place (Enter saves, Esc
 cancels). The menu shows only what applies: **Copy branch name** with a known
 branch, **Open folder** where the host can open a file manager for this user,
-and **Delete chat…**. Deleting refuses while the chat works, releases its native
-owner and hides it from this account's list; native history keeps its saved turns,
-because Mimir has no delete. When the chat runs in a task worktree the dialog
-offers to remove it through the Git plugin; uncommitted work needs a second,
-explicit discard. The first header carries
+and **Remove from list…**. Removing refuses while the chat works, releases its
+native owner and hides it from this account's list; its saved history stays,
+because Mimir cannot delete a session yet, and the dialog says so. The backend's
+reply carries `history: "kept"`; the session delete goes in
+`delete_conversation` in `routes/coding.py` once the harness has one, and the
+reply and the dialog's wording change with it. When the chat runs in a task
+worktree the dialog offers to remove it through the Git plugin; uncommitted work
+needs a second, explicit discard. The first header carries
 **Display options** and **New conversation**; the list reads history again when
 the window regains focus. Clicking the **Coding** row while already on the route
 also starts a new conversation, which is the way in from the icon rail.

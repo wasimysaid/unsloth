@@ -76,7 +76,7 @@ const native = (
   configuration: { provider: "p", model: "m", mode: "build", reasoning: null },
   active_request: null,
   requests,
-  pending_user_request: false,
+  user_requests: [],
 });
 
 async function harness(
@@ -472,7 +472,7 @@ function sessionApi(
 ): CodingApi {
   return {
     listConversations: async () => [],
-    deleteChat: async () => ({ ok: true }),
+    deleteChat: async () => ({ ok: true, history: "kept" }),
     changeChatMeta: async () => ({
       title: null,
       pinned: false,

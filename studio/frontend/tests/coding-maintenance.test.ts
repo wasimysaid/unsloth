@@ -334,8 +334,7 @@ test("rendered interrupted control never auto-submits and explicit click is disa
       ],
       active_request: null,
       running_configuration: null,
-      pending_user_request: false,
-      user_request: null,
+      user_requests: [],
       plan: null,
       action_disabled_reason: null,
     },
@@ -496,7 +495,7 @@ for (const ownerGeneration of [1, 2, 100]) {
             mode: "build",
           },
           active_request: "exact-request",
-          pending_user_request: false,
+          user_requests: [],
           requests: [
             {
               id: "exact-request",
@@ -817,7 +816,7 @@ function openingApi(generation: number, calls: string[]): CodingApi {
     listConversations: async () => [
       { id: "saved", cwd: "/project", meta: unmarked, updated_at: null },
     ],
-    deleteChat: async () => ({ ok: true }),
+    deleteChat: async () => ({ ok: true, history: "kept" }),
     changeChatMeta: async () => unmarked,
     createConversation: async () => {
       calls.push("create");

@@ -191,10 +191,14 @@ async def test_always_allow_stores_the_prefix_the_policy_offers_under_the_real_p
         assert (await client.post(path, json = {"project": real, "command": "ls", "prefix": "rm"})).status_code == 422
 
 
-def _approval(tool, command_input, cwd = PROJECT):
-    return {"user_request": {"id": "ask", "questions": [], "approval": {
+def _request(tool, command_input, cwd = PROJECT, source = None):
+    return {"id": "ask", "questions": [], "source": source or {"kind": "main"}, "approval": {
         "tool": tool, "cwd": cwd, "reason": "Run this command in the project's Studio sandbox.", "input": command_input,
-    }}}
+    }}
+
+
+def _approval(*args, **kwargs):
+    return {"user_requests": [_request(*args, **kwargs)]}
 
 
 @pytest.mark.asyncio
@@ -209,9 +213,12 @@ async def test_a_shell_approval_in_the_view_carries_its_command_policy(coding_ap
         _approval("shell", {"command": None}),
         _approval("shell", None),
         _approval("shell", {"command": "git status"}, cwd = None),
-        {"user_request": {"id": "question", "questions": []}},
-        {"user_request": None},
+        {"user_requests": [{"id": "question", "questions": [], "source": {"kind": "main"}}]},
+        {"user_requests": []},
         None,
+        {"user_requests": [_request("shell", {"command": "git status"}),
+                           _request("shell", {"command": "rm -rf build"},
+                                    source = {"kind": "child", "handle": "agent-1", "attempt": 1})]},
     ]
     events = [{"type": kind, "state": state} for kind, state in zip(["start", "state", "reset"] * 4, states)]
     items = [{"subscription": "view", "position": n, "event": event} for n, event in enumerate(events)]
@@ -236,15 +243,16 @@ async def test_a_shell_approval_in_the_view_carries_its_command_policy(coding_ap
     async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
         response = await client.get("/api/coding/conversations/saved/events")
     observed = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
-    policies = [((event.get("state") or {}).get("user_request") or {}).get("approval", {}).get("policy")
+    policies = [[item.get("approval", {}).get("policy") for item in (event.get("state") or {}).get("user_requests", [])]
                 for event in observed[:-1]]
+    deletes = {"effect": "deletes", "outside_project": False, "always_allow": None}
+    git_status = {"effect": "read_only", "outside_project": False, "always_allow": "git status"}
     assert policies == [
-        {"effect": "deletes", "outside_project": False, "always_allow": None},
-        {"effect": "read_only", "outside_project": False, "always_allow": "git status"},
-        {"effect": "read_only", "outside_project": False, "always_allow": "cat"},
-        *[None] * 8,
+        [deletes], [git_status], [{"effect": "read_only", "outside_project": False, "always_allow": "cat"}],
+        *[[None]] * 5, [None], [], [],
+        [git_status, deletes],
     ]
-    for sent, received in zip(events[3:], observed[3:-1]):
+    for sent, received in zip(events[3:-1], observed[3:-2]):
         assert received == sent
     assert observed[-1] == {"type": "closed"}
 

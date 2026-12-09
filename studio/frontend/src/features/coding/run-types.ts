@@ -85,11 +85,28 @@ export interface ToolApprovalDetails {
   /** Present for a terminal command. */
   policy?: CommandPolicy;
 }
+/** Who waits on a request: the main agent, or exactly one attempt of a subagent. */
+export type UserRequestSource =
+  | { kind: "main" }
+  | { kind: "child"; handle: string; attempt: number };
 export interface NativeUserRequest {
   /** Present only for a pending tool decision confirmed by the Mimir host. */
   approval?: ToolApprovalDetails;
   id: string;
   questions: NativeQuestion[];
+  source: UserRequestSource;
+}
+/** The model's current `update_status` list, as it reported it. */
+export interface NativeTodoList {
+  items: {
+    step: string;
+    active_form: string;
+    status: "pending" | "in_progress" | "completed" | "cancelled" | "failed";
+    /** 1-based positions in `items`; only pending items have blockers. */
+    blocked_by: number[];
+  }[];
+  next_step: string | null;
+  clipped: boolean;
 }
 export interface NativeAnswer {
   question_id: string;
@@ -98,7 +115,6 @@ export interface NativeAnswer {
 }
 export interface AnswerTarget {
   subscription: string;
-  request_id: string;
   user_request_id: string;
 }
 export interface PermissionChange {
@@ -131,12 +147,14 @@ export interface NativeState {
   running_configuration: CodingConfiguration | null;
   active_request: string | null;
   requests: NativeRequest[];
-  pending_user_request: boolean;
   plan: NativePlan | null;
   action_disabled_reason: string | null;
   goal?: NativeGoal | null;
   goal_controls?: GoalControls;
-  user_request: NativeUserRequest | null;
+  /** Every request waiting on the person, oldest first. */
+  user_requests: NativeUserRequest[];
+  /** Null until the model publishes a list. */
+  todos?: NativeTodoList | null;
   usage?: SessionUsage | null;
   compression?: {
     status: "running" | "completed" | "failed" | "cancelled" | "interrupted";

@@ -224,7 +224,7 @@ test("a chat's menu offers only what it can do", () => {
     "Copy branch name",
     "Open folder",
     "Archive",
-    "Delete chat…",
+    "Remove from list…",
   ]);
   const marked = list(
     [
@@ -241,7 +241,7 @@ test("a chat's menu offers only what it can do", () => {
     "Unpin",
     "Mark as read",
     "Unarchive",
-    "Delete chat…",
+    "Remove from list…",
   ]);
   assert.match(row(marked, "a"), /aria-label="Finished, not opened yet"/);
   assert.match(row(marked, "a"), /<span class="sr-only">, archived<\/span>/);
@@ -255,7 +255,7 @@ test("the second line says what needs you, what it does, or its branch; compact 
   ];
   const activity: Record<string, ChatActivity> = {
     ask: {
-      waits: [{ kind: "approval", from: "main" }],
+      waits: [{ kind: "approval", from: "main", requestId: "u" }],
       running: false,
       doing: null,
       subagents: [],
@@ -298,14 +298,18 @@ test("the second line says what needs you, what it does, or its branch; compact 
 });
 
 test("running and waiting subagents hang under their chat; finished ones fold into one row", () => {
-  const agent = (id: string, status: "running" | "waiting" | "done") => ({
+  const agent = (
+    id: string,
+    status: "running" | "waiting" | "done",
+    activity: string | null = null,
+  ) => ({
     id,
     identity: { handle: id, attempt: 1 },
     parentChatId: "a",
     name: `Agent ${id}`,
     task: `Task ${id}`,
     status,
-    activity: null,
+    activity,
     model: null,
     tokens: null,
     elapsedMs: 38_000,
@@ -314,12 +318,13 @@ test("running and waiting subagents hang under their chat; finished ones fold in
   });
   const activity: Record<string, ChatActivity> = {
     a: {
-      waits: [{ kind: "approval", from: { subagentId: "w" } }],
+      waits: [{ kind: "approval", from: { subagentId: "w" }, requestId: "u" }],
       running: true,
       doing: null,
       subagents: [
         agent("w", "waiting"),
         agent("r", "running"),
+        agent("v", "running", "Read: hub/api.py"),
         agent("d1", "done"),
         agent("d2", "done"),
       ],
@@ -336,6 +341,11 @@ test("running and waiting subagents hang under their chat; finished ones fold in
   assert.match(
     comfortable,
     />Agent r<\/span><span[^>]*>Task r<\/span><span[^>]*>38s</,
+  );
+  assert.match(
+    comfortable,
+    />Agent v<\/span><span[^>]*>Read: hub\/api\.py<\/span>/,
+    "a running subagent shows its latest activity",
   );
   assert.match(comfortable, />2 finished<span class="sr-only"> subagents</);
   const compact = list([conversation("a", "/p")], {

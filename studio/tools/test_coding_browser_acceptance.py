@@ -331,9 +331,9 @@ class PlanWorkloadTests(unittest.TestCase):
 
 class QuestionEvidenceTests(unittest.TestCase):
     def test_exact_ids_are_encoded_as_distinct_url_segments(self):
-        self.assertEqual(answer_url("http://test", {"conversation_id": "conversation/one", "request_id": "request?two",
-                                                   "user_request_id": "question three", "subscription": "not-in-url"}),
-                         "http://test/api/coding/conversations/conversation%2Fone/requests/request%3Ftwo/questions/question%20three/answers")
+        self.assertEqual(answer_url("http://test", {"conversation_id": "conversation/one", "request_id": "not-in-url",
+                                                   "user_request_id": "question?three", "subscription": "not-in-url"}),
+                         "http://test/api/coding/conversations/conversation%2Fone/user-requests/question%3Fthree/answers")
 
     def test_history_audit_requires_one_durable_input_for_each_exact_question(self):
         answers = [{"question_id": "notes", "selected_options": [], "freeform_text": "actual answer"}]

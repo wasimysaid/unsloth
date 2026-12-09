@@ -786,7 +786,9 @@ def _busy(state: dict) -> bool:
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(request: Request, body: ChatDeletion,
                               conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
-    """Releases the chat, removes its task worktree when asked, and drops it from this account's list."""
+    """Releases the chat, removes its task worktree when asked, and drops it from this account's list.
+
+    Mimir cannot delete a session yet, so the chat's saved history stays; the reply says so."""
     try:
         runtime = await _runtime(request)
         try:
@@ -799,7 +801,7 @@ async def delete_conversation(request: Request, body: ChatDeletion,
             # Git is reached through the chat's own session.
             state = await runtime.command("open", {"conversation_id": conversation_id})
         if state is not None and _busy(state):
-            raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
+            raise HTTPException(409, "This chat is still working. Stop it before removing it.")
         if body.remove_worktree:
             try:
                 workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
@@ -818,7 +820,8 @@ async def delete_conversation(request: Request, body: ChatDeletion,
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
-    return {"ok": True}
+    # The session delete goes here once the harness has one; then history is "deleted".
+    return {"ok": True, "history": "kept"}
 
 
 def _chat_workspaces() -> Path:
@@ -1025,7 +1028,10 @@ async def cancel_request(conversation_id: str, request_id: str, request: Request
 @router.post("/conversations/{conversation_id}/mode")
 async def select_mode(conversation_id: str, body: ModeSelection, request: Request,
                       generation: Generation):
-    return await _command(request, "set_mode", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
+    configuration = await _command(request, "configure", {
+        "conversation_id": conversation_id, "configuration": body.model_dump(),
+    }, generation = generation)
+    return {"conversation_id": conversation_id, "mode": configuration["mode"]}
 
 
 @router.get("/conversations/{conversation_id}/permissions")
@@ -1059,13 +1065,12 @@ async def change_goal(conversation_id: str, body: GoalChange, request: Request,
                                                   **body.model_dump(exclude_unset = True)}, generation = generation)
 
 
-@router.post("/conversations/{conversation_id}/requests/{request_id}/questions/{user_request_id}/answers")
-async def answer_questions(conversation_id: str, request_id: str, user_request_id: str,
-                           body: AnswerSubmission, request: Request,
-                           generation: Generation):
+@router.post("/conversations/{conversation_id}/user-requests/{user_request_id}/answers")
+async def answer_user_request(conversation_id: str, user_request_id: str,
+                              body: AnswerSubmission, request: Request,
+                              generation: Generation):
     return await _command(request, "answer", {"conversation_id": conversation_id,
-                          "request_id": request_id, "user_request_id": user_request_id,
-                          **body.model_dump()}, generation = generation)
+                          "user_request_id": user_request_id, **body.model_dump()}, generation = generation)
 
 
 @router.get("/conversations/{conversation_id}/commands")
@@ -1161,15 +1166,33 @@ async def child_detail(conversation_id: str, request: Request,
 
 
 def _attach_command_policy(event) -> None:
-    """Start, reset and state events carry the native state, whose shell approval the composer card describes."""
+    """Start, reset and state events carry the native state, whose shell approvals the composer card describes."""
     try:
-        approval = event["state"]["user_request"]["approval"]
-        command, cwd = approval["input"]["command"], approval["cwd"]
-        shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
+        requests = event["state"]["user_requests"]
     except (KeyError, TypeError):
         return
-    if shell and isinstance(command, str) and isinstance(cwd, str):
-        approval["policy"] = classify(command, cwd)
+    for user_request in requests if isinstance(requests, list) else ():
+        try:
+            approval = user_request["approval"]
+            command, cwd = approval["input"]["command"], approval["cwd"]
+            shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
+        except (KeyError, TypeError):
+            continue
+        if shell and isinstance(command, str) and isinstance(cwd, str):
+            approval["policy"] = classify(command, cwd)
+
+
+def _attach_turn_elapsed(event) -> None:
+    """A running request's start is plugin clock time, and the browser may be on
+    another machine; send how long it has run on this clock instead."""
+    if not isinstance(event, dict):
+        return
+    state = event.get("state")
+    for usage in (state.get("usage") if isinstance(state, dict) else None, event.get("usage")):
+        execution = usage.get("execution") if isinstance(usage, dict) else None
+        started = execution.get("started_at_ms") if isinstance(execution, dict) else None
+        if type(started) is int and execution.get("duration_ms") is None:
+            execution["elapsed_ms"] = max(0, time.time_ns() // 1_000_000 - started)
 
 
 @router.get("/conversations/{conversation_id}/events")
@@ -1193,6 +1216,7 @@ async def conversation_events(conversation_id: str, request: Request,
                 yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code, "requires_reopen": item.requires_reopen}) + "\n\n"
                 return
             _attach_command_policy(item.get("event"))
+            _attach_turn_elapsed(item.get("event"))
             # Positions are only comparable within the epoch this view was opened in.
             envelope = {**item, "observation_epoch": observation_epoch}
             yield "event: view\ndata: " + json.dumps(envelope, separators = (",", ":")) + "\n\n"

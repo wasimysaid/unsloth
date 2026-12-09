@@ -135,10 +135,9 @@ function harness(storage = memorySubmissionStorage()) {
       requests: active
         ? [{ id: active, status: "running", submission_key: null }]
         : [],
-      pending_user_request: false,
       plan: null,
       action_disabled_reason: null,
-      user_request: null,
+      user_requests: [],
     };
     await deliver({
       subscription: `view-${views}`,

@@ -34,6 +34,8 @@ export interface ChildAttempt extends ChildIdentity {
   profile?: string;
   description?: string;
   model?: string | null;
+  /** The attempt's latest activity line from the harness; null until it reports one. */
+  activity?: string | null;
   background?: boolean;
   presentation?: ChildPresentation | null;
   oversized?: boolean;

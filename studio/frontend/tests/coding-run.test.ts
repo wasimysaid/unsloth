@@ -47,10 +47,9 @@ const native = (active: string | null = null): NativeState => ({
   requests: active
     ? [{ id: active, status: "running", submission_key: "key" }]
     : [],
-  pending_user_request: false,
   plan: null,
   action_disabled_reason: null,
-  user_request: null,
+  user_requests: [],
 });
 function harness(
   storage: SubmissionStorage = memorySubmissionStorage(),

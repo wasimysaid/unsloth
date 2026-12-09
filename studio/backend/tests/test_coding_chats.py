@@ -280,6 +280,7 @@ async def test_deleting_a_chat_releases_it_and_drops_it_from_this_account_only(c
     runtime = DeletableChats()
     response, listed = await delete_chat(app, owner, runtime, {})
     assert response.status_code == 200 and listed == ["second"]
+    assert response.json() == {"ok": True, "history": "kept"}, "the reply says the saved history stays"
     assert runtime.calls == ["state", "close"], "no worktree is touched unless asked"
     async with client(app, managed) as managed_chats:
         assert [row["id"] for row in (await managed_chats.get(LIST)).json()["conversations"]] == ["first", "second"]

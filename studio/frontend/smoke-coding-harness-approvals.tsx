@@ -4,7 +4,6 @@
 // Composer decisions for smoke-coding-harness.html: the real decision views inside a composer
 // shell, over fixture run state. Copy here is fixture content.
 
-import { childKey } from "@/features/coding/child-types";
 import { createChildView } from "@/features/coding/child-view";
 import { ComposerFooter } from "@/features/coding/composer-footer";
 import {
@@ -13,6 +12,7 @@ import {
 } from "@/features/coding/composer-decisions";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
 import type {
+  AnswerTarget,
   NativeAnswer,
   NativeState,
   NativeUserRequest,
@@ -27,7 +27,6 @@ import { useState } from "react";
 import type { SmokeSection } from "./smoke-coding-harness-main";
 import { childAttempt, runState } from "./tests/helpers/coding-fixtures";
 
-const target = { subscription: "s", request_id: "r1", user_request_id: "u1" };
 const approvalQuestion = {
   id: "approve_tool_execution",
   prompt: "Allow?",
@@ -38,27 +37,29 @@ const approvalQuestion = {
   ],
 };
 
-function waiting(
-  request: Omit<NativeUserRequest, "id">,
+/** Run state with these requests pending, oldest first, each with an empty draft. */
+function pending(
+  requests: NativeUserRequest[],
   native: Partial<NativeState> = {},
 ): CodingRunState {
-  const user_request = { id: target.user_request_id, ...request };
+  const targets = requests.map((request) => ({
+    subscription: "s",
+    user_request_id: request.id,
+  }));
   return runState(
     {
-      answerTarget: target,
-      answerForms: [
-        {
-          target,
-          question: user_request,
-          answers: user_request.questions.map((question) => ({
-            question_id: question.id,
-            selected_options: [],
-            freeform_text: null,
-          })),
-          status: "waiting",
-          error: null,
-        },
-      ],
+      answerTargets: targets,
+      answerForms: requests.map((request, index) => ({
+        target: targets[index],
+        question: request,
+        answers: request.questions.map((question) => ({
+          question_id: question.id,
+          selected_options: [],
+          freeform_text: null,
+        })),
+        status: "waiting",
+        error: null,
+      })),
       terminalPermissions: {
         kind: "ready",
         permissions: {
@@ -68,14 +69,14 @@ function waiting(
         },
       },
     },
-    {
-      active_request: "r1",
-      pending_user_request: true,
-      user_request,
-      ...native,
-    },
+    { active_request: "r1", user_requests: requests, ...native },
   );
 }
+
+const waiting = (
+  request: Omit<NativeUserRequest, "id" | "source">,
+  native: Partial<NativeState> = {},
+) => pending([{ id: "u1", source: { kind: "main" }, ...request }], native);
 
 const runner = childAttempt("runner", {
   presentation: {
@@ -101,11 +102,17 @@ function useFixtureRun(initial: CodingRunState) {
     view.setConnected(true);
     return {
       childView: view,
-      editAnswer: (_target: unknown, answers: NativeAnswer[]) =>
+      editAnswer: (target: AnswerTarget, answers: NativeAnswer[]) =>
         setState((prior) => ({
           ...prior,
-          answerForms: prior.answerForms.map((form) => ({ ...form, answers })),
+          answerForms: prior.answerForms.map((form) =>
+            form.target.user_request_id === target.user_request_id
+              ? { ...form, answers }
+              : form,
+          ),
         })),
+      showRequest: (id: string) =>
+        setState((prior) => ({ ...prior, shownRequest: id })),
       answer: async () => {},
       changePermissions: async () => {},
       decidePlan: async () => {},
@@ -115,22 +122,11 @@ function useFixtureRun(initial: CodingRunState) {
 }
 
 /** The composer shell as the Coding composer lays it out, with its input and action slots. */
-function Composer({
-  initial,
-  from,
-}: { initial: CodingRunState; from?: "subagent" }) {
+function Composer({ initial }: { initial: CodingRunState }) {
   const { state, run } = useFixtureRun(initial);
   const [input, setInput] = useState<HTMLElement | null>(null);
   const [action, setAction] = useState<HTMLElement | null>(null);
-  let decision = composerDecision(state);
-  if (decision?.kind === "approval" && from === "subagent")
-    decision = {
-      ...decision,
-      approval: {
-        ...decision.approval,
-        from: { subagentId: childKey(runner) },
-      },
-    };
+  const decision = composerDecision(state);
   if (!decision) return <p>No decision</p>;
   return (
     <div
@@ -187,59 +183,57 @@ function Composer({
   );
 }
 
-const shell = (
+const shellRequest = (
+  id: string,
+  source: NativeUserRequest["source"],
   command: string,
   reason: string,
   policy: NonNullable<NativeUserRequest["approval"]>["policy"],
-) =>
-  waiting({
-    approval: {
-      tool: "shell",
-      cwd: "/home/me/code/unsloth-studio",
-      reason,
-      input: { command },
-      policy,
-    },
-    questions: [approvalQuestion],
-  });
+): NativeUserRequest => ({
+  id,
+  source,
+  approval: {
+    tool: "shell",
+    cwd: "/home/me/code/unsloth-studio",
+    reason,
+    input: { command },
+    policy,
+  },
+  questions: [approvalQuestion],
+});
+const gitStatus = shellRequest(
+  "u1",
+  { kind: "main" },
+  "git status --short",
+  "To check the working tree for uncommitted changes before editing.",
+  { effect: "read_only", outside_project: false, always_allow: "git status" },
+);
+const slowTests = shellRequest(
+  "u2",
+  { kind: "child", handle: runner.handle, attempt: runner.attempt },
+  "pytest hub/tests -x --runslow",
+  "The slow tests cover resuming over a real socket.",
+  { effect: "runs_tests", outside_project: false, always_allow: "pytest" },
+);
 
 export const approvalSections: SmokeSection[] = [
   {
     id: "approval-command",
     title: "Approval: command (Ask mode, always-allow offered)",
     width: 712,
-    render: () => (
-      <Composer
-        initial={shell(
-          "git status --short",
-          "To check the working tree for uncommitted changes before editing.",
-          {
-            effect: "read_only",
-            outside_project: false,
-            always_allow: "git status",
-          },
-        )}
-      />
-    ),
+    render: () => <Composer initial={pending([gitStatus])} />,
+  },
+  {
+    id: "approval-queue",
+    title: "Approval: two pending, 1 of 2 with the pager",
+    width: 712,
+    render: () => <Composer initial={pending([gitStatus, slowTests])} />,
   },
   {
     id: "approval-subagent",
     title: "Approval: asked by a subagent",
     width: 712,
-    render: () => (
-      <Composer
-        from="subagent"
-        initial={shell(
-          "pytest hub/tests -x --runslow",
-          "The slow tests cover resuming over a real socket.",
-          {
-            effect: "runs_tests",
-            outside_project: false,
-            always_allow: "pytest",
-          },
-        )}
-      />
-    ),
+    render: () => <Composer initial={pending([slowTests])} />,
   },
   {
     id: "approval-destructive",
