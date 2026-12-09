@@ -808,7 +808,7 @@ function openingApi(generation: number, calls: string[]): CodingApi {
     listConversations: async () => [
       { id: "saved", cwd: "/project", meta: unmarked, updated_at: null },
     ],
-    deleteChat: async () => ({ ok: true, history: "kept" }),
+    deleteChat: async () => ({ ok: true }),
     changeChatMeta: async () => unmarked,
     createConversation: async () => {
       calls.push("create");

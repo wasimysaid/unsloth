@@ -260,9 +260,9 @@ A restart asks Mimir to drain every hosted conversation, and Mimir refuses while
 
 Studio reads Git for a project chat through the `git-workspace` command. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. Its draft button appears only while the conversation uses a Studio local model and no request runs.
 
-### Remove a chat
+### Delete a chat
 
-`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes the chat, hides it from this account's list and replies `{"ok": true, "history": "kept"}`. Mimir cannot delete a session yet, so the saved history stays.
+`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio resets the chat's terminal permissions to the defaults, closes it and calls Mimir's `delete`, which removes its saved history for every account (Mimir's history is shared). The reply is `{"ok": true}`, also for a chat already deleted. A chat another Mimir process has open is not deleted: `{"ok": false, "code": "busy", "message": ...}`. Git and the terminal plugin act before the close because they need the open session, so a `busy` refusal comes after any worktree removal and permission reset.
 
 ### Files
 

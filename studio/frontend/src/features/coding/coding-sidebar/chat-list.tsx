@@ -352,7 +352,7 @@ function ChatRowView({
         {chat.archived ? "Unarchive" : "Archive"}
       </MenuItem>,
       <MenuItem key="delete" destructive={true} onSelect={onDelete}>
-        Remove from list…
+        Delete chat…
       </MenuItem>,
     ].filter(Boolean),
   ];

@@ -1080,14 +1080,15 @@ Rows keep `data-conversation-id`, `aria-current`, `aria-busy` and the cwd title.
 F2 or **Rename** in the right-click menu renames a row in place (Enter saves, Esc
 cancels). The menu shows only what applies: **Copy branch name** with a known
 branch, **Open folder** where the host can open a file manager for this user,
-and **Remove from list…**. Removing refuses while the chat works, releases its
-native owner and hides it from this account's list; its saved history stays,
-because Mimir cannot delete a session yet, and the dialog says so. The backend's
-reply carries `history: "kept"`; the session delete goes in
-`delete_conversation` in `routes/coding.py` once the harness has one, and the
-reply and the dialog's wording change with it. When the chat runs in a task
-worktree the dialog offers to remove it through the Git plugin; uncommitted work
-needs a second, explicit discard. The first header carries
+and **Delete chat…**. The dialog reads "Delete this chat?" and, when the chat runs
+in a task worktree, offers to remove it through the Git plugin; uncommitted work
+needs a second, explicit discard. Deleting refuses while the chat works. Otherwise
+the backend removes the worktree, resets the chat's terminal permissions to the
+defaults (so the terminal plugin drops its stored entry), closes the chat and asks
+the harness to delete its history (`delete`). The row leaves only when that
+succeeds; a chat already gone counts as deleted. A chat another window or app
+still has open is refused (`busy`): the dialog says "This chat is open elsewhere"
+with Close only. The first header carries
 **Display options** and **New conversation**; the list reads history again when
 the window regains focus. Clicking the **Coding** row while already on the route
 also starts a new conversation, which is the way in from the icon rail.

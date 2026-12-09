@@ -48,10 +48,10 @@ export interface CodingChatGit {
 }
 
 /** The Git plugin's refusal to remove a worktree; the chat is kept. */
+/** `ok` once the harness deleted the chat's history, or found it already gone.
+ * Refusals: `uncommitted_changes` (its worktree), `busy` (open in another process). */
 export type CodingChatDeletion =
-  /** Mimir cannot delete a session yet, so the chat only leaves this account's
-   * list and its saved history stays. A real delete adds "deleted". */
-  | { ok: true; history: "kept" }
+  | { ok: true }
   | { ok: false; code: string; message: string };
 
 export interface CodingProjectDirectory {

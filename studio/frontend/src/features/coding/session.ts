@@ -251,10 +251,11 @@ export function createCodingSession(
   async function deleteChat(
     id: string,
     options: { removeWorktree: boolean; discard: boolean },
-  ): Promise<"deleted" | "uncommitted_changes"> {
+  ): Promise<"deleted" | "uncommitted_changes" | "busy"> {
     const result = await api.deleteChat(id, options);
     if (!result.ok) {
-      if (result.code === "uncommitted_changes") return "uncommitted_changes";
+      if (result.code === "uncommitted_changes" || result.code === "busy")
+        return result.code;
       throw new Error(result.message);
     }
     if (state.active?.id === id) startNew(false);
