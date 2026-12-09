@@ -51,7 +51,12 @@ export interface CodingChatGit {
 export type CodingChatDeletion =
   /** Mimir cannot delete a session yet, so the chat only leaves this account's
    * list and its saved history stays. A real delete adds "deleted". */
-  | { ok: true; history: "kept" }
+  | {
+      ok: true;
+      history: "kept";
+      /** The removed detached worktree's commit that no branch or tag holds. */
+      unreferencedHead?: string;
+    }
   | { ok: false; code: string; message: string };
 
 export interface CodingProjectDirectory {

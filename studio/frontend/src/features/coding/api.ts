@@ -183,7 +183,9 @@ export const codingApi: CodingApi = {
     );
     const body: unknown = await response.json();
     if (isRecord(body) && body.ok === true && body.history === "kept")
-      return { ok: true, history: "kept" };
+      return typeof body.unreferenced_head === "string"
+        ? { ok: true, history: "kept", unreferencedHead: body.unreferenced_head }
+        : { ok: true, history: "kept" };
     if (
       isRecord(body) &&
       body.ok === false &&
