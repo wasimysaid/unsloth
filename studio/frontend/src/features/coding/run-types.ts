@@ -179,6 +179,8 @@ export interface ConversationSummary {
 /** A background command the model started, with the local address its output names. */
 export interface BackgroundTerminalEntry {
   launch_id: string;
+  /** The agent that started it. */
+  agent?: UserRequestSource;
   command: string;
   status: "running" | "completed" | "failed" | "terminated";
   /** Grows while it runs. */

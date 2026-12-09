@@ -961,15 +961,18 @@ harness does not report stay hidden. Selectors: `coding-status-pill` and
 `coding-status-card` (both with `data-status`), `coding-status-agent`,
 `coding-status-request`, `coding-context-usage`, `coding-background-terminal`.
 
-Background lists the commands the model left running (`shell` runs that yielded),
-from `GET /api/coding/conversations/{id}/terminals`. The harness pushes nothing, so
+Background lists the commands any agent of the chat left running (`shell` runs that
+yielded), the main agent's and every subagent's the harness still holds, from
+`GET /api/coding/conversations/{id}/terminals`. A subagent's row names it after the
+command (`agent.handle`, named by the shared subagent rule); the design's rows have
+no owner slot. Studio shows no ended commands, so it reads no `termination_reason`. The harness pushes nothing, so
 `background-terminals.ts` reads the list every 2 seconds only while the card is
 open and a run is active or a command still runs (`keepPolling`). Finished
 commands leave the list. While the agent works each row shows the command's first
 line, then the local address its output printed (the backend reads each running
 command's last 4 KiB, `core/coding_terminals.py`) with a globe that opens it in the
 panel's Browser tab, else how long it has run. After a turn the rows read "still
-running" with Stop (`POST .../terminals/{launch_id}/stop`), which shows a spinner
+running" with Stop (`POST .../terminals/{launch_id}/stop`, whichever agent owns it), which shows a spinner
 until the harness confirms the processes are gone, then the row leaves; a refusal
 raises a toast.
 

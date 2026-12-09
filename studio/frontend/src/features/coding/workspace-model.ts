@@ -758,9 +758,11 @@ export interface BackgroundTerminal {
   startedAt: number | null;
   /** The local address its output says it serves. */
   url: string | null;
+  /** The handle of the subagent that started it; null for the main agent. */
+  owner: string | null;
 }
 
-/** The commands still running, newest first as the harness lists them. */
+/** Every agent's commands still running, newest first as the harness lists them. */
 export function toBackgroundTerminals(
   entries: readonly BackgroundTerminalEntry[],
   receivedAt: number,
@@ -780,6 +782,7 @@ export function toBackgroundTerminals(
                 ? receivedAt - entry.duration_ms
                 : null,
             url: typeof entry.url === "string" ? entry.url : null,
+            owner: entry.agent?.kind === "child" ? entry.agent.handle : null,
           },
         ]
       : [],

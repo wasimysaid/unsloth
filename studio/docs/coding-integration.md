@@ -126,8 +126,8 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 
 ### Background commands
 
-- `GET /conversations/{id}/terminals` (G) lists the commands the model left running in the background. Each running one carries `url`, the local address its recent output names, else `null`.
-- `POST /conversations/{id}/terminals/{launch_id}/stop` (G) stops one and replies once its processes are gone. A command that already ended is 404.
+- `GET /conversations/{id}/terminals` (G) lists the commands every agent of the conversation left running in the background, each with the harness's `agent` (`main` or the subagent's `handle`). Each running one carries `url`, the local address its recent output names, else `null`.
+- `POST /conversations/{id}/terminals/{launch_id}/stop` (G) stops one, whichever agent started it, and replies once its processes are gone. A command that already ended is 404.
 
 ### Subagents
 
