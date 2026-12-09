@@ -291,7 +291,7 @@ function AgentRows({
       <StatusIcon kind={agentIcon[agent.status]} />
       <span
         className={cn(
-          "shrink-0 font-semibold text-foreground",
+          "min-w-0 truncate font-semibold text-foreground",
           compact ? "text-[12.5px]" : "text-[13px]",
         )}
       >
