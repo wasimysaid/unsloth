@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-import * as questionFlow from "../src/features/coding/question-flow.ts";
 import { followUpControls } from "./fixtures/coding-follow-up-controls.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -547,12 +546,9 @@ for (const ownerGeneration of [1, 2, 100]) {
         children: unknown;
       }) => StubElement;
     }>(new URL("../src/features/coding/coding-surface.tsx", import.meta.url), {
-      "react-dom": { createPortal: () => null },
-      "@/features/chat": { ContextUsageBar: "context-usage", useExternalProvidersStore: () => true },
+      "@/features/chat": { useExternalProvidersStore: () => true },
       "./model-selection": modelSelection,
       "./panel-controller": { useCodingPanel: () => ({ refreshGit: () => {} }) },
-      "./coding-layout-context": { CodingLayoutHosts: { current: { contextUsage: null } } },
-      "./context-usage": { codingContextUsage: () => ({}) },
       "react/jsx-runtime": stubJsxRuntime(),
       "@/components/ui/button": { Button: "button" },
       "@/components/ui/popover": {
@@ -605,8 +601,6 @@ for (const ownerGeneration of [1, 2, 100]) {
       "./transcript-reader": transcriptReader,
       "./history-scroll": historyScroll,
       "./history-edge": historyEdge,
-      "./question-card": { QuestionChip: "question-card" },
-      "./question-flow": questionFlow,
       "./plan-card": { PlanCard: "plan-card" },
       "./dock-strips": { DockStrips: "dock-strips" },
       "./status-card": { StatusCard: "status-card" },
@@ -639,7 +633,6 @@ for (const ownerGeneration of [1, 2, 100]) {
       "./tool-report": { DisclosureMemory: "disclosures" },
       "./unsent-draft": { CodingUnsentDraft: "draft" },
       "./recovery-controls": { CodingRecoveryControls: "recovery" },
-      "./subagent-card": { ChildActivityRows: "children" },
       "./coding-composer": composer,
       "./composer-footer": { CommandFeedback: "command-feedback", ComposerFooter: "footer" },
       "./input": codingInput,

@@ -52,24 +52,6 @@ export function composerQuestionForm(state: QuestionState) {
   return openQuestion(unansweredQuestions(state)) ?? null;
 }
 
-export const attentionLabels = {
-  inactive: "No longer live · answer unconfirmed",
-  uncertain: "Answer delivery unconfirmed",
-  error: "Answer not accepted",
-};
-export type AttentionForm = QuestionAnswerForm & {
-  status: keyof typeof attentionLabels;
-};
-
-export function questionsNeedingAttention(state: QuestionState) {
-  const forms = unansweredQuestions(state);
-  const current = openQuestion(forms);
-  return forms.filter(
-    (form): form is AttentionForm =>
-      form !== current && form.status in attentionLabels,
-  );
-}
-
 /** Whether this page has an answer to carry: an option or typed text. */
 export function hasAnswer(answer: NativeAnswer | undefined): boolean {
   return Boolean(

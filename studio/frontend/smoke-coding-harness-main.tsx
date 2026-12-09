@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { filesSections } from "./smoke-coding-harness-files";
 import { panelSections } from "./smoke-coding-harness-panel";
 import { primitiveSections } from "./smoke-coding-harness-primitives";
+import { statusSections } from "./smoke-coding-harness-status";
 
 /** One screenshot each, in light and dark. A surface adds its own array below. */
 export type SmokeSection = {
@@ -25,6 +26,7 @@ const sections: SmokeSection[] = [
   ...primitiveSections,
   ...panelSections,
   ...filesSections,
+  ...statusSections,
 ];
 
 if (new URLSearchParams(location.search).get("theme") === "dark") {

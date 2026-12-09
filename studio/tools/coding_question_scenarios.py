@@ -210,9 +210,6 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         expect(card.locator("form")).to_have_count(0)
         expect(card.locator("textarea:visible")).to_have_count(1)
         expect(card.get_by_test_id("coding-answer-status")).to_have_class(re.compile(r"\bsr-only\b"))
-        # An ordinary pending question has no transcript marker; the native
-        # "Asking user" row and the composer already say it.
-        expect(page.get_by_test_id("coding-transcript").get_by_test_id("coding-question-chip")).to_have_count(0)
         return card, target
 
     def start_question(marker, tool_id, questions):

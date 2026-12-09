@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
-import * as questionFlow from "../src/features/coding/question-flow.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type * as Surface from "../src/features/coding/coding-surface.tsx";
@@ -184,12 +183,9 @@ test("main history ignores unrelated run errors and retains paging recovery afte
     new URL("../src/features/coding/coding-surface.tsx", import.meta.url),
     {
       "react/jsx-runtime": stubJsxRuntime(),
-      "react-dom": { createPortal: () => null },
-      "@/features/chat": { ContextUsageBar: "context-usage", useExternalProvidersStore: () => true },
+      "@/features/chat": { useExternalProvidersStore: () => true },
       "./model-selection": modelSelection,
       "./panel-controller": { useCodingPanel: () => ({ refreshGit: () => {} }) },
-      "./coding-layout-context": { CodingLayoutHosts: { current: { contextUsage: null } } },
-      "./context-usage": { codingContextUsage: () => ({}) },
       react: {
         useContext: (context: { current: unknown }) => context.current,
         useState(initial: unknown) {
@@ -240,12 +236,9 @@ test("main history ignores unrelated run errors and retains paging recovery afte
       "./model-handoff-dialog": { ReplyMenu: () => null },
       "./plan-card": { PlanCard: "plan" },
       "./project-overlap-dialog": { ProjectOverlapDialog: "overlap" },
-      "./question-card": { QuestionChip: "question" },
-      "./question-flow": questionFlow,
       "./recovery-controls": { CodingRecoveryControls: "recovery" },
       "./run-runtime": { codingRunAdapter: () => ({}) },
       "./run-session": { ...runSession, createCodingRun: () => run },
-      "./subagent-card": { ChildActivityRows: "children" },
       "./tool-report": { DisclosureMemory: "disclosures" },
       "./transcript": {
         AnswerFocus: { Provider: "answer-focus" },

@@ -360,9 +360,15 @@ export interface GitSummary {
   worktree: boolean;
 }
 
+/** The changed-file listing's totals, as `changes` reports them. */
+export type GitChangeTotals = Pick<
+  GitChanges,
+  "total" | "additions" | "deletions"
+>;
+
 export function toGitSummary(
   workspace: GitWorkspace | null,
-  changes: Pick<GitChanges, "total" | "additions" | "deletions"> | null,
+  changes: GitChangeTotals | null,
 ): GitSummary | null {
   if (!workspace) return null;
   return {

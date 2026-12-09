@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+// Status card fixtures for smoke-coding-harness.html: every state of the pill and the card.
+
+import type { ChildAttempt } from "@/features/coding/child-types";
+import type { CodingCommand } from "@/features/coding/command-types";
+import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
+import type { CodingRow, NativeState } from "@/features/coding/run-types";
+import { StatusCardView } from "@/features/coding/status-card";
+import {
+  type GitChangeTotals,
+  deriveWorkspace,
+  toGitSummary,
+} from "@/features/coding/workspace-model";
+import type { SmokeSection } from "./smoke-coding-harness-main";
+import { childAttempt, runState } from "./tests/helpers/coding-fixtures";
+
+const tasks: CodingRow = {
+  id: "tasks",
+  kind: "tool",
+  request_id: "r1",
+  tool: {
+    invocation_id: "i",
+    call_id: "c",
+    request_id: "r1",
+    name: "update_status",
+    title: "Update status",
+    status: "completed",
+    output: [
+      "Status updated (5 items):",
+      "1. [x] Find where downloads write to disk",
+      "2. [x] Keep the partial file and its ETag",
+      "3. [x] Resume with a Range request",
+      "4. [>] Write a dropped-connection test",
+      "5. [ ] Run the hub test suite",
+    ].join("\n"),
+    clipped: false,
+    quiet: true,
+    row_group: null,
+  },
+} as CodingRow;
+
+const doneTasks = {
+  ...tasks,
+  tool: {
+    ...tasks.tool,
+    output: tasks.tool?.output.replace("[>]", "[x]").replace("[ ]", "[x]"),
+  },
+} as CodingRow;
+
+const agent = (
+  handle: string,
+  name: string,
+  description: string,
+  extra: Partial<ChildAttempt> & {
+    phase?: string;
+    ms: number;
+    tokens?: number;
+  },
+): ChildAttempt =>
+  childAttempt(handle, {
+    status: extra.status ?? "running",
+    presentation: {
+      agent_id: handle,
+      attempt: 1,
+      agent: name,
+      description,
+      status: extra.status ?? "running",
+      phase: extra.phase,
+      elapsed_ms: extra.ms,
+      tokens: extra.tokens,
+    },
+  });
+
+const agents = [
+  agent("runner", "Test runner", "pytest hub/tests", {
+    ms: 72_000,
+    phase: "1 failure so far",
+  }),
+  agent("explore", "Explore", "other retry paths", {
+    ms: 38_000,
+    phase: "reading hub/services",
+  }),
+  agent("paths", "Explore", "download code paths", {
+    status: "completed",
+    ms: 120_000,
+    tokens: 14_000,
+  }),
+];
+const finishedAgents = agents.map((child, index) => ({
+  ...child,
+  status: "completed" as const,
+  presentation: child.presentation && {
+    ...child.presentation,
+    tokens: [18_000, 9_000, 14_000][index],
+  },
+}));
+
+const workspace = (
+  branch: string,
+  totals: GitChangeTotals | null,
+  worktree = true,
+) =>
+  toGitSummary(
+    {
+      checkout: "/demo",
+      branch,
+      head: "ea45ad2",
+      base: worktree ? "5c1f0e3" : null,
+      base_branch: worktree ? "main" : null,
+      id: worktree ? "download-resume" : null,
+      linked_worktree: worktree,
+    },
+    totals,
+  );
+const resume = workspace("feat/download-resume", {
+  total: 6,
+  additions: 184,
+  deletions: 37,
+});
+
+const running: Partial<NativeState> = {
+  active_request: "r1",
+  requests: [{ id: "r1", status: "running", submission_key: null }],
+};
+const usage = (used: number) => ({
+  usage: {
+    stale: false,
+    context_window: 262_144,
+    prompt_tokens: {
+      used_prompt_tokens: used,
+      confirmed_prompt_tokens: used,
+      estimated_tail_tokens: 0,
+      provider_confirmed: true,
+    },
+  },
+});
+const compact: CodingCommand = {
+  name: "compress",
+  aliases: ["compact"],
+  description: "Compress context",
+  argument: null,
+  availability: "any",
+};
+
+const fixtureRun = {
+  executeCommand: async () => {},
+} as unknown as CodingRun;
+
+function Card({
+  state,
+  children = [],
+  git = resume,
+  pinned,
+  agentsPopover,
+}: {
+  state: CodingRunState;
+  children?: ChildAttempt[];
+  git?: ReturnType<typeof toGitSummary>;
+  pinned: boolean;
+  agentsPopover?: boolean;
+}) {
+  const view = deriveWorkspace({
+    conversationId: "chat",
+    run: state,
+    children,
+    git,
+    finishedUnread: false,
+  });
+  return (
+    <div className="flex min-h-12 justify-end">
+      <StatusCardView
+        view={view}
+        state={state}
+        run={fixtureRun}
+        pinned={pinned}
+        onPinnedChange={() => {}}
+        agentsPopover={agentsPopover}
+      />
+    </div>
+  );
+}
+
+const goal = {
+  id: "goal-1",
+  objective: "Make downloads resume",
+  cause: "user",
+  review_gap: null,
+  work_turns: 3,
+  started_at: "2026-12-01T10:00:00Z",
+} as const;
+
+const finished = runState(
+  {
+    rows: [doneTasks],
+    completion: { request_id: "r1", stop_reason: "end", error: null },
+  },
+  {
+    requests: [{ id: "r1", status: "completed", submission_key: null }],
+    goal: {
+      ...goal,
+      phase: "complete",
+      reason: null,
+      completion: {
+        checklist: [{ requirement: "Tests pass", evidence: "12 passed" }],
+        limitations: null,
+        completed_at: "2026-12-01T10:09:12Z",
+      },
+    },
+    ...usage(126_000),
+  },
+);
+
+const approval = runState(
+  { rows: [tasks] },
+  {
+    ...running,
+    user_request: {
+      id: "ur-1",
+      approval: {
+        tool: "shell",
+        cwd: "/demo",
+        reason: "Convert the merged model",
+        input: {
+          command: "python -m llama_cpp.convert --outtype q4_k_m ./merged",
+        },
+      },
+      questions: [],
+    },
+    plan: {
+      id: "plan-1",
+      name: "Export merged LoRA to GGUF",
+      path: "/plans/p.md",
+      markdown: "# Export",
+      status: "review_pending",
+      revision: "rev",
+      clipped: false,
+      action_disabled_reason: null,
+    },
+  },
+);
+
+export const statusSections: SmokeSection[] = [
+  {
+    id: "status-pill-idle",
+    title: "Pill · idle",
+    width: 420,
+    render: () => (
+      <Card
+        state={runState()}
+        git={workspace("main", { total: 0, additions: 0, deletions: 0 }, false)}
+        pinned={false}
+      />
+    ),
+  },
+  {
+    id: "status-pill-working",
+    title: "Pill · working",
+    width: 420,
+    render: () => (
+      <Card
+        state={runState({ rows: [tasks] }, running)}
+        children={agents}
+        pinned={false}
+      />
+    ),
+  },
+  {
+    id: "status-pill-waiting",
+    title: "Pill · waiting on you",
+    width: 420,
+    render: () => (
+      <Card
+        state={approval}
+        git={workspace("feat/gguf-export", {
+          total: 3,
+          additions: 96,
+          deletions: 4,
+        })}
+        pinned={false}
+      />
+    ),
+  },
+  {
+    id: "status-pill-blocked",
+    title: "Pill · goal blocked",
+    width: 420,
+    render: () => (
+      <Card
+        state={runState(
+          {},
+          {
+            goal: {
+              ...goal,
+              phase: "blocked",
+              reason: "needs an HF token",
+              completion: null,
+            },
+          },
+        )}
+        pinned={false}
+      />
+    ),
+  },
+  {
+    id: "status-pill-finished",
+    title: "Pill · turn finished",
+    width: 420,
+    render: () => <Card state={finished} pinned={false} />,
+  },
+  {
+    id: "status-pill-agents-hover",
+    title: "Pill · hovering the agents segment",
+    width: 420,
+    render: () => (
+      <div className="h-40">
+        <Card
+          state={runState({ rows: [tasks] }, running)}
+          children={agents}
+          pinned={false}
+          agentsPopover={true}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "status-card-expanded",
+    title: "Card · expanded while working",
+    width: 340,
+    render: () => (
+      <Card
+        state={runState({ rows: [tasks] }, { ...running, ...usage(126_000) })}
+        children={agents}
+        pinned={true}
+      />
+    ),
+  },
+  {
+    id: "status-card-high-context",
+    title: "Card · context runs high",
+    width: 340,
+    render: () => (
+      <Card
+        state={runState(
+          { commands: [compact] },
+          { ...usage(225_000), requests: [] },
+        )}
+        pinned={true}
+      />
+    ),
+  },
+  {
+    id: "status-card-waiting",
+    title: "Card · waiting on you",
+    width: 340,
+    render: () => (
+      <Card
+        state={approval}
+        git={workspace("feat/gguf-export", {
+          total: 3,
+          additions: 96,
+          deletions: 4,
+        })}
+        pinned={true}
+      />
+    ),
+  },
+  {
+    id: "status-card-finished",
+    title: "Card · turn finished",
+    width: 340,
+    render: () => (
+      <Card state={finished} children={finishedAgents} pinned={true} />
+    ),
+  },
+];
