@@ -705,7 +705,10 @@ row per file and the unified diff of the open row, which takes the same line
 picking. The commit box offers only the actions `capabilities` admits:
 Commit, Commit and push, Commit and open PR, Amend last commit. The first is the
 primary button (Cmd or Ctrl+Enter), the rest sit in its menu, and a flow stops at
-the first refusal and shows the plugin's message. The write-from-diff button
+the first refusal and shows the plugin's message. The workspace reads
+`capabilities` with each Git listing and hands them to the panel and the status card,
+so one `CommitMenu` (`commit-box.tsx`) serves the commit box's chevron and the
+finished card's Commit. The write-from-diff button
 shows only while the conversation uses a Studio local model and no request is
 running; `POST /api/coding/conversations/{id}/commit-message` drafts a title
 and body from a bounded diff with that model, outside the conversation, and an
@@ -920,7 +923,9 @@ turn reads "Done · 9m" in the pill and "Turn finished 9m 12s" in the card, from
 `usage.execution.duration_ms`. While something waits
 it lists every pending request instead, and each row scrolls to and focuses the
 composer, which is the only place requests are answered. After a turn it folds into
-Review, Commit (both open Changes), goal, task and agent summaries. A verified goal
+Review (opens Changes), Commit (a menu of the commit actions valid now; picking one
+opens Changes with that action first and the summary focused, and with none valid
+there is no Commit), goal, task and agent summaries. A verified goal
 reads "Goal verified · reviewer accepted" (Mimir writes a completion only when the
 review accepts) and opens the goal's card under the strip; tasks unfold in place and
 agents open the Agents tab. Values the

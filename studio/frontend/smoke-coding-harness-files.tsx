@@ -148,6 +148,8 @@ function source(can: GitCapabilities): GitSource {
     changes: { phase: "ready", value: listing },
     refreshKey: 0,
     refresh() {},
+    can,
+    commit: null,
   };
 }
 

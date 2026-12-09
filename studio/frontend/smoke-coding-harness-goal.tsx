@@ -177,6 +177,7 @@ const panel = {
     baseBranch: "main",
     worktree: false,
   },
+  commitActions: [],
   refreshGit() {},
 };
 

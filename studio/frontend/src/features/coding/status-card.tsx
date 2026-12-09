@@ -31,6 +31,7 @@ import {
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
+import { CommitMenu } from "./commit-box";
 import { duration, shortDuration, tokenCount } from "./format";
 import { pausedGoalLabel } from "./goal";
 import { useCodingPanel } from "./panel-controller";
@@ -1055,19 +1056,24 @@ function FinishedCard({
                 ? "Review changes"
                 : `Review ${files} ${files === 1 ? "file" : "files"}`}
             </PillButton>
-            <PillButton
-              variant="secondary"
-              size="lg"
-              aria-label="Commit in Changes"
-              onClick={() => panel.open({ kind: "changes" })}
-            >
-              Commit
-              <ChevronDown
-                className="size-3"
-                strokeWidth={2}
-                aria-hidden={true}
-              />
-            </PillButton>
+            {panel.commitActions.length > 0 && (
+              <CommitMenu
+                actions={panel.commitActions}
+                side="bottom"
+                onPick={(action) =>
+                  panel.open({ kind: "changes", commit: action.id })
+                }
+              >
+                <PillButton variant="secondary" size="lg">
+                  Commit
+                  <ChevronDown
+                    className="size-3"
+                    strokeWidth={2}
+                    aria-hidden={true}
+                  />
+                </PillButton>
+              </CommitMenu>
+            )}
           </div>
         )}
       </section>

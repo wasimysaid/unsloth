@@ -33,6 +33,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { CommitAction } from "./commit-actions";
 import { CommitBox, type WriteFromDiff } from "./commit-box";
 import { GitReviewDiff } from "./git-review-diff";
 import {
@@ -100,6 +101,9 @@ export interface GitSource {
   changes: ReadState<GitChanges>;
   refreshKey: number;
   refresh: () => void;
+  can: GitCapabilities | null;
+  /** The commit action to offer first. */
+  commit: CommitAction["id"] | null;
 }
 
 /** One comparison's changed files: the host's listing for the default, else read here while `active`. */
@@ -350,7 +354,7 @@ export function GitReviewPanel({
   writeFromDiff: WriteFromDiff | null;
   worktree: ReactNode;
 }) {
-  const { api, workspace, refresh } = git;
+  const { api, workspace, refresh, can } = git;
   const [comparison, setComparison] = useState(defaultComparison(workspace));
   const { changes, error, paging, loadMore } = useGitChanges(
     git,
@@ -365,25 +369,6 @@ export function GitReviewPanel({
     selected === undefined && firstFile ? fileKey(firstFile) : selected;
   const file = changes?.files.find((item) => fileKey(item) === key) ?? null;
   const { patch, error: patchError } = usePatch(api, comparison, file);
-  const [can, setCan] = useState<GitCapabilities | null>(null);
-  // Capabilities follow each new listing: a commit, a push or a settled turn changes them.
-  const capabilitiesOf = useRef<GitChanges | null>(null);
-  useEffect(() => {
-    if (!changes || !visible || capabilitiesOf.current === changes) return;
-    capabilitiesOf.current = changes;
-    let current = true;
-    api
-      .capabilities()
-      .then((result) => {
-        if (current) setCan(result.ok ? result : null);
-      })
-      .catch(() => {
-        if (current) setCan(null);
-      });
-    return () => {
-      current = false;
-    };
-  }, [api, changes, visible]);
   const branch = workspace.branch ?? workspace.head?.slice(0, 8);
   // Commit stages everything, so the listing is the commit only when no task commit exists yet.
   const allInCommit =
@@ -571,6 +556,7 @@ export function GitReviewPanel({
       <CommitBox
         api={api}
         can={can}
+        first={git.commit}
         writeFromDiff={writeFromDiff}
         comparison={comparison}
         onDone={refresh}
@@ -588,6 +574,8 @@ export function gitSource(host: PanelHost): GitSource | null {
     changes: host.git.changes,
     refreshKey: host.git.refreshKey,
     refresh: host.panel.refreshGit,
+    can: host.git.can,
+    commit: host.git.commit,
   };
 }
 
