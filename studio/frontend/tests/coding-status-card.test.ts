@@ -89,7 +89,7 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
           actions.map((action) =>
             React.createElement(
               "button",
-              { key: action.id, "data-menu": action.id, onClick: () => onPick(action) },
+              { key: action.id, type: "button", "data-menu": action.id, onClick: () => onPick(action) },
               action.label,
             ),
           ),

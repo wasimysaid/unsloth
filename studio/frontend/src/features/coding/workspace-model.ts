@@ -167,10 +167,7 @@ export const toSubagents = (
   requests: readonly NativeUserRequest[],
   all: readonly ChildAttempt[] = children,
 ): Subagent[] =>
-  withWaits(
-    tellApart(children.map(toSubagent), all.map(toSubagent)),
-    requests,
-  );
+  withWaits(tellApart(children.map(toSubagent), all.map(toSubagent)), requests);
 
 // Chats that are not open, from their summaries
 
@@ -359,7 +356,12 @@ export function goalActions(state: CodingRunState): GoalAction[] {
 
 /** A saved plan from an earlier session is still a plan awaiting review, unless
  * it was handed to another chat to implement (`elsewhere`). */
-export type PlanStatus = "ready" | "building" | "done" | "abandoned" | "elsewhere";
+export type PlanStatus =
+  | "ready"
+  | "building"
+  | "done"
+  | "abandoned"
+  | "elsewhere";
 export interface PlanStep extends PlanStage {
   /** From the task list while it is this plan's; null otherwise. */
   status: StepStatus | null;

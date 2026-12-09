@@ -8,8 +8,8 @@ import {
   useContext,
 } from "react";
 import type { ChildIdentity } from "./child-types";
-import type { CommitAction } from "./commit-actions";
 import type { ChildView } from "./child-view";
+import type { CommitAction } from "./commit-actions";
 import type {
   GitCapabilities,
   GitChanges,

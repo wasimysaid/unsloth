@@ -123,9 +123,13 @@ export function offeredCommands(
   mode: string | undefined,
 ): CodingCommand[] {
   const known = (name: string) =>
-    native?.some((command) => command.name === name || command.aliases.includes(name));
+    native?.some(
+      (command) => command.name === name || command.aliases.includes(name),
+    );
   return [
     ...(native ?? []),
-    ...(mode === "plan" ? LOCAL_COMMANDS.filter((local) => !known(local.name)) : []),
+    ...(mode === "plan"
+      ? LOCAL_COMMANDS.filter((local) => !known(local.name))
+      : []),
   ];
 }

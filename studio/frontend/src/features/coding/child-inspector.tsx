@@ -27,7 +27,11 @@ import type { ChildView } from "./child-view";
 import { duration, tokenCount } from "./format";
 import { HistoryEdge } from "./history-edge";
 import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
+import { modelChipName, routeOrigin, useCodingTargets } from "./model-targets";
 import { type PanelView, useCodingPanel } from "./panel-controller";
+import type { CodingRun } from "./run-session";
+import { chatName } from "./session";
+import { codingSession } from "./shared-session";
 import {
   agentInput,
   agentLine,
@@ -35,15 +39,6 @@ import {
   canDirect,
   statusWords,
 } from "./subagent";
-import type { CodingRun } from "./run-session";
-import {
-  modelChipName,
-  routeOrigin,
-  useCodingTargets,
-} from "./model-targets";
-import { chatName } from "./session";
-import { codingSession } from "./shared-session";
-import type { CodingConversation } from "./types";
 import { useChildState, useElapsed, usePendingRequests } from "./subagent-card";
 import { DisclosureMemory } from "./tool-report";
 import { TranscriptBlocks } from "./transcript";
@@ -55,6 +50,7 @@ import {
   type TranscriptReader,
   createTranscriptReader,
 } from "./transcript-reader";
+import type { CodingConversation } from "./types";
 import { Chip, IconButton, PillButton, StatusIcon } from "./ui";
 import { type Subagent, toSubagents } from "./workspace-model";
 

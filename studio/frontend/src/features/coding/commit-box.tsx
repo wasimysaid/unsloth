@@ -47,7 +47,11 @@ export function CommitMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild={true}>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side={side} className="unsloth-plus-menu">
+      <DropdownMenuContent
+        align="end"
+        side={side}
+        className="unsloth-plus-menu"
+      >
         {actions.map((action) => (
           <DropdownMenuItem key={action.id} onSelect={() => onPick(action)}>
             {action.label}

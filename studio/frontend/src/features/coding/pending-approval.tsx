@@ -34,8 +34,8 @@ import { useCodingPanel } from "./panel-controller";
 import { projectFilesApi } from "./project-files-api";
 import { questionLive, requestPager } from "./question-flow";
 import type { CodingRunState } from "./run-session";
-import { DiffCount, NumberedOptionCard } from "./ui";
 import { agentTitle } from "./subagent";
+import { DiffCount, NumberedOptionCard } from "./ui";
 import {
   type Approval,
   approvalDestructive,

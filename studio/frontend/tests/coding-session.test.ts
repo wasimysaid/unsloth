@@ -733,7 +733,7 @@ test("a goal whose chat's terminal permissions failed opens as a draft and does 
   const values = { objective: "Ship it", doneWhen: "", maxTurns: null };
   assert.equal(await session.startGoal(values), true);
   assert.deepEqual(session.getSnapshot().carriedGoal, { values, start: false });
-  assert.match(session.getSnapshot().openingError!, /Your goal is still a draft/);
+  assert.match(session.getSnapshot().openingError ?? "", /Your goal is still a draft/);
 });
 
 test("the current model can implement the plan in a fresh chat too, keeping its reasoning", async () => {

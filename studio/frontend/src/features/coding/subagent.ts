@@ -32,7 +32,8 @@ export function agentLine(
       ? ""
       : plainLine(agent.activity);
   const doing = activity && activity[0].toUpperCase() + activity.slice(1);
-  if (agent.label) return [plainLine(agent.label), doing].filter(Boolean).join(" · ");
+  if (agent.label)
+    return [plainLine(agent.label), doing].filter(Boolean).join(" · ");
   return doing || task;
 }
 

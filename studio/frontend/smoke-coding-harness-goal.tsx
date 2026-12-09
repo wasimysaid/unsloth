@@ -4,10 +4,10 @@
 // /goal for smoke-coding-harness.html: the command menu, the draft in a composer shell, and the
 // strip and card in each phase. Copy here is fixture content.
 
+import { CodingSurface } from "@/features/coding/coding-surface";
 import { ComposerDecisionHost } from "@/features/coding/composer-decisions";
 import { composerToolbarChips } from "@/features/coding/composer-toolbar";
 import { goalStrip } from "@/features/coding/goal-strip";
-import { CodingSurface } from "@/features/coding/coding-surface";
 import { createInputDraft } from "@/features/coding/input";
 import { CompletionList } from "@/features/coding/mention-list";
 import { CodingPanel } from "@/features/coding/panel-controller";
@@ -113,7 +113,8 @@ const blockedLong = state(
     phase: "blocked",
     cause: "blocked",
     rounds: 2,
-    reason: "The test needs the API token's first four characters, which only you can read.",
+    reason:
+      "The test needs the API token's first four characters, which only you can read.",
     alternative:
       "You paste the token value (or just its first four characters) here and I write it to the file",
   }),
