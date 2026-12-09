@@ -263,7 +263,7 @@ class CodingRuntime:
             return any(
                 package["id"] == "studio.sandbox-terminal" and package["compatible"] is True
                 and package["lifetime"] == "session" and "headless" in package["enabled_frontends"]
-                and Version(package["version"]) >= Version("0.3.0")
+                and Version(package["version"]) >= Version("0.4.0")
                 for package in json.loads(stdout)["packages"]
             )
         except (OSError, TimeoutError, ValueError, TypeError, KeyError):
