@@ -1173,13 +1173,17 @@ export function StatusCardView({
       ? () => void run.executeCommand(compactName).catch(() => {})
       : null;
   let body: ReactNode;
-  if (pill.kind === "waiting")
+  if (pill.kind === "waiting" || pill.kind === "goal_blocked")
     body = (
       <WaitingCard
         view={view}
         state={state}
         run={run}
-        reasons={pill.reasons}
+        reasons={
+          pill.kind === "waiting"
+            ? pill.reasons
+            : [{ kind: "goal_blocked", from: "main" }]
+        }
         onCollapse={collapse}
       />
     );

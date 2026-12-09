@@ -409,6 +409,19 @@ test("a goal the harness paused at its turn limit waits on the person and says w
   assert.doesNotMatch(render(runState({}, { goal: { ...goal, cause: "user_paused" } }), { pinned: false }), /data-status="waiting"/);
 });
 
+test("a blocked goal's card lists the block and what the agent needs, as its pill does", () => {
+  const goal = {
+    id: "g1", revision: 2, objective: "Write the token prefix", done_when: [], phase: "blocked" as const,
+    cause: "blocked", reason: "I need the TEXTKIT_API_TOKEN value.", review_gap: null, rounds: 1, max_rounds: 10,
+    started_at: "2026-12-01T10:00:00Z", completion: null, alternative: null, accepted_alternatives: [],
+  };
+  assert.match(render(runState({}, { goal }), { pinned: false }), /Goal blocked[^]*TEXTKIT_API_TOKEN/);
+  assert.match(
+    render(runState({}, { goal }), { pinned: true }),
+    /Waiting on you[^]*coding-status-request[^]*Goal blocked[^]*TEXTKIT_API_TOKEN/,
+  );
+});
+
 const terminals = (stopping: string[] = []): BackgroundModule.BackgroundView => ({
   terminals: workspaceModel.toBackgroundTerminals(
     [
