@@ -314,7 +314,10 @@ function decide(
           allowEditsUntilGoalEnds: false,
         },
       },
-      native: { info: { cwd: "/home/me/code/studio" }, goal: goal ? { phase: "active" } : null },
+      native: {
+        info: { cwd: "/home/me/code/studio" },
+        goal: goal ? { phase: "active" } : null,
+      },
     };
     renderToStaticMarkup(
       React.createElement(PendingApproval, {

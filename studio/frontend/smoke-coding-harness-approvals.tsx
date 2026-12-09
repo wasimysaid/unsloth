@@ -6,11 +6,21 @@
 
 import { childKey } from "@/features/coding/child-types";
 import { createChildView } from "@/features/coding/child-view";
-import { ComposerDecisionHost, decisionOwnsInput } from "@/features/coding/composer-decisions";
+import {
+  ComposerDecisionHost,
+  decisionOwnsInput,
+} from "@/features/coding/composer-decisions";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
-import type { NativeAnswer, NativeState, NativeUserRequest } from "@/features/coding/run-types";
+import type {
+  NativeAnswer,
+  NativeState,
+  NativeUserRequest,
+} from "@/features/coding/run-types";
 import { TerminalPermissionMenu } from "@/features/coding/terminal-permission-pill";
-import { type ComposerDecision, composerDecision } from "@/features/coding/workspace-model";
+import {
+  type ComposerDecision,
+  composerDecision,
+} from "@/features/coding/workspace-model";
 import { Paperclip, Square } from "lucide-react";
 import { useState } from "react";
 import type { SmokeSection } from "./smoke-coding-harness-main";
@@ -27,7 +37,10 @@ const approvalQuestion = {
   ],
 };
 
-function waiting(request: Omit<NativeUserRequest, "id">, native: Partial<NativeState> = {}): CodingRunState {
+function waiting(
+  request: Omit<NativeUserRequest, "id">,
+  native: Partial<NativeState> = {},
+): CodingRunState {
   const user_request = { id: target.user_request_id, ...request };
   return runState(
     {
@@ -47,10 +60,19 @@ function waiting(request: Omit<NativeUserRequest, "id">, native: Partial<NativeS
       ],
       terminalPermissions: {
         kind: "ready",
-        permissions: { terminal: "ask", edits: "ask", allowEditsUntilGoalEnds: false },
+        permissions: {
+          terminal: "ask",
+          edits: "ask",
+          allowEditsUntilGoalEnds: false,
+        },
       },
     },
-    { active_request: "r1", pending_user_request: true, user_request, ...native },
+    {
+      active_request: "r1",
+      pending_user_request: true,
+      user_request,
+      ...native,
+    },
   );
 }
 
@@ -69,7 +91,11 @@ function useFixtureRun(initial: CodingRunState) {
   const [state, setState] = useState(initial);
   const [run] = useState(() => {
     const never = () => new Promise<never>(() => {});
-    const view = createChildView("chat", { readEntries: never, readPublicEntry: never, readChild: never });
+    const view = createChildView("chat", {
+      readEntries: never,
+      readPublicEntry: never,
+      readChild: never,
+    });
     view.capture([runner], []);
     view.setConnected(true);
     return {
@@ -88,16 +114,28 @@ function useFixtureRun(initial: CodingRunState) {
 }
 
 /** The composer shell as the Coding composer lays it out, with its input and action slots. */
-function Composer({ initial, from }: { initial: CodingRunState; from?: "subagent" }) {
+function Composer({
+  initial,
+  from,
+}: { initial: CodingRunState; from?: "subagent" }) {
   const { state, run } = useFixtureRun(initial);
   const [input, setInput] = useState<HTMLElement | null>(null);
   const [action, setAction] = useState<HTMLElement | null>(null);
   let decision = composerDecision(state);
   if (decision?.kind === "approval" && from === "subagent")
-    decision = { ...decision, approval: { ...decision.approval, from: { subagentId: childKey(runner) } } };
+    decision = {
+      ...decision,
+      approval: {
+        ...decision.approval,
+        from: { subagentId: childKey(runner) },
+      },
+    };
   if (!decision) return <p>No decision</p>;
   return (
-    <div className="unsloth-composer-surface" data-testid="coding-composer-surface">
+    <div
+      className="unsloth-composer-surface"
+      data-testid="coding-composer-surface"
+    >
       <ComposerDecisionHost<ComposerDecision["kind"]>
         decision={decision}
         state={state}
@@ -129,7 +167,8 @@ function Composer({ initial, from }: { initial: CodingRunState; from?: "subagent
         </div>
         <div className="aui-composer-action-wrapper flex min-w-0 shrink items-center gap-1">
           <span className="px-2.5 font-heading text-ui-13p5 font-medium">
-            Qwen3.6-35B-A3B <span className="font-normal text-muted-foreground">High</span>
+            Qwen3.6-35B-A3B{" "}
+            <span className="font-normal text-muted-foreground">High</span>
           </span>
           {state.native?.active_request && (
             <button
@@ -147,9 +186,19 @@ function Composer({ initial, from }: { initial: CodingRunState; from?: "subagent
   );
 }
 
-const shell = (command: string, reason: string, policy: NonNullable<NativeUserRequest["approval"]>["policy"]) =>
+const shell = (
+  command: string,
+  reason: string,
+  policy: NonNullable<NativeUserRequest["approval"]>["policy"],
+) =>
   waiting({
-    approval: { tool: "shell", cwd: "/home/me/code/unsloth-studio", reason, input: { command }, policy },
+    approval: {
+      tool: "shell",
+      cwd: "/home/me/code/unsloth-studio",
+      reason,
+      input: { command },
+      policy,
+    },
     questions: [approvalQuestion],
   });
 
@@ -160,11 +209,15 @@ export const approvalSections: SmokeSection[] = [
     width: 712,
     render: () => (
       <Composer
-        initial={shell("git status --short", "To check the working tree for uncommitted changes before editing.", {
-          effect: "read_only",
-          outside_project: false,
-          always_allow: "git status",
-        })}
+        initial={shell(
+          "git status --short",
+          "To check the working tree for uncommitted changes before editing.",
+          {
+            effect: "read_only",
+            outside_project: false,
+            always_allow: "git status",
+          },
+        )}
       />
     ),
   },
@@ -175,11 +228,15 @@ export const approvalSections: SmokeSection[] = [
     render: () => (
       <Composer
         from="subagent"
-        initial={shell("pytest hub/tests -x --runslow", "The slow tests cover resuming over a real socket.", {
-          effect: "runs_tests",
-          outside_project: false,
-          always_allow: "pytest",
-        })}
+        initial={shell(
+          "pytest hub/tests -x --runslow",
+          "The slow tests cover resuming over a real socket.",
+          {
+            effect: "runs_tests",
+            outside_project: false,
+            always_allow: "pytest",
+          },
+        )}
       />
     ),
   },
@@ -193,9 +250,16 @@ export const approvalSections: SmokeSection[] = [
           approval: {
             tool: "shell",
             cwd: "/home/me",
-            reason: "The cached test model looks corrupt; deleting it forces a clean download.",
-            input: { command: "rm -rf ~/.cache/huggingface/hub/models--tiny-llama" },
-            policy: { effect: "deletes", outside_project: true, always_allow: null },
+            reason:
+              "The cached test model looks corrupt; deleting it forces a clean download.",
+            input: {
+              command: "rm -rf ~/.cache/huggingface/hub/models--tiny-llama",
+            },
+            policy: {
+              effect: "deletes",
+              outside_project: true,
+              always_allow: null,
+            },
           },
           questions: [approvalQuestion],
         })}
@@ -213,7 +277,8 @@ export const approvalSections: SmokeSection[] = [
             approval: {
               tool: "edit_file",
               cwd: "/home/me/code/unsloth-studio",
-              reason: "Ask before edits is on, so the user decides on each file edit.",
+              reason:
+                "Ask before edits is on, so the user decides on each file edit.",
               input: {
                 path: "hub/workers/download.py",
                 old_string: "    hdrs = {}\n    r = http.get(url, stream=True)",
@@ -238,7 +303,12 @@ export const approvalSections: SmokeSection[] = [
         initial={runState(
           {},
           {
-            configuration: { provider: "local", model: "model", reasoning: null, mode: "plan" },
+            configuration: {
+              provider: "local",
+              model: "model",
+              reasoning: null,
+              mode: "plan",
+            },
             plan: {
               id: "plan-1",
               name: "GGUF export for merged LoRA checkpoints",
@@ -271,7 +341,12 @@ export const approvalSections: SmokeSection[] = [
                 { label: "q8_0", description: "Near lossless, twice the size" },
               ],
             },
-            { id: "notes", prompt: "Anything else to keep in mind?", allow_multiple: false, options: [] },
+            {
+              id: "notes",
+              prompt: "Anything else to keep in mind?",
+              allow_multiple: false,
+              options: [],
+            },
           ],
         })}
       />
@@ -283,8 +358,18 @@ export const approvalSections: SmokeSection[] = [
     width: 420,
     render: () => (
       <div className="flex items-center gap-3">
-        <TerminalPermissionMenu mode="auto" edits="ask" onChange={() => {}} onEditsChange={() => {}} />
-        <TerminalPermissionMenu mode="auto" edits="allow" onChange={() => {}} onEditsChange={() => {}} />
+        <TerminalPermissionMenu
+          mode="auto"
+          edits="ask"
+          onChange={() => {}}
+          onEditsChange={() => {}}
+        />
+        <TerminalPermissionMenu
+          mode="auto"
+          edits="allow"
+          onChange={() => {}}
+          onEditsChange={() => {}}
+        />
       </div>
     ),
   },

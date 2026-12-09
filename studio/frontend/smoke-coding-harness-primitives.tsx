@@ -85,7 +85,6 @@ function Toggles() {
   );
 }
 
-
 export const primitiveSections: SmokeSection[] = [
   {
     id: "status-icons",
