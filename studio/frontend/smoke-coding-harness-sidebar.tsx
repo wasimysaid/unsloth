@@ -123,8 +123,18 @@ const activity: Record<string, ChatActivity> = {
   },
 };
 const git: Record<string, CodingChatGit> = {
-  tokenizer: { branch: "fix/tok-cache", additions: 42, deletions: 8 },
-  gguf: { branch: "feat/gguf-export", additions: null, deletions: null },
+  tokenizer: {
+    branch: "fix/tok-cache",
+    additions: 42,
+    deletions: 8,
+    worktree: false,
+  },
+  gguf: {
+    branch: "feat/gguf-export",
+    additions: null,
+    deletions: null,
+    worktree: true,
+  },
 };
 
 const noop = () => {};
@@ -419,6 +429,7 @@ function DeleteDialog({ discard }: { discard: boolean }) {
             archived: false,
             updatedAt: null,
             branch: "feat/gguf-export",
+            worktree: true,
             secondLine: null,
             subagents: [],
             finishedSubagents: 0,
