@@ -172,9 +172,10 @@ const stages = parsePlan(harnessPlan).stages ?? [];
 const todos = (
   ...items: [string, TodoSnapshot["items"][number]["status"]][]
 ): TodoSnapshot => ({
-  items: items.map(([label, status], index) => ({
+  items: items.map(([step, status], index) => ({
     number: index + 1,
-    label,
+    step,
+    label: step,
     status,
     blockedBy: [],
   })),
@@ -186,7 +187,7 @@ test("step progress comes from the task list seeded with the stage titles", () =
     stages,
     todos(
       ["Merge the adapter", "completed"],
-      ["Running the converter", "in_progress"],
+      ["Run the converter in `export/gguf.py`", "in_progress"],
       ["Round-trip test", "pending"],
     ),
   );
@@ -222,6 +223,18 @@ test("a task list that is not the plan's gives no step progress", () => {
       ),
     ),
     null,
+  );
+  assert.equal(
+    stageStatuses(
+      stages,
+      todos(
+        ["Merge the adapter", "completed"],
+        ["Something else", "in_progress"],
+        ["Round-trip test", "pending"],
+      ),
+    ),
+    null,
+    "an item in progress matches its stage too",
   );
 });
 

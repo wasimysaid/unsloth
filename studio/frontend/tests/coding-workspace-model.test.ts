@@ -640,8 +640,14 @@ test("tasks are the harness's list: the active form while in progress, blockers 
   });
   assert.deepEqual(view.todos, {
     items: [
-      { number: 1, label: "Writing tests", status: "in_progress", blockedBy: [] },
-      { number: 2, label: "Ship", status: "pending", blockedBy: [1] },
+      {
+        number: 1,
+        step: "Write tests",
+        label: "Writing tests",
+        status: "in_progress",
+        blockedBy: [],
+      },
+      { number: 2, step: "Ship", label: "Ship", status: "pending", blockedBy: [1] },
     ],
     nextStep: "Run the suite",
   });

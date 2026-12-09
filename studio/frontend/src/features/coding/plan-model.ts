@@ -316,7 +316,7 @@ const stepStatus: Record<TodoStatus, StepStatus> = {
 /**
  * Each stage's status from the task list, or null when the list is not this
  * plan's. Implementing seeds it with the stage titles in order and tells the
- * agent to keep them; an item in progress may read as its present-tense label.
+ * agent to keep them.
  */
 export function stageStatuses(
   stages: readonly PlanStage[],
@@ -325,8 +325,7 @@ export function stageStatuses(
   const items = todos?.items ?? [];
   if (!items.length || items.length !== stages.length) return null;
   const matches = items.every(
-    (item, index) =>
-      item.status === "in_progress" || item.label === stages[index].title,
+    (item, index) => item.step === stages[index].title,
   );
   return matches ? items.map((item) => stepStatus[item.status]) : null;
 }
