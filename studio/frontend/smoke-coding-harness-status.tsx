@@ -7,7 +7,6 @@ import type { ChildAttempt } from "@/features/coding/child-types";
 import type { CodingCommand } from "@/features/coding/command-types";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
 import type {
-  CodingRow,
   NativeState,
   NativeUserRequest,
 } from "@/features/coding/run-types";
@@ -18,40 +17,23 @@ import {
   toGitSummary,
 } from "@/features/coding/workspace-model";
 import type { SmokeSection } from "./smoke-coding-harness-main";
-import { childAttempt, runState } from "./tests/helpers/coding-fixtures";
+import {
+  childAttempt,
+  runState,
+  todoList,
+} from "./tests/helpers/coding-fixtures";
 
-const tasks: CodingRow = {
-  id: "tasks",
-  kind: "tool",
-  request_id: "r1",
-  tool: {
-    invocation_id: "i",
-    call_id: "c",
-    request_id: "r1",
-    name: "update_status",
-    title: "Update status",
-    status: "completed",
-    output: [
-      "Status updated (5 items):",
-      "1. [x] Find where downloads write to disk",
-      "2. [x] Keep the partial file and its ETag",
-      "3. [x] Resume with a Range request",
-      "4. [>] Write a dropped-connection test",
-      "5. [ ] Run the hub test suite",
-    ].join("\n"),
-    clipped: false,
-    quiet: true,
-    row_group: null,
-  },
-} as CodingRow;
-
+const tasks = todoList([
+  ["completed", "Find where downloads write to disk"],
+  ["completed", "Keep the partial file and its ETag"],
+  ["completed", "Resume with a Range request"],
+  ["in_progress", "Write a dropped-connection test"],
+  ["pending", "Run the hub test suite"],
+]);
 const doneTasks = {
   ...tasks,
-  tool: {
-    ...tasks.tool,
-    output: tasks.tool?.output.replace("[>]", "[x]").replace("[ ]", "[x]"),
-  },
-} as CodingRow;
+  items: tasks.items.map((item) => ({ ...item, status: "completed" as const })),
+};
 
 const agent = (
   handle: string,
@@ -127,6 +109,7 @@ const resume = workspace("feat/download-resume", {
 const running: Partial<NativeState> = {
   active_request: "r1",
   requests: [{ id: "r1", status: "running", submission_key: null }],
+  todos: tasks,
 };
 const usage = (used: number) => ({
   usage: {
@@ -197,11 +180,11 @@ const goal = {
 
 const finished = runState(
   {
-    rows: [doneTasks],
     completion: { request_id: "r1", stop_reason: "end", error: null },
   },
   {
     requests: [{ id: "r1", status: "completed", submission_key: null }],
+    todos: doneTasks,
     goal: {
       ...goal,
       phase: "complete",
@@ -230,7 +213,7 @@ const roundTrip = agent("roundtrip", "Round-trip test", "Check the GGUF export",
   ms: 41_000,
 });
 const approval = runState(
-  { rows: [tasks] },
+  {},
   {
     ...running,
     user_requests: [
@@ -267,7 +250,7 @@ export const statusSections: SmokeSection[] = [
     width: 420,
     render: () => (
       <Card
-        state={runState({ rows: [tasks] }, running)}
+        state={runState({}, running)}
         children={agents}
         pinned={false}
       />
@@ -324,7 +307,7 @@ export const statusSections: SmokeSection[] = [
     render: () => (
       <div className="h-40">
         <Card
-          state={runState({ rows: [tasks] }, running)}
+          state={runState({}, running)}
           children={agents}
           pinned={false}
           agentsPopover={true}
@@ -338,7 +321,7 @@ export const statusSections: SmokeSection[] = [
     width: 340,
     render: () => (
       <Card
-        state={runState({ rows: [tasks] }, { ...running, ...usage(126_000) })}
+        state={runState({}, { ...running, ...usage(126_000) })}
         children={agents}
         pinned={true}
       />

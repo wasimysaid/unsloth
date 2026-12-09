@@ -22,7 +22,7 @@ import type {
   NativeUserRequest,
   UserRequestSource,
 } from "./run-types.ts";
-import { type TodoSnapshot, latestTodos, todoCounts } from "./todos.ts";
+import { type TodoSnapshot, toTodoSnapshot, todoCounts } from "./todos.ts";
 
 /** Who raised a request: the chat's own agent or one of its subagents. */
 export type RequestOrigin = "main" | { subagentId: string };
@@ -499,13 +499,11 @@ export function toContextUsage(
 
 // Tasks
 
-/** The agent's task list. The one place its source is chosen: today the last
- * `update_status` report in the loaded rows, unknown while reading history. */
+/** The agent's task list, from the harness's live state. */
 export function todoList(
-  state: Pick<CodingRunState, "rows" | "viewingEarlier">,
+  state: Pick<CodingRunState, "native">,
 ): TodoSnapshot | null {
-  if (state.viewingEarlier) return null;
-  return latestTodos(state.rows)?.snapshot ?? null;
+  return toTodoSnapshot(state.native?.todos);
 }
 
 // Status pill

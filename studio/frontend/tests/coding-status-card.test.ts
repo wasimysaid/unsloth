@@ -12,14 +12,11 @@ import type {
   CodingRun,
   CodingRunState,
 } from "../src/features/coding/run-session.ts";
-import type {
-  CodingRow,
-  NativeState,
-} from "../src/features/coding/run-types.ts";
+import type { NativeState } from "../src/features/coding/run-types.ts";
 import * as format from "../src/features/coding/format.ts";
 import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
-import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
+import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 const passthrough = ({ children }: { children?: React.ReactNode }) =>
@@ -62,24 +59,6 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
   },
 );
 
-const tasks = (lines: string[]): CodingRow =>
-  ({
-    id: "tasks",
-    kind: "tool",
-    request_id: "r1",
-    tool: {
-      invocation_id: "i",
-      call_id: "c",
-      request_id: "r1",
-      name: "update_status",
-      title: "Update status",
-      status: "completed",
-      output: [`Status updated (${lines.length} items):`, ...lines].join("\n"),
-      clipped: false,
-      quiet: true,
-      row_group: null,
-    },
-  }) as CodingRow;
 
 const git = (totals: workspaceModel.GitChangeTotals | null) =>
   workspaceModel.toGitSummary(
@@ -231,11 +210,14 @@ test("waiting on you lists every pending request with who asks, and marks the on
 
 test("a finished turn folds into summaries with Review and Commit", () => {
   const state = runState(
+    { completion: { request_id: "r1", stop_reason: "end", error: null } },
     {
-      rows: [tasks(["1. [x] Find it", "2. [x] Fix it"])],
-      completion: { request_id: "r1", stop_reason: "end", error: null },
+      requests: [{ id: "r1", status: "completed", submission_key: null }],
+      todos: todoList([
+        ["completed", "Find it"],
+        ["completed", "Fix it"],
+      ]),
     },
-    { requests: [{ id: "r1", status: "completed", submission_key: null }] },
   );
   const done = (handle: string, tokens: number) =>
     childAttempt(handle, {
@@ -307,8 +289,15 @@ test("unknown counts stay hidden instead of reading as zero", () => {
 test("the expanded card lists tasks and agents with their state", () => {
   const html = render(
     runState(
-      { rows: [tasks(["1. [x] Find it", "2. [>] Fix it", "3. [ ] Test it"])] },
-      running,
+      {},
+      {
+        ...running,
+        todos: todoList([
+          ["completed", "Find it"],
+          ["in_progress", "Fix it", "Fixing it"],
+          ["pending", "Test it"],
+        ]),
+      },
     ),
     {
       children: [
@@ -329,7 +318,7 @@ test("the expanded card lists tasks and agents with their state", () => {
   assert.match(html, /1 of 3/);
   assert.match(
     html,
-    /data-icon="done".*Find it.*data-icon="running".*Fix it.*data-icon="idle".*Test it/,
+    /data-icon="done".*Find it.*data-icon="running".*Fixing it.*data-icon="idle".*Test it/,
   );
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);

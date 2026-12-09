@@ -5,7 +5,6 @@ import test from "node:test";
 import type { NativePlan } from "../src/features/coding/plan-types.ts";
 import type { QuestionAnswerForm } from "../src/features/coding/run-session.ts";
 import type {
-  CodingRow,
   NativeGoal,
   NativeUserRequest,
 } from "../src/features/coding/run-types.ts";
@@ -18,7 +17,7 @@ import {
   toContextUsage,
   toGitSummary,
 } from "../src/features/coding/workspace-model.ts";
-import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
+import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
 
 function workspace(sources: Partial<WorkspaceSources> = {}) {
   return deriveWorkspace({
@@ -86,23 +85,6 @@ const goal = (overrides: Partial<NativeGoal>): NativeGoal => ({
   completion: null,
   ...overrides,
 });
-const statusReport = (output: string, request = "r1"): CodingRow => ({
-  id: `row-${output.length}`,
-  kind: "tool",
-  request_id: request,
-  tool: {
-    invocation_id: "i",
-    call_id: "c",
-    request_id: request,
-    name: "update_status",
-    title: "Update status",
-    status: "completed",
-    output,
-    clipped: false,
-    quiet: true,
-    row_group: null,
-  },
-});
 
 test("a chat needing the user outranks running work, and running outranks an unread finish", () => {
   const approval = { kind: "approval", from: "main", requestId: "u" } as const;
@@ -127,16 +109,15 @@ test("a chat needing the user outranks running work, and running outranks an unr
 test("a running request shows a working pill with running agents and task progress", () => {
   const view = workspace({
     run: runState(
-      {
-        rows: [
-          statusReport(
-            "Status updated (3 items):\n1. [x] Find it\n2. [>] Fix it\n3. [ ] Test it",
-          ),
-        ],
-      },
+      {},
       {
         active_request: "r1",
         requests: [{ id: "r1", status: "running", submission_key: null }],
+        todos: todoList([
+          ["completed", "Find it"],
+          ["in_progress", "Fix it"],
+          ["pending", "Test it"],
+        ]),
       },
     ),
     children: [
@@ -551,13 +532,27 @@ test("unknown usage and line counts stay unknown, never zero", () => {
   });
 });
 
-test("tasks are unknown while reading earlier history", () => {
-  const rows = [statusReport("Status updated (1 items):\n1. [>] Fix it")];
-  assert.equal(workspace({ run: runState({ rows }) }).todos?.items.length, 1);
-  assert.equal(
-    workspace({ run: runState({ rows, viewingEarlier: true }) }).todos,
-    null,
+test("tasks are the harness's list: the active form while in progress, blockers kept", () => {
+  assert.equal(workspace().todos, null, "no list until the model publishes one");
+  const todos = todoList(
+    [
+      ["in_progress", "Write tests", "Writing tests"],
+      ["pending", "Ship", "Shipping"],
+    ],
+    "Run the suite",
   );
+  todos.items[1].blocked_by = [1];
+  // Live state, so reading earlier history does not hide it.
+  const view = workspace({
+    run: runState({ viewingEarlier: true }, { todos }),
+  });
+  assert.deepEqual(view.todos, {
+    items: [
+      { number: 1, label: "Writing tests", status: "in_progress", blockedBy: [] },
+      { number: 2, label: "Ship", status: "pending", blockedBy: [1] },
+    ],
+    nextStep: "Run the suite",
+  });
 });
 
 test("a file or agent opens in one tab; each New tab is its own", () => {

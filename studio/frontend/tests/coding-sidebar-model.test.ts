@@ -22,7 +22,6 @@ import {
   sectionRows,
   sidebarSections,
 } from "../src/features/coding/coding-sidebar/model.ts";
-import type { CodingRow } from "../src/features/coding/run-types.ts";
 import type {
   CodingChatGit,
   CodingChatMeta,
@@ -33,7 +32,7 @@ import {
   type WaitReason,
   deriveWorkspace,
 } from "../src/features/coding/workspace-model.ts";
-import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
+import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
 
 const chat = (
   id: string,
@@ -509,37 +508,22 @@ test("a turn that ends after the user last looked is unread, unless they are loo
   assert.equal(find(list, "left").status.kind, "done_unread");
 });
 
-const statusReport = (output: string): CodingRow => ({
-  id: "status",
-  kind: "tool",
-  request_id: "r1",
-  tool: {
-    invocation_id: "i",
-    call_id: "c",
-    request_id: "r1",
-    name: "update_status",
-    title: "Update status",
-    status: "completed",
-    output,
-    clipped: false,
-    quiet: true,
-    row_group: null,
-  },
-});
-
 test("the open chat reports its plan step or current task while it runs", () => {
-  const tasks = statusReport(
-    "Status updated (4 items):\n1. [x] Find it\n2. [>] Fix the retry\n3. [ ] Test it\n4. [ ] Ship it",
-  );
+  const tasks = todoList([
+    ["completed", "Find it"],
+    ["in_progress", "Fix the retry"],
+    ["pending", "Test it"],
+    ["pending", "Ship it"],
+  ]);
   const running = {
     active_request: "r1",
     requests: [{ id: "r1", status: "running" as const, submission_key: null }],
   };
   const report = (
-    rows: CodingRow[],
+    todos: ReturnType<typeof todoList>[],
     native: Parameters<typeof runState>[1] = running,
   ) => {
-    const run = runState({ rows }, native);
+    const run = runState({}, { todos: todos[0] ?? null, ...native });
     return openChatActivity(
       deriveWorkspace({
         conversationId: "chat",

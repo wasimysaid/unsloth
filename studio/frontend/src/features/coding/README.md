@@ -797,7 +797,9 @@ line totals opens Changes, the running-agents count opens Agents and shows them 
 hover, the tasks count and the chevron pin the card open. Waiting and a blocked goal
 turn the pill amber and name the request; a finished turn shows a green check.
 Pinned open (remembered per browser) it is a 300px card: branch with file count,
-line totals, worktree and Review; the agent's task list; subagents, each opening in
+line totals, worktree and Review; the agent's task list (native `state.todos`, the
+model's own `update_status` list: progress it reports, not verified work, shown with
+the present-tense form while in progress); subagents, each opening in
 the side panel; and a context footer whose ring turns amber above 85% with Compact
 (the native compaction command, shown only when it can run). While something waits
 it lists every pending request instead, and each row scrolls to and focuses the

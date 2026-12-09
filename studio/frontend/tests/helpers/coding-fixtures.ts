@@ -5,7 +5,10 @@
 
 import type { ChildAttempt } from "../../src/features/coding/child-types.ts";
 import type { CodingRunState } from "../../src/features/coding/run-session.ts";
-import type { NativeState } from "../../src/features/coding/run-types.ts";
+import type {
+  NativeState,
+  NativeTodoList,
+} from "../../src/features/coding/run-types.ts";
 
 export function nativeState(overrides: Partial<NativeState> = {}): NativeState {
   const configuration = {
@@ -73,6 +76,25 @@ export function runState(
     reconcilingCommand: false,
     overlapWarning: null,
     ...overrides,
+  };
+}
+
+type TodoStatus = NativeTodoList["items"][number]["status"];
+
+/** The harness's todo list: `[status, step, active form (default: the step)]` per item. */
+export function todoList(
+  items: [TodoStatus, string, string?][],
+  nextStep: string | null = null,
+): NativeTodoList {
+  return {
+    items: items.map(([status, step, activeForm = step]) => ({
+      step,
+      active_form: activeForm,
+      status,
+      blocked_by: [],
+    })),
+    next_step: nextStep,
+    clipped: false,
   };
 }
 

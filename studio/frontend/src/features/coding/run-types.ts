@@ -96,6 +96,18 @@ export interface NativeUserRequest {
   questions: NativeQuestion[];
   source: UserRequestSource;
 }
+/** The model's current `update_status` list, as it reported it. */
+export interface NativeTodoList {
+  items: {
+    step: string;
+    active_form: string;
+    status: "pending" | "in_progress" | "completed" | "cancelled" | "failed";
+    /** 1-based positions in `items`; only pending items have blockers. */
+    blocked_by: number[];
+  }[];
+  next_step: string | null;
+  clipped: boolean;
+}
 export interface NativeAnswer {
   question_id: string;
   selected_options: string[];
@@ -141,6 +153,8 @@ export interface NativeState {
   goal_controls?: GoalControls;
   /** Every request waiting on the person, oldest first. */
   user_requests: NativeUserRequest[];
+  /** Null until the model publishes a list. */
+  todos?: NativeTodoList | null;
   usage?: SessionUsage | null;
   compression?: {
     status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
