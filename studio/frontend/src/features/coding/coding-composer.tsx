@@ -60,7 +60,7 @@ import {
 import { useComposerPillFit } from "@/hooks/use-composer-pill-fit";
 import { FollowUpMenu, PendingFollowUps } from "./follow-ups";
 import { FOLLOW_UP_DELIVERIES, useFollowUpDelivery } from "./use-follow-up-delivery";
-import { ComposerDecisionHost, decisionOwnsInput } from "./composer-decisions";
+import { ComposerDecisionHost, composerPlaceholder, decisionOwnsInput } from "./composer-decisions";
 import { composerToolbarChips } from "./composer-toolbar";
 import { submitCodingDraft } from "./run-runtime";
 import {
@@ -705,7 +705,7 @@ export function CodingComposer({
               aria-activedescendant={
                 menu && current ? mentionOptionId(LIST_ID, active ?? 0) : undefined
               }
-              placeholder="Do anything…"
+              placeholder={composerPlaceholder(decision)}
               submitMode={landing ? "none" : "enter"}
               disabled={!canEdit}
               minRows={1}

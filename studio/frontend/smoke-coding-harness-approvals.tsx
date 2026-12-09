@@ -9,6 +9,7 @@ import { ComposerFooter } from "@/features/coding/composer-footer";
 import { composerToolbarChips } from "@/features/coding/composer-toolbar";
 import {
   ComposerDecisionHost,
+  composerPlaceholder,
   decisionOwnsInput,
 } from "@/features/coding/composer-decisions";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
@@ -150,7 +151,7 @@ export function Composer({ initial }: { initial: CodingRunState }) {
             <textarea
               rows={1}
               aria-label="Coding prompt"
-              placeholder="Do anything…"
+              placeholder={composerPlaceholder(decision)}
               className="aui-composer-input unsloth-composer-input"
             />
           </div>

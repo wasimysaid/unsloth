@@ -8,6 +8,7 @@ import {
   Copy,
   Image as ImageIcon,
   Info,
+  Lock,
   MessageCircleQuestionMark,
 } from "lucide-react";
 import {
@@ -467,6 +468,17 @@ function ActivityBlock({
                   {summary.command}
                 </span>
                 {summary.failed > 0 && " · Failed"}
+              </>
+            )}
+            {summary.heldBack && (
+              <>
+                {summary.text && " · "}
+                <Lock
+                  className="mr-1.5 inline size-3.25 align-[-2px]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                {summary.heldBack}
               </>
             )}
           </span>
