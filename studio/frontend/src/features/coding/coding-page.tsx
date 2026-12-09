@@ -137,7 +137,10 @@ export function CodingPage() {
                 title={state.active?.cwd ?? undefined}
               >
                 {state.active
-                  ? state.active.title ||
+                  ? state.conversations.find(
+                      (item) => item.id === state.active?.id,
+                    )?.meta.title ||
+                    state.active.title ||
                     (state.active.cwd
                       ? projectName(state.active.cwd)
                       : "New conversation")
