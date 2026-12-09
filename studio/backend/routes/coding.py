@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import unicodedata
+import uuid
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -595,6 +596,32 @@ async def local_branches(path: str = Query(min_length = 1, max_length = 32768)):
     return os.fsdecode(result.stdout).splitlines()
 
 
+class ProjectFolder(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    path: str = Field(min_length = 1, max_length = 32768)
+
+
+@router.post("/projects/reveal")
+async def reveal_project(body: ProjectFolder):
+    from hub.services.models.account_access import require_installation_owner
+    from utils.paths.file_manager import file_manager_kind
+    from utils.paths.path_utils import reveal_in_file_manager
+
+    # The file manager opens on the Studio host, so only its owner may open one.
+    require_installation_owner()
+    _project_text(body.path, 32768)
+    if file_manager_kind() is None:
+        raise HTTPException(503, "No file manager is available on this machine")
+    try:
+        await asyncio.to_thread(reveal_in_file_manager, Path(body.path), expect_dir = True)
+    except FileNotFoundError as exc:
+        # A missing desktop opener raises this too, for a folder that exists.
+        if await asyncio.to_thread(os.path.isdir, body.path):
+            raise HTTPException(503, "No file manager is available on this machine") from exc
+        raise HTTPException(404, "That project folder no longer exists.") from exc
+    return {"ok": True}
+
+
 @router.get("/catalog")
 async def catalog(request: Request, cwd: str | None = Query(default = None, min_length = 1, max_length = 32768)):
     # Model choices before any folder is chosen are the host home's effective settings.
@@ -698,6 +725,39 @@ async def change_chat_meta(conversation_id: str, body: ChatMetaChange):
     if changes.pop("seen", False):
         changes["seen_at"] = time.time_ns() // 1_000_000
     return await asyncio.to_thread(coding_chats.update, current_account_id(), conversation_id, changes)
+
+
+async def _git_workspace(runtime, conversation_id: str, request: dict) -> dict:
+    operation_id = str(uuid.uuid4())
+    reply = await runtime.command("command", {"conversation_id": conversation_id, "operation_id": operation_id,
+                                              "name": "git-workspace", "tail": json.dumps(request)})
+    if (reply.get("conversation_id"), reply.get("operation_id"), reply.get("outcome")) != (
+            conversation_id, operation_id, "display") or reply.get("clipped"):
+        raise ValueError("incomplete Git workspace result")
+    result = json.loads(reply["text"])
+    if not isinstance(result, dict):
+        raise ValueError("unreadable Git workspace result")
+    return result
+
+
+def _count(value) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+@router.get("/conversations/{conversation_id}/git-summary")
+async def git_summary(request: Request, conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
+    """Best effort for the chat list: null whenever the chat is not hosted or Git cannot be read."""
+    try:
+        runtime = await _runtime(request)
+        workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
+        branch = workspace.get("branch")
+        if branch is not None and not isinstance(branch, str):
+            return None
+        comparison = "task" if workspace.get("base") else "uncommitted"
+        changes = await _git_workspace(runtime, conversation_id, {"op": "changes", "comparison": comparison, "offset": 0})
+    except (CodingRuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"branch": branch, "additions": _count(changes.get("additions")), "deletions": _count(changes.get("deletions"))}
 
 
 def _chat_workspaces() -> Path:

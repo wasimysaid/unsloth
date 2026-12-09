@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 
 import httpx
@@ -157,3 +158,80 @@ async def test_concurrent_changes_on_one_account_all_land(chats_app, monkeypatch
         assert [response.status_code for response in responses] == [200] * 3
         assert await listed_meta(chats) == {"first": {**DEFAULT, "title": "Concurrent", "pinned": True},
                                             "second": {**DEFAULT, "archived": True}}
+
+
+@pytest.mark.asyncio
+async def test_only_the_owner_reveals_an_existing_project_folder(chats_app, monkeypatch, tmp_path):
+    from utils.paths import file_manager, path_utils
+
+    app, owner, managed = chats_app
+    revealed = []
+    monkeypatch.setattr(file_manager, "file_manager_kind", lambda: "files")
+    monkeypatch.setattr(path_utils, "reveal_in_file_manager", lambda path, expect_dir = False: revealed.append((path, expect_dir)))
+    async with client(app, owner) as owner_chats, client(app, managed) as managed_chats:
+        refused = await managed_chats.post("/api/coding/projects/reveal", json = {"path": str(tmp_path)})
+        assert refused.status_code == 403 and revealed == []
+        opened = await owner_chats.post("/api/coding/projects/reveal", json = {"path": str(tmp_path)})
+        assert opened.status_code == 200 and revealed == [(tmp_path, True)]
+
+        def missing(path, expect_dir = False):
+            raise FileNotFoundError(str(path))
+
+        monkeypatch.setattr(path_utils, "reveal_in_file_manager", missing)
+        gone = await owner_chats.post("/api/coding/projects/reveal", json = {"path": str(tmp_path / "gone")})
+        assert gone.status_code == 404
+        monkeypatch.setattr(file_manager, "file_manager_kind", lambda: None)
+        headless = await owner_chats.post("/api/coding/projects/reveal", json = {"path": str(tmp_path)})
+        assert headless.status_code == 503
+
+
+class GitChats(RuntimeDouble):
+    def __init__(self, replies):
+        self.replies = replies
+        self.tails = []
+
+    async def command(self, method, params, *, expected_generation = None):
+        assert method == "command" and params["name"] == "git-workspace"
+        self.tails.append(json.loads(params["tail"]))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return {"conversation_id": params["conversation_id"], "operation_id": params["operation_id"],
+                "outcome": "display", "text": json.dumps(reply), **(reply.pop("_reply", {}) if isinstance(reply, dict) else {})}
+
+
+async def git_summary(app, owner, replies):
+    app.state.coding_runtime = runtime = GitChats(replies)
+    async with client(app, owner) as chats:
+        response = await chats.get(f"{LIST}/first/git-summary")
+    assert response.status_code == 200
+    return response.json(), runtime.tails
+
+
+INSPECT = {"checkout": "/w", "branch": "fix/cache", "head": "a", "base": "b", "id": "cache"}
+
+
+@pytest.mark.asyncio
+async def test_git_summary_reads_branch_and_line_counts(chats_app):
+    app, owner, _ = chats_app
+    summary, tails = await git_summary(app, owner, [INSPECT, {"files": [], "total": 2, "additions": 42, "deletions": 8}])
+    assert summary == {"branch": "fix/cache", "additions": 42, "deletions": 8}
+    assert tails[1] == {"op": "changes", "comparison": "task", "offset": 0}
+    summary, tails = await git_summary(app, owner, [{**INSPECT, "base": None}, {"files": [], "total": 0}])
+    assert summary == {"branch": "fix/cache", "additions": None, "deletions": None}
+    assert tails[1]["comparison"] == "uncommitted"
+
+
+@pytest.mark.asyncio
+async def test_git_summary_is_null_when_git_cannot_be_read(chats_app):
+    from core.coding_runtime import CodingRuntimeError
+
+    app, owner, _ = chats_app
+    for replies in ([CodingRuntimeError("not_found", "Not open.")],
+                    [{**INSPECT, "_reply": {"clipped": True}}],
+                    [{**INSPECT, "_reply": {"outcome": "handled"}}],
+                    [{**INSPECT, "_reply": {"text": "not json"}}],
+                    [{**INSPECT, "branch": 7}],
+                    [INSPECT, CodingRuntimeError("failed", "Git failed.")]):
+        summary, _ = await git_summary(app, owner, list(replies))
+        assert summary is None, replies
