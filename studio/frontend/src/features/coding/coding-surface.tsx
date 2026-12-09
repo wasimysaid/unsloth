@@ -10,6 +10,7 @@ import {
 } from "@assistant-ui/react";
 import { ArrowDown } from "lucide-react";
 import {
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -303,9 +304,10 @@ export function CodingSurface({
   const isLanding = !conversationId && Boolean(landing);
   const statusShown = Boolean(run && state && conversationId);
   const cardPinned = useStatusCardPinned();
+  const transcriptArea = useRef<HTMLDivElement>(null);
+  const roomy = useWiderThan(transcriptArea, CARD_BESIDE_COLUMN, isLanding);
   // The pinned card sits beside the column when the surface is wide enough for both.
-  const besideCard =
-    statusShown && cardPinned ? "@min-[1132px]/surface:pr-[340px]" : "";
+  const besideCard = statusShown && cardPinned && roomy ? "sm:pr-[340px]" : "";
   const canEdit = isLanding ? !landing?.starting : codingCanEdit(state, run);
   const connectionsEnabled = useExternalProvidersStore((store) => store.connectionsEnabled);
   const sendBlocked =
@@ -536,7 +538,7 @@ export function CodingSurface({
           })
         }
       />
-      <ThreadPrimitive.Root className="@container/surface flex min-h-0 min-w-0 flex-1 flex-col">
+      <ThreadPrimitive.Root className="flex min-h-0 min-w-0 flex-1 flex-col">
         {isLanding ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-3 pb-[12dvh] sm:px-6">
             <div className="flex w-full max-w-3xl flex-col gap-2">
@@ -549,6 +551,7 @@ export function CodingSurface({
         ) : (
           <>
             <div
+              ref={transcriptArea}
               className={`relative flex min-h-0 min-w-0 flex-1 gap-3 px-3 sm:px-6 ${besideCard}`}
             >
               {run && state && conversationId && (
@@ -557,6 +560,7 @@ export function CodingSurface({
                     conversationId={conversationId}
                     state={state}
                     run={run}
+                    roomy={roomy}
                   />
                 </div>
               )}
@@ -575,7 +579,7 @@ export function CodingSurface({
               >
                 <div
                   ref={transcriptContent}
-                  className={`mx-auto flex min-h-full w-full min-w-0 max-w-3xl flex-col gap-3 ${statusShown && !cardPinned ? "pt-14 pb-6" : "py-6"}`}
+                  className={`mx-auto flex min-h-full w-full min-w-0 max-w-3xl flex-col gap-3 ${statusShown && !besideCard ? "pt-14 pb-6" : "py-6"}`}
                 >
                   {conversationId && !run && (
                     <p role="alert" className={`${alert} break-words text-sm`}>
@@ -719,4 +723,26 @@ export function CodingSurface({
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
   );
+}
+
+/** The 768px column, the 300px card and their gaps and margins. */
+const CARD_BESIDE_COLUMN = 1132;
+
+function useWiderThan(
+  area: RefObject<HTMLElement | null>,
+  width: number,
+  remount: unknown,
+) {
+  const [wider, setWider] = useState(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the area remounts with the landing view.
+  useEffect(() => {
+    const node = area.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setWider((entry?.borderBoxSize[0]?.inlineSize ?? width) >= width),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [area, width, remount]);
+  return wider;
 }

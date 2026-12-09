@@ -1228,10 +1228,13 @@ export function StatusCard({
   conversationId,
   state,
   run,
+  roomy,
 }: {
   conversationId: string;
   state: CodingRunState;
   run: CodingRun;
+  /** Whether the card fits beside the column; when it does not, it opens only on request, over it. */
+  roomy: boolean;
 }) {
   const panel = useCodingPanel();
   const children = useSyncExternalStore(
@@ -1240,9 +1243,11 @@ export function StatusCard({
   );
   const pinned = useStatusCardPrefs((prefs) => prefs.pinned);
   const setPinned = useStatusCardPrefs((prefs) => prefs.setPinned);
+  const [peek, setPeek] = useState(false);
+  const open = roomy ? pinned : peek;
   const background = useBackgroundTerminals(
     run,
-    pinned,
+    open,
     Boolean(state.native?.active_request),
   );
   const view = deriveWorkspace({
@@ -1257,8 +1262,8 @@ export function StatusCard({
       view={view}
       state={state}
       run={run}
-      pinned={pinned}
-      onPinnedChange={setPinned}
+      pinned={open}
+      onPinnedChange={roomy ? setPinned : setPeek}
       background={background}
     />
   );
