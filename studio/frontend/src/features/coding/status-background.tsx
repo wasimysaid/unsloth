@@ -196,7 +196,9 @@ function FinishedRow({
 }
 
 /** The turn-finished card's rows: one per command still running. */
-export function StillRunningRows({ background }: { background: BackgroundView }) {
+export function StillRunningRows({
+  background,
+}: { background: BackgroundView }) {
   return background.terminals.length > 0 ? (
     <ul aria-label="Still running">
       {background.terminals.map((terminal) => (
