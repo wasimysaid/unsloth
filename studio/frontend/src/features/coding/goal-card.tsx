@@ -147,7 +147,7 @@ const buttonLabel: Record<Exclude<GoalButton, "accept">, string> = {
   clear: "Clear",
 };
 
-/** The goal's details and the actions valid right now, above its strip. */
+/** The goal's details and the actions valid right now, under its strip. */
 export function GoalCard({
   id,
   goal,

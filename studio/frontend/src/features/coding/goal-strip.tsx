@@ -25,7 +25,7 @@ const icons: Record<GoalStripIcon, ReactNode> = {
   ended: <CircleSlash strokeWidth={2} />,
 };
 
-/** The goal above the composer; its button opens the card above it. */
+/** The goal above the composer; its chevron opens the card under it. */
 export const goalStrip: StripView<"goal"> = ({ strip, state, run }) => {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -49,7 +49,7 @@ export const goalStrip: StripView<"goal"> = ({ strip, state, run }) => {
   };
   return (
     <div
-      className="flex min-w-0 flex-col gap-2"
+      className="flex min-w-0 flex-col gap-3"
       data-testid="coding-goal"
       data-goal-status={
         goal.status === "paused" && goal.stop === "interrupted"
@@ -58,15 +58,6 @@ export const goalStrip: StripView<"goal"> = ({ strip, state, run }) => {
       }
       data-goal-revision={state.native?.goal_controls?.revision}
     >
-      {open && (
-        <GoalCard
-          id={cardId}
-          goal={goal}
-          state={state}
-          run={run}
-          onClose={close}
-        />
-      )}
       <Strip
         tone={model.tone}
         icon={icons[model.icon]}
@@ -118,14 +109,23 @@ export const goalStrip: StripView<"goal"> = ({ strip, state, run }) => {
               onClick={() => setOpen(!open)}
             >
               {open ? (
-                <ChevronDown strokeWidth={2} />
-              ) : (
                 <ChevronUp strokeWidth={2} />
+              ) : (
+                <ChevronDown strokeWidth={2} />
               )}
             </IconButton>
           </>
         }
       />
+      {open && (
+        <GoalCard
+          id={cardId}
+          goal={goal}
+          state={state}
+          run={run}
+          onClose={close}
+        />
+      )}
     </div>
   );
 };
