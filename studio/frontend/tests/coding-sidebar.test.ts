@@ -224,7 +224,7 @@ test("a chat's menu offers only what it can do", () => {
     "Copy branch name",
     "Open folder",
     "Archive",
-    "Delete chat…",
+    "Remove from list…",
   ]);
   const marked = list(
     [
@@ -241,7 +241,7 @@ test("a chat's menu offers only what it can do", () => {
     "Unpin",
     "Mark as read",
     "Unarchive",
-    "Delete chat…",
+    "Remove from list…",
   ]);
   assert.match(row(marked, "a"), /aria-label="Finished, not opened yet"/);
   assert.match(row(marked, "a"), /<span class="sr-only">, archived<\/span>/);

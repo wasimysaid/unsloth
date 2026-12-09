@@ -786,7 +786,9 @@ def _busy(state: dict) -> bool:
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(request: Request, body: ChatDeletion,
                               conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
-    """Releases the chat, removes its task worktree when asked, and drops it from this account's list."""
+    """Releases the chat, removes its task worktree when asked, and drops it from this account's list.
+
+    Mimir cannot delete a session yet, so the chat's saved history stays; the reply says so."""
     try:
         runtime = await _runtime(request)
         try:
@@ -799,7 +801,7 @@ async def delete_conversation(request: Request, body: ChatDeletion,
             # Git is reached through the chat's own session.
             state = await runtime.command("open", {"conversation_id": conversation_id})
         if state is not None and _busy(state):
-            raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
+            raise HTTPException(409, "This chat is still working. Stop it before removing it.")
         if body.remove_worktree:
             try:
                 workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
@@ -818,7 +820,8 @@ async def delete_conversation(request: Request, body: ChatDeletion,
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
-    return {"ok": True}
+    # The session delete goes here once the harness has one; then history is "deleted".
+    return {"ok": True, "history": "kept"}
 
 
 def _chat_workspaces() -> Path:

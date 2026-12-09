@@ -12,15 +12,16 @@ import { useState } from "react";
 import { PillButton } from "../ui";
 import type { ChatRow } from "./model";
 
-/** Deletes a chat, and its worktree when asked. A worktree with uncommitted
- * changes is kept unless `discardChanges` allows losing them. */
+/** Removes a chat from the list, and its worktree when asked; its saved history
+ * stays. A worktree with uncommitted changes is kept unless `discardChanges`
+ * allows losing them. */
 export type DeleteChat = (
   chat: ChatRow,
   options: { removeWorktree: boolean; discardChanges: boolean },
 ) => Promise<"deleted" | "uncommitted_changes">;
 
 const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : "The chat could not be deleted.";
+  error instanceof Error ? error.message : "The chat could not be removed.";
 
 export function DeleteChatDialog({
   chat,
@@ -75,7 +76,7 @@ export function DeleteChatDialog({
         className="flex w-[280px] flex-col gap-2 rounded-2xl px-4 py-3.5 font-heading shadow-[var(--popup-shadow)] max-sm:h-auto sm:max-w-[280px]"
       >
         <DialogTitle className="text-ui-14p5 font-semibold">
-          {discard ? "Discard uncommitted changes?" : "Delete this chat?"}
+          {discard ? "Discard uncommitted changes?" : "Remove from your list?"}
         </DialogTitle>
         {discard ? (
           <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
@@ -88,11 +89,12 @@ export function DeleteChatDialog({
                 </span>
               </>
             )}{" "}
-            has changes that are not committed. Deleting it loses them.
+            has changes that are not committed. Removing it loses them.
           </DialogDescription>
         ) : (
-          <DialogDescription className="sr-only">
-            {chat.title}
+          <DialogDescription className="text-ui-13 leading-[18px] text-nav-fg">
+            <span className="sr-only">{chat.title}. </span>
+            The chat leaves your list. Its history stays saved.
           </DialogDescription>
         )}
         {!discard && worktree && (
@@ -134,7 +136,7 @@ export function DeleteChatDialog({
             }}
             className="bg-coding-destructive text-white"
           >
-            {discard ? "Discard and delete" : "Delete"}
+            {discard ? "Discard and remove" : "Remove"}
           </PillButton>
         </div>
       </DialogContent>

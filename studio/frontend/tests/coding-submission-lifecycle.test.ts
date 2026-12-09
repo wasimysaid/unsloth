@@ -472,7 +472,7 @@ function sessionApi(
 ): CodingApi {
   return {
     listConversations: async () => [],
-    deleteChat: async () => ({ ok: true }),
+    deleteChat: async () => ({ ok: true, history: "kept" }),
     changeChatMeta: async () => ({
       title: null,
       pinned: false,

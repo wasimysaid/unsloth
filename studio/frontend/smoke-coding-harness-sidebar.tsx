@@ -327,7 +327,7 @@ function DeleteDialog({ discard }: { discard: boolean }) {
     if (!(discard && container)) return;
     const timer = setTimeout(() => {
       for (const button of container.querySelectorAll("button"))
-        if (button.textContent === "Delete") button.click();
+        if (button.textContent === "Remove") button.click();
     }, 100);
     return () => clearTimeout(timer);
   }, [discard, container]);
@@ -397,13 +397,13 @@ export const chatListSections: SmokeSection[] = [
   },
   {
     id: "sidebar-delete",
-    title: "Chat list · delete asks about the worktree",
+    title: "Chat list · removing asks about the worktree",
     width: 312,
     render: () => <DeleteDialog discard={false} />,
   },
   {
     id: "sidebar-delete-discard",
-    title: "Chat list · delete with uncommitted changes",
+    title: "Chat list · removing with uncommitted changes",
     width: 312,
     render: () => <DeleteDialog discard={true} />,
   },
