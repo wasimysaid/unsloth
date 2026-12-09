@@ -195,11 +195,11 @@ In `ask`, the check returns 10 unless a stored prefix covers the command. Then t
 | Mode | Label | What happens before a run |
 |---|---|---|
 | `ask` | Ask for approval | Check. Exit 0 runs. Any other result asks. |
-| `auto` | Approve for me | Check. Exit 0 runs and 10 asks. Any other result denies the run with `Studio could not check the terminal command.` |
+| `auto` | Approve for me | Check. Exit 0 runs and 10 asks. Any other result denies the run with `Studio could not check this command, so it did not run.` |
 | `off` | Run automatically | No check. The run starts in the sandbox. |
 | `full` | Full access | No check. In Build mode the run starts outside the sandbox. |
 
-`auto` is the plugin's default. The plugin binds an admitted run to its tool call ID, its command and the mode. If the mode changes before the launch, Mimir refuses it with `Shell launch refused: The terminal command or its permissions changed. Submit it again.`
+`auto` is the plugin's default. An approval's reason reads `It runs in Studio's sandbox, which confines it to this project.` When the check printed something, the approval's reason and the denial both end with `Studio's check said:` and its first KiB, so a launcher refusal is visible before anyone approves. The plugin binds an admitted run to its tool call ID, its command and the mode. If the mode changes before the launch, Mimir refuses it with `Shell launch refused: Studio did not admit this exact command for this call, or its terminal permissions changed. Run it again.`
 
 ### Launch a command
 
@@ -238,6 +238,8 @@ Every other case runs the command in the OS sandbox with the checkout as its roo
 - `edits` is `ask` or `allow`. With `ask`, every `edit_file` and `write_file` call raises a tool approval. The default is `allow`.
 - `allow_edits_until_goal_ends` set to true lets edits through until the active goal ends. It fails when no goal is active.
 
+Both replies carry `notice`, a sentence for the person, only when the plugin could not read the conversation's saved permissions and is using the defaults, or could not save a change that is nonetheless in force. The plugin sends each notice once.
+
 Before a conversation exists, the composer reads `terminal_permissions_available` from `GET /runtime` to decide whether to show the picker.
 
 ## Operator notes
@@ -260,9 +262,16 @@ A restart asks Mimir to drain every hosted conversation, and Mimir refuses while
 
 Studio reads Git for a project chat through the `git-workspace` command. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. Its draft button appears only while the conversation uses a Studio local model and no request runs.
 
+### What Git runs on the host
+
+The Git workspace plugin runs Git on the host, outside the sandbox. The agent's sandboxed commands can still write the checkout's Git settings: `.git/config`, `.git/hooks`, `.gitattributes` and nested repositories. Git starts programs those settings name, so this is what the agent can make Studio's Git calls run:
+
+- Reads, including the ones Studio makes without a click for the chat list, Changes and the commit box, never start the repository's filesystem monitor or its hooks, and never start diff drivers or text conversions. They do start the clean filters the repository's settings and attributes name, including those of a nested repository Git checks as a submodule. Turning filters off would show every filtered file, such as a Git LFS file, as changed.
+- Commit, amend, push, opening a pull request, starting a task in a worktree and removing one run Git with the repository's hooks, filters, credential helpers, SSH command and signing program, as a terminal would. Whatever the agent wrote there runs on the host when the person clicks.
+
 ### Remove a chat
 
-`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes the chat, hides it from this account's list and replies `{"ok": true, "history": "kept"}`. Mimir cannot delete a session yet, so the saved history stays.
+`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes the chat, hides it from this account's list and replies `{"ok": true, "history": "kept"}`. When the removed worktree was on a detached HEAD whose commit no branch or tag holds, the reply adds `unreferenced_head`, that commit's ID. Git may delete it later. Mimir cannot delete a session yet, so the saved history stays.
 
 ### Files
 
