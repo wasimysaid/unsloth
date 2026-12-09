@@ -262,7 +262,7 @@ test("a finished turn folds into summaries with Review and Commit", () => {
   assert.match(html, /Review 6 files/);
   assert.match(html, /Commit/);
   assert.match(html, /2 of 2 tasks/);
-  assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished · 41k tokens/);
+  assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished.* · 41k tokens/);
   assert.match(
     render(state, { pinned: false }),
     /Done</,

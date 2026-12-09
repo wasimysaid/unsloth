@@ -278,7 +278,7 @@ function AgentRows({
         "group/agent flex w-full min-w-0 items-center gap-2.25 text-left hover:bg-panel-input-surface",
         compact
           ? "h-7.5 rounded-lg px-1.5"
-          : "h-8.5 rounded-[10px] pr-1 pl-1.5",
+          : "h-8.5 rounded-[10px] px-1.5 hover:pr-1 focus-visible:pr-1",
         FOCUS,
       )}
       onClick={() => panel.open({ kind: "agent", child: agent.identity })}
@@ -937,6 +937,11 @@ function WaitingCard({
 
 // Turn finished
 
+/** A summary's quieter second part, about the row's 9px gap away (a space and 6px). */
+const Aside = ({ children }: { children: ReactNode }) => (
+  <span className="ml-1.5 text-muted-foreground"> {children}</span>
+);
+
 function SummaryRow({
   icon,
   children,
@@ -1077,10 +1082,7 @@ function FinishedCard({
               onClick={openGoal}
             >
               Goal verified
-              <span className="text-muted-foreground">
-                {" "}
-                · reviewer accepted
-              </span>
+              <Aside>· reviewer accepted</Aside>
             </SummaryRow>
           )}
           {todos?.items.length ? (
@@ -1116,12 +1118,8 @@ function FinishedCard({
             >
               {finished.length} {finished.length === 1 ? "agent" : "agents"}{" "}
               finished
-              {failed > 0 && (
-                <span className="text-muted-foreground">{` · ${failed} failed`}</span>
-              )}
-              {tokens !== null && (
-                <span className="text-muted-foreground">{` · ${tokenCount(tokens)} tokens`}</span>
-              )}
+              {failed > 0 && <Aside>· {failed} failed</Aside>}
+              {tokens !== null && <Aside>· {tokenCount(tokens)} tokens</Aside>}
             </SummaryRow>
           ) : null}
           {background && <StillRunningRows background={background} />}
