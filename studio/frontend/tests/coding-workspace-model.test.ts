@@ -16,6 +16,7 @@ import {
   composerPlaceholder,
   deriveWorkspace,
   dockStrips,
+  endedChanges,
   filesBeingWritten,
   goalActions,
   panelTabId,
@@ -822,5 +823,27 @@ test("the files being written are the running write and edit calls' target paths
       ]),
     ],
     ["hub/a.py", "hub/b.py"],
+  );
+});
+
+test("the checkout is read again after each write, edit or command ends, not after reads", () => {
+  const ended = (id: string, display_kind: string, status: string): CodingRow => ({
+    id,
+    kind: "tool",
+    at: null,
+    tool: {
+      invocation_id: id, call_id: id, request_id: null, name: id, title: id, status,
+      output: "", clipped: false, quiet: false, row_group: null, display_kind,
+    },
+  });
+  assert.equal(
+    endedChanges([
+      ended("edit", "file_change", "completed"),
+      ended("test", "shell", "failed"),
+      ended("write", "file_change", "running"),
+      ended("read", "file_read", "completed"),
+      { id: "u", kind: "user", text: "edit" },
+    ]),
+    2,
   );
 });

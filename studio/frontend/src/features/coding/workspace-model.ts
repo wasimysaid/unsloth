@@ -804,6 +804,15 @@ export function filesBeingWritten(rows: readonly CodingRow[]): Set<string> {
   );
 }
 
+/** Writes, edits and commands that have ended; the checkout may have changed after each. */
+export function endedChanges(rows: readonly CodingRow[]): number {
+  return rows.filter(
+    ({ tool }) =>
+      (tool?.display_kind === "file_change" || tool?.display_kind === "shell") &&
+      (tool.status === "completed" || tool.status === "failed"),
+  ).length;
+}
+
 // Tasks
 
 /** The agent's task list, from the harness's live state. */
