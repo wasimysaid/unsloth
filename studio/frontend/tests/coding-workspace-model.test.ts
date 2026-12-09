@@ -16,6 +16,7 @@ import {
   composerPlaceholder,
   deriveWorkspace,
   dockStrips,
+  filesBeingWritten,
   goalActions,
   panelTabId,
   toContextUsage,
@@ -775,4 +776,37 @@ test("a plan handed to another chat to implement waits on no one and offers no d
   assert.equal(composerDecision(handed), null);
   assert.deepEqual(dockStrips(handed), []);
   assert.equal(workspace({ run: handed }).status.kind, "idle");
+});
+
+test("the files being written are the running write and edit calls' target paths, and nothing else", () => {
+  const tool = (id: string, status: string, target: string | null): CodingRow => ({
+    id,
+    kind: "tool",
+    at: null,
+    tool: {
+      invocation_id: id,
+      call_id: id,
+      request_id: null,
+      name: "write_file",
+      title: "Writing file",
+      status,
+      output: "",
+      clipped: false,
+      quiet: false,
+      row_group: null,
+      target_path: target,
+    },
+  });
+  assert.deepEqual(
+    [
+      ...filesBeingWritten([
+        tool("a", "running", "hub/a.py"),
+        tool("b", "running", "hub/b.py"),
+        tool("c", "completed", "hub/c.py"),
+        tool("d", "running", null),
+        { id: "u", kind: "user", text: "hub/e.py" },
+      ]),
+    ],
+    ["hub/a.py", "hub/b.py"],
+  );
 });

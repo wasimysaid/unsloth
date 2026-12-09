@@ -723,8 +723,9 @@ lines (the line numbers, Shift with the arrow keys, or a text drag) offers
 "Add to chat" (Cmd or Ctrl+L) and "Ask". Both append an `@path:44-46` reference to
 the composer draft; Ask leaves focus in the composer. Lines picked only on the
 removed side are written as removed lines. A file tab opened with a line pages
-to that line and centres it. The pulsing "being written" dot has no data yet:
-the run state carries no target path for a running edit.
+to that line and centres it. A pulsing green dot marks each file a running
+`write_file` or `edit_file` call is writing (`tool.target_path` of live running
+rows, `filesBeingWritten`); the harness sends no path for anything else.
 
 Changes shows "branch into base branch", the file count and `+/−` totals, one
 row per file and the unified diff of the open row, which takes the same line

@@ -19,6 +19,7 @@ import type {
 } from "@/features/coding/git-workspace-api";
 import { createProjectFiles } from "@/features/coding/project-files";
 import { ProjectFilesPanel } from "@/features/coding/project-files-panel";
+import { filesBeingWritten } from "@/features/coding/workspace-model";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SmokeSection } from "./smoke-coding-harness-main";
 
@@ -268,7 +269,26 @@ function Files({ steps }: { steps: ((root: HTMLElement) => void)[] }) {
         })}
         active
         line={null}
-        writing="hub/tests/test_resume.py"
+        writing={filesBeingWritten([
+          {
+            id: "tool:write",
+            kind: "tool",
+            at: null,
+            tool: {
+              invocation_id: "write",
+              call_id: "write",
+              request_id: null,
+              name: "write_file",
+              title: "Writing file",
+              status: "running",
+              output: "",
+              clipped: false,
+              quiet: false,
+              row_group: null,
+              target_path: "hub/tests/test_resume.py",
+            },
+          },
+        ])}
         onReference={() => {}}
       />
     </Replay>

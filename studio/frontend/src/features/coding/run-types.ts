@@ -302,6 +302,8 @@ export interface CodingRow {
     subagent?: ChildPresentation | null;
     output_profile?: ToolOutputProfile | null;
     historical?: boolean;
+    /** The file a running write or edit writes, relative to the working directory; null otherwise. */
+    target_path?: string | null;
   };
 }
 export interface ContentReference {

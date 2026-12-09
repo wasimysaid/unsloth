@@ -29,6 +29,7 @@ import { type OpenQuestionForm, openForm } from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
   BackgroundTerminalEntry,
+  CodingRow,
   ConversationSummary,
   GoalAction,
   NativeGoal,
@@ -782,6 +783,17 @@ export function toBackgroundTerminals(
           },
         ]
       : [],
+  );
+}
+
+/** The files running write and edit calls are writing right now. */
+export function filesBeingWritten(rows: readonly CodingRow[]): Set<string> {
+  return new Set(
+    rows.flatMap((row) =>
+      row.tool?.status === "running" && row.tool.target_path
+        ? [row.tool.target_path]
+        : [],
+    ),
   );
 }
 
