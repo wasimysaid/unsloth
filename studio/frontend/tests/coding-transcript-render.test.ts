@@ -170,7 +170,7 @@ test("unresolved saved entries render explicit content feedback and a retry with
   assert.match(markup, /Saved entry content is not loaded/);
   assert.match(markup, /Read failed/);
   assert.match(markup, /Retry loading entry/);
-  assert.doesNotMatch(markup, /Content clipped|Native activity|disabled/);
+  assert.doesNotMatch(markup, /Content clipped|>Activity<|disabled/);
 });
 
 test("an agent launch is its own inspectable card; calls about the agent stay rows with their output", () => {

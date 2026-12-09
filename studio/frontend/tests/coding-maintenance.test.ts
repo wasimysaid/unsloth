@@ -196,7 +196,7 @@ for (const busy of [
     assert.equal(maintenance.getSnapshot().status?.generation, 1);
     assert.match(
       maintenance.getSnapshot().error ?? "",
-      /explicitly Stop.*confirmed native cleanup/,
+      /stop it and wait for it to finish/,
     );
     const rendered = showNotice(maintenance);
     assert.ok(
@@ -347,7 +347,7 @@ test("rendered interrupted control never auto-submits and explicit click is disa
     true,
     "control remains focusable across asynchronous state changes",
   );
-  assert.match(String(button.props.title), /new prompt.*review/);
+  assert.match(String(button.props.title), /new message.*review/);
   assert.match(text(rendered), /didn't finish/);
   (button.props.onClick as () => void)();
   assert.equal(continued, 1);
@@ -402,7 +402,7 @@ test("stopping is pending native drain, not stopped, and blocks duplicate mainte
   });
   await maintenance.refresh();
   const rendered = showNotice(maintenance);
-  assert.match(text(rendered), /Mimir is stopping/);
+  assert.match(text(rendered), /Coding is stopping/);
   assert.equal(restartButton(rendered)?.props.disabled, true);
   await maintenance.restart();
   assert.equal(restarts, 0);
@@ -775,7 +775,7 @@ test("unconfirmed native maintenance remains blocked through inspection until pr
   const prepared = showNotice(maintenance);
   const restart = restartButton(prepared)!;
   assert.equal(restart.props.disabled, false);
-  assert.match(text(prepared), /restart prepared/);
+  assert.match(text(prepared), /about to restart/);
   assert.equal(restarts, 0);
   (restart.props.onClick as () => void)();
   await new Promise((resolve) => setImmediate(resolve));
@@ -1092,7 +1092,7 @@ test("stream process loss retires cached cleanup and pre-loss reads before expos
   );
   fresh.resolve({ ...running(100), state: "disconnected", cleanup: null });
   await freshRead;
-  assert.match(text(showNotice(maintenance)), /Mimir runtime disconnected/);
+  assert.match(text(showNotice(maintenance)), /Coding lost its connection/);
   run.requireRuntimeReopen();
   assert.equal(
     boundaries,

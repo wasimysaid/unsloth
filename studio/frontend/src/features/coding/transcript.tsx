@@ -571,7 +571,7 @@ const BlockView = memo(function BlockView({
           <div className="min-w-0">
             <Bounded text={block.row.text ?? ""}>
               <p className="whitespace-pre-wrap break-words">
-                {block.row.text || "Native activity"}
+                {block.row.text || "Activity"}
               </p>
             </Bounded>
             <Clipped row={block.row} />

@@ -81,7 +81,7 @@ function checkedWorkspace(workspace: GitWorkspace): GitWorkspace {
     ].some((value) => value !== null && typeof value !== "string") ||
     typeof workspace.linked_worktree !== "boolean"
   ) {
-    throw new Error("Mimir returned an invalid Git checkout.");
+    throw new Error("Studio couldn't read the Git checkout.");
   }
   return workspace;
 }
@@ -104,12 +104,12 @@ export function createGitWorkspaceClient(
       reply.outcome !== "display" ||
       reply.clipped
     ) {
-      throw new Error("Mimir returned an incomplete Git workspace result.");
+      throw new Error("Studio received an incomplete Git result. Try again.");
     }
     try {
       return JSON.parse(reply.text) as T;
     } catch {
-      throw new Error("Mimir returned an unreadable Git workspace result.");
+      throw new Error("Studio couldn't read the Git result. Try again.");
     }
   }
 
@@ -141,7 +141,7 @@ export function createGitWorkspaceClient(
         await dispatch<GitWorkspace>(JSON.stringify({ op: "create", id })),
       );
       if (workspace.id !== id || !workspace.base)
-        throw new Error("Mimir did not confirm the requested worktree.");
+        throw new Error("Studio couldn't confirm the worktree was created.");
       return workspace;
     },
     changes: (comparison: GitComparison, offset = 0) =>

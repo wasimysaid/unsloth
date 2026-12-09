@@ -71,12 +71,12 @@ export function pickOption(
 export function questionStatus(form: OpenQuestionForm, live: boolean): string {
   switch (form.status) {
     case "submitting":
-      return "Submitting… waiting for native acceptance";
+      return "Sending…";
     case "uncertain":
-      return "Answer delivery unconfirmed · reconciling native state";
+      return "Checking whether your answer arrived…";
     default:
       if (!live)
-        return "Answer controls unavailable until native state is confirmed";
+        return "Waiting for the chat to connect";
       return form.status === "error"
         ? "Answer not accepted · review the error and draft"
         : "";

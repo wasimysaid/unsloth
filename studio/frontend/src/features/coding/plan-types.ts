@@ -67,15 +67,14 @@ export function planDisabledExplanation(
   return (
     (
       {
-        busy: "Native work is busy. Wait for running, queued, tool and child work to settle.",
+        busy: "The agent is still working. Wait for it and its subagents to finish.",
         plan_finished:
           "This plan has finished. Start a new planning request to propose another plan.",
-        plan_already_accepted:
-          "Implementation was already admitted for this plan; it will not be replayed.",
+        plan_already_accepted: "This plan is already being implemented.",
         plan_file_unavailable:
-          "The native plan file is unavailable. The saved plan record remains readable.",
+          "The plan file is missing. You can still read the saved plan.",
         plan_content_clipped:
-          "The current plan exceeds the action presentation bound. Inspect the complete native artifact before choosing through a native frontend.",
+          "This plan is too long to show here. Ask the agent for a shorter plan.",
       } as Record<string, string>
     )[reason] ?? reason
   );

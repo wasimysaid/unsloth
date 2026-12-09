@@ -51,9 +51,7 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
     for (const listener of listeners) listener();
   };
   const message = (reason: unknown) =>
-    reason instanceof Error
-      ? reason.message
-      : "Runtime operation could not be confirmed.";
+    reason instanceof Error ? reason.message : "Studio couldn't reach Coding.";
   async function refresh() {
     if (state.reading || (state.restarting && activeRestart === revision))
       return;
@@ -116,10 +114,10 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
         if (current === revision)
           update({
             restartUncertainty: !refused,
-            error: `${message(reason)} No restart was replayed. ${
+            error: `${message(reason)} Studio didn't try the restart again. ${
               refused
-                ? "If busy work was refused, explicitly Stop each affected conversation and wait for confirmed native cleanup before trying again."
-                : "Restart is unconfirmed. Inspect fresh runtime status/generation before another action; refresh status if inspection fails."
+                ? "If a chat is still working, stop it and wait for it to finish before you restart."
+                : "Studio couldn't confirm the restart. Wait for Coding's status to update before you try again."
             }`,
           });
       } finally {

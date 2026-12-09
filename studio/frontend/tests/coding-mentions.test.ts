@@ -565,7 +565,7 @@ test("a send refused after the composer cleared its text keeps that input restor
   assert.deepEqual(retained?.subagent_mentions, [
     { name: "explorer", start: 0, end: 9 },
   ]);
-  assert.match(h.run.getSnapshot().error ?? "", /Reconcile.*input is retained/);
+  assert.match(h.run.getSnapshot().error ?? "", /still checking.*input is retained/);
   h.run.detach();
 });
 

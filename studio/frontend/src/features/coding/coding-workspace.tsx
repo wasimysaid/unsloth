@@ -81,7 +81,7 @@ function PanelBarActions({ onNewTab }: { onNewTab: () => void }) {
       <span className="flex-1" />
       <button
         type="button"
-        aria-label={controls.fullView ? "Exit full view" : "Expand panel"}
+        aria-label={controls.fullView ? "Shrink panel" : "Expand panel"}
         className={PANEL_BUTTON}
         onClick={controls.toggleFullView}
       >

@@ -958,7 +958,7 @@ export function CodingComposer({
             (busy
               ? `${followUps.hint}. Stop ends the running work.`
               : conversationId
-                ? "Enter sends. Type / for commands and @ to mention files, skills or agents. Leaving this view does not stop work."
+                ? "Enter sends. Type / for commands and @ to mention files, skills or agents. Leaving this chat doesn't stop its work."
                 : "Enter starts a new conversation.")}
         </p>
       </div>

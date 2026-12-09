@@ -560,11 +560,11 @@ test("model selection guards slash commands until the configuration settles", as
     /Configuration reply lost/,
   );
   try {
-    await assert.rejects(h.run.send("/inspect pending"), /reconstructed/);
+    await assert.rejects(h.run.send("/inspect pending"), /Wait for/);
     rejectConfiguration(new Error("Configuration reply lost"));
     await failedConfiguration;
     assert.equal(h.run.getSnapshot().configurationUncertain, true);
-    await assert.rejects(h.run.send("/inspect uncertain"), /reconstructed/);
+    await assert.rejects(h.run.send("/inspect uncertain"), /Wait for/);
     assert.deepEqual(h.invocations, []);
     h.run.connect();
     await h.start();
@@ -596,7 +596,7 @@ test("pending and uncertain commands block model changes until their exact recei
   try {
     await assert.rejects(
       h.run.configure({ reasoning: "high" }),
-      /reconstructed/,
+      /Wait for/,
     );
     rejectCommand(new Error("Command reply lost"));
     await command;
@@ -604,7 +604,7 @@ test("pending and uncertain commands block model changes until their exact recei
     assert.ok(h.run.getSnapshot().uncertainCommand);
     await assert.rejects(
       h.run.configure({ reasoning: "high" }),
-      /reconstructed/,
+      /Wait for/,
     );
     assert.deepEqual(changes, []);
     h.api.commandReceipt = async () => ({
@@ -693,7 +693,7 @@ test("lost command reply reconstructs a fresh view and never blindly retries or 
   });
   await assert.rejects(
     h.run.executeCommand("compress"),
-    /No command was replayed/,
+    /Studio didn't run this command/,
   );
   await h.start();
   assert.deepEqual(h.run.getSnapshot().uncertainCommand, {
@@ -704,7 +704,7 @@ test("lost command reply reconstructs a fresh view and never blindly retries or 
   // A state capture cannot prove arbitrary contributed command effects. Keep unknown explicit.
   await assert.rejects(
     h.run.executeCommand("compress"),
-    /No command was replayed/,
+    /Studio didn't run this command/,
   );
   assert.equal(h.invocations.length, 1);
   assert.equal(h.run.getSnapshot().commandOutcome, null);
@@ -737,7 +737,7 @@ test("command identity survives remount, stores no arguments, and only exact set
   );
   await assert.rejects(
     reopened.run.executeCommand("inspect"),
-    /No command was replayed/,
+    /Studio didn't run this command/,
   );
   reopened.api.commandReceipt = async (id, operation) => ({
     conversation_id: id,

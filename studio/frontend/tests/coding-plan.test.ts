@@ -324,7 +324,7 @@ test("while a mode change settles, the draft stays editable, Send is gated and S
   const pending = h.run.getSnapshot();
   assert.equal(codingCanEdit(pending, h.run), true, "typing is never blocked");
   assert.equal(codingRunAdapter(pending, h.run).isDisabled, false);
-  assert.match(codingSendBlockedReason(pending) ?? "", /mode confirmation/);
+  assert.match(codingSendBlockedReason(pending) ?? "", /mode to change/);
   await h.run.stop();
   assert.deepEqual(cancelled, ["exact-request"]);
   assert.equal(h.run.getSnapshot().connection, "connected");
@@ -414,7 +414,7 @@ test("stale identities/revisions and native busy reasons cannot dispatch a diffe
     "save_and_stop",
   );
   assert.equal(h.calls.length, 0);
-  assert.match(h.run.getSnapshot().planControlError ?? "", /stale/);
+  assert.match(h.run.getSnapshot().planControlError ?? "", /plan changed/);
   const busy = native();
   busy.action_disabled_reason = "Native child and tool work must settle first.";
   await h.start(busy);
@@ -463,7 +463,7 @@ test("mode reconstruction cannot swallow a concurrent Stop failure or strand sto
   await h.start(running);
   assert.equal(h.run.getSnapshot().stopping, null);
   assert.equal(h.run.getSnapshot().retryStop, "exact-running");
-  assert.match(h.run.getSnapshot().error ?? "", /explicitly retry Stop/);
+  assert.match(h.run.getSnapshot().error ?? "", /Press Stop again/);
   h.run.detach();
 });
 
@@ -577,13 +577,13 @@ test("plan reconstruction guards model selection and slash dispatch", async () =
   };
   const changing = h.run.setMode("build");
   await h.start(); // A fresh view cannot supersede an operation still awaiting acknowledgment.
-  await assert.rejects(h.run.configure({ model: "other" }), /reconstructed/);
-  await assert.rejects(h.run.send("/native-command"), /reconstructed/);
+  await assert.rejects(h.run.configure({ model: "other" }), /Wait for/);
+  await assert.rejects(h.run.send("/native-command"), /Wait for/);
   assert.deepEqual(h.calls, [{ id: "conversation", mode: "build" }]);
   finish();
   await changing;
   // Still a conflicting action until native state confirms the mode.
-  await assert.rejects(h.run.configure({ model: "other" }), /reconstructed/);
+  await assert.rejects(h.run.configure({ model: "other" }), /Wait for/);
   await h.start(built());
   await h.run.configure({ model: "other" });
   h.run.detach();
@@ -619,7 +619,7 @@ test("plan admission and reconstruction block goal actions without replay", asyn
   };
   await assert.rejects(
     h.run.send("No new draft during mode admission"),
-    /reconstructed/,
+    /Wait for/,
   );
   assert.equal(
     preflightCalls,

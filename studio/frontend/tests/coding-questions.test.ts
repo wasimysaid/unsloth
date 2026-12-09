@@ -578,7 +578,7 @@ test("failed delivery retains actionable draft only after fresh native waiting e
   await h.start();
   const form = h.run.getSnapshot().answerForms[0];
   assert.equal(form.status, "error");
-  assert.match(form.error ?? "", /still waiting.*not replayed/);
+  assert.match(form.error ?? "", /still waiting.*send it again/);
   assert.deepEqual(form.answers, answers);
   assert.equal(h.calls.length, 1);
   h.respond(async (id, fresh) => ({
@@ -705,7 +705,7 @@ test("wrong ACK identity and late replies after reconnect are not acceptance", a
   resolve({ conversation_id: "conversation", ...fresh, accepted: true });
   await submission;
   assert.equal(h.run.getSnapshot().answerForms[0].status, "inactive");
-  assert.match(h.run.getSnapshot().answerForms[0].error ?? "", /not confirmed/);
+  assert.match(h.run.getSnapshot().answerForms[0].error ?? "", /couldn't confirm your answer/);
   h.run.detach();
 });
 

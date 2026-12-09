@@ -890,7 +890,7 @@ status card floating at its top right; a bottom
 dock with question, approval and plan decisions, the current goal, the
 composer (attach, Plan mode chip, prompt, model chip, Send/Stop) and a footer
 (folder, branch, permissions, compaction). The runtime notice appears only when the Mimir
-process needs attention and offers **Restart Mimir**. Stable selectors:
+process needs attention and offers **Restart Coding**. Stable selectors:
 `coding-activity-group`, `coding-reasoning`, `coding-tool-row`, `coding-child-row`,
 `coding-mention-list`, `coding-composer-surface`, `coding-plan-mode`,
 `coding-run-status` (screen-reader only).
