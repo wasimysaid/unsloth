@@ -125,20 +125,24 @@ export function toSubagent(child: ChildAttempt): Subagent {
 }
 
 /** A subagent with a pending request waits on the user, whatever its attempt reports. */
-export function toSubagents(
-  children: readonly ChildAttempt[],
-  requests: readonly NativeUserRequest[],
+function withWaits(
+  agents: Subagent[],
+  waits: readonly { source: UserRequestSource }[],
 ): Subagent[] {
   const asking = new Set(
-    requests.flatMap((request) =>
-      request.source.kind === "child" ? [childKey(request.source)] : [],
+    waits.flatMap(({ source }) =>
+      source.kind === "child" ? [childKey(source)] : [],
     ),
   );
-  return children.map((child) => {
-    const agent = toSubagent(child);
-    return asking.has(agent.id) ? { ...agent, status: "waiting" } : agent;
-  });
+  return agents.map((agent) =>
+    asking.has(agent.id) ? { ...agent, status: "waiting" } : agent,
+  );
 }
+
+export const toSubagents = (
+  children: readonly ChildAttempt[],
+  requests: readonly NativeUserRequest[],
+): Subagent[] => withWaits(children.map(toSubagent), requests);
 
 // Chats that are not open, from their summaries
 
@@ -169,29 +173,23 @@ export function summaryWaitReasons(
 }
 
 /** A summary carries only queued and running attempts, with no timing or tokens. */
-export function summarySubagents(summary: ConversationSummary): Subagent[] {
-  const asking = new Set(
-    summary.waiting.flatMap(({ source }) =>
-      source.kind === "child" ? [childKey(source)] : [],
-    ),
-  );
-  return summary.children.map((child) => {
-    const id = childKey(child);
-    return {
-      id,
+export const summarySubagents = (summary: ConversationSummary): Subagent[] =>
+  withWaits(
+    summary.children.map((child) => ({
+      id: childKey(child),
       identity: { handle: child.handle, attempt: child.attempt },
       name: agentName(child.profile || "Agent"),
       task: child.label ?? "",
-      status: asking.has(id) ? "waiting" : "running",
+      status: "running",
       activity: child.activity,
       model: null,
       tokens: null,
       elapsedMs: null,
       startedAt: null,
       permissions: null,
-    };
-  });
-}
+    })),
+    summary.waiting,
+  );
 
 // Goal
 
