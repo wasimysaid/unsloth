@@ -188,7 +188,7 @@ Before a run in Ask or Auto, the plugin runs `python -I <runner> <mode> check` i
 - 10 means ask.
 - 125 means refused. Stderr has one `Studio terminal: <reason>` line.
 
-In `ask`, the check returns 10 unless a stored prefix covers the command. Then the command gets the `auto` verdict, so it still asks whenever Auto would. In `auto`, Studio's terminal risk check decides, and an absolute path outside the checkout asks.
+In `ask`, the check returns 10 unless a stored prefix covers the command. Then the command gets the `auto` verdict, so it still asks whenever Auto would. In `auto` and `off`, a command the coding policy tags read-only inside the project runs without asking. Otherwise Studio's terminal risk check decides, and an absolute path outside the checkout asks. The policy (`core/coding_command_policy.py`) gives a command that names a credential file no read-only or runs-tests tag, so the tag and the check never disagree. `2>&1` and `1>&2` write no file and change neither the tag nor Always allow.
 
 ### Ask, Auto, Off and Full
 
