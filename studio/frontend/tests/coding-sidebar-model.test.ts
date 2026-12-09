@@ -61,7 +61,6 @@ const subagent = (
 ): Subagent => ({
   id,
   identity: { handle: id, attempt: 1 },
-  parentChatId: "parent",
   name,
   task: `Task of ${id}`,
   status,

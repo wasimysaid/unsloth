@@ -16,7 +16,7 @@ import {
   MoreHorizontal,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   type ChildAttempt,
   childKey,
@@ -30,6 +30,9 @@ import { type HistoryScroll, createHistoryScroll } from "./history-scroll";
 import { type PanelView, useCodingPanel } from "./panel-controller";
 import { agentInput, canDirect, statusWords } from "./subagent";
 import type { CodingRun } from "./run-session";
+import { chatName } from "./session";
+import { codingSession } from "./shared-session";
+import type { CodingConversation } from "./types";
 import { useChildState, useElapsed, usePendingRequests } from "./subagent-card";
 import { DisclosureMemory } from "./tool-report";
 import { TranscriptBlocks } from "./transcript";
@@ -242,8 +245,15 @@ function AgentComposer({
 function SubagentView({
   view,
   run,
-  chatTitle,
-}: { view: ChildView; run: CodingRun | null; chatTitle: string | null }) {
+  chat,
+}: {
+  view: ChildView;
+  run: CodingRun | null;
+  chat: CodingConversation | null;
+}) {
+  const chatTitle = useSyncExternalStore(codingSession.subscribe, () =>
+    chat ? chatName(codingSession.getSnapshot(), chat) : null,
+  );
   const state = useChildState(view);
   const requests = usePendingRequests(run);
   const inspection = state?.inspection ?? null;
@@ -346,7 +356,7 @@ function SubagentView({
     inspection?.error,
   ]);
   if (!state || !inspection || !child || !key) return null;
-  const [agent] = toSubagents(view.conversationId, [child], requests);
+  const [agent] = toSubagents([child], requests);
   const outcome = inspection.outcome;
   const live = !child.historical && !terminalChild(child);
   const status = outcome?.status ?? child.status;
@@ -513,7 +523,9 @@ function SubagentView({
               !inspection.loading &&
               !inspection.rows.length &&
               !outcome && (
-                <p className="text-[12px] text-muted-foreground">No activity yet</p>
+                <p className="text-[12px] text-muted-foreground">
+                  No activity yet
+                </p>
               )}
             {live && !inspection.earlier && (
               <div
@@ -600,7 +612,7 @@ export const agentPanel: PanelView<"agent"> = {
       (other) =>
         other.handle === child.handle && other.attempt !== child.attempt,
     );
-    const { name } = toSubagent(host.children.conversationId, child);
+    const { name } = toSubagent(child);
     return name + (retried ? ` · Attempt ${child.attempt}` : "");
   },
   icon: (tab, host) => {
@@ -618,7 +630,7 @@ export const agentPanel: PanelView<"agent"> = {
       <SubagentView
         view={host.children}
         run={host.run}
-        chatTitle={host.conversation?.title ?? null}
+        chat={host.conversation}
       />
     ) : null,
 };

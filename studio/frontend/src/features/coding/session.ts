@@ -61,6 +61,15 @@ export interface CodingSessionState {
   autoSend: boolean;
 }
 
+/** A chat's name: the user's rename, else its native title. */
+export const chatName = (
+  state: Pick<CodingSessionState, "conversations">,
+  chat: CodingConversation,
+) =>
+  state.conversations.find((item) => item.id === chat.id)?.meta.title ||
+  chat.title ||
+  null;
+
 const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message

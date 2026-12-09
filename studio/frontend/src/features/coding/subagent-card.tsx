@@ -145,9 +145,7 @@ export function AgentsCard({
         );
   const agents = launches.flatMap((launch) => {
     const attempt = attemptOf(launch, state?.attempts ?? []);
-    return attempt
-      ? [toSubagent(childView?.conversationId ?? "", attempt)]
-      : [];
+    return attempt ? [toSubagent(attempt)] : [];
   });
   if (block.kind === "child")
     return (

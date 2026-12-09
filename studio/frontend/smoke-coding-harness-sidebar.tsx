@@ -79,7 +79,6 @@ function agent(
   return {
     id,
     identity: { handle: id, attempt: 1 },
-    parentChatId: "resume",
     name,
     task,
     status,

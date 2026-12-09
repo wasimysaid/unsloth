@@ -25,6 +25,7 @@ import { projectName } from "./project-name";
 import { useCodingPanel } from "./panel-controller";
 import { ProjectPicker, recentProjects } from "./project-picker";
 import type { CodingRun } from "./run-session";
+import { chatName } from "./session";
 import { TerminalPermissionMenu } from "./terminal-permission-pill";
 import { RuntimeNotice } from "./runtime-notice";
 import {
@@ -134,10 +135,7 @@ export function CodingPage() {
                 title={state.active?.cwd ?? undefined}
               >
                 {state.active
-                  ? state.conversations.find(
-                      (item) => item.id === state.active?.id,
-                    )?.meta.title ||
-                    state.active.title ||
+                  ? chatName(state, state.active) ||
                     (state.active.cwd
                       ? projectName(state.active.cwd)
                       : "New conversation")
