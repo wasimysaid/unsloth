@@ -38,6 +38,9 @@ def coding_app(monkeypatch, tmp_path):
 @pytest.mark.parametrize("method,path,body", [
     ("GET", "/summary-model", None),
     ("PUT", "/summary-model", {"target": None}),
+    ("GET", "/command-allowlist?project=/tmp", None),
+    ("POST", "/command-allowlist", {"project": "/tmp", "command": "git status"}),
+    ("DELETE", "/command-allowlist?project=/tmp&prefix=git%20status", None),
     ("GET", "/projects/browse", None),
     ("GET", "/catalog?cwd=/", None),
     ("GET", "/catalog", None),

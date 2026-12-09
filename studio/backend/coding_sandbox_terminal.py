@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fastapi import HTTPException
 
 from auth.policy import installation_has_managed_accounts
+from core import coding_command_policy as command_policy
 from core.inference import os_sandbox, tools
 from state import tool_policy
 
@@ -123,6 +125,14 @@ def main() -> int:
             raise ValueError('Expected a nonempty terminal "command".')
         cwd = checkout(mode)
         if operation == "check":
+            if mode == "ask":
+                try:
+                    prefixes = command_policy.allowlists().get(cwd, [])
+                except sqlite3.Error:
+                    prefixes = []
+                # An always-allowed command still asks whenever Auto would ask.
+                if command_policy.allows(request["command"], cwd, prefixes):
+                    mode = "auto"
             # This short-lived policy process classifies absolute checkout paths
             # against the same root the separate launch process will mount.
             os.environ["UNSLOTH_STUDIO_SANDBOX_HOME"] = cwd

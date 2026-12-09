@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import threading
 from typing import Literal, NamedTuple, TypedDict
 
 Effect = Literal["read_only", "runs_tests", "writes", "deletes"]
@@ -302,3 +303,30 @@ def classify(command: str, cwd: str) -> CommandPolicy:
 def allows(command: str, cwd: str, prefixes: list[str]) -> bool:
     """Whether a stored prefix covers this command, which is still one simple command that may be always allowed."""
     return classify(command, cwd)["always_allow"] in prefixes
+
+
+_ALLOWLIST = "coding.command-allowlist"
+_writing = threading.Lock()
+
+
+def allowlists() -> dict[str, list[str]]:
+    """Each resolved project folder's sorted always-allowed prefixes."""
+    from storage.studio_db import get_app_setting
+
+    return get_app_setting(_ALLOWLIST, {})
+
+
+def set_allowed(project: str, prefix: str, allowed: bool) -> list[str]:
+    from storage.studio_db import upsert_app_settings
+
+    with _writing:
+        stored = allowlists()
+        prefixes = set(stored.pop(project, ()))
+        if allowed:
+            prefixes.add(prefix)
+        else:
+            prefixes.discard(prefix)
+        if prefixes:
+            stored[project] = sorted(prefixes)
+        upsert_app_settings({_ALLOWLIST: stored}, read_back = False)
+    return sorted(prefixes)

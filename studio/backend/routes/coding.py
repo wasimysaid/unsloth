@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth.authentication import get_current_credential
+from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
 from models.model_load_config import ModelLoadConfig
 from utils.paths import studio_root
@@ -729,6 +730,44 @@ async def set_summary_default(body: SummaryDefault, request: Request):
     value = target.model_dump(exclude_none = True) if target else None
     await asyncio.to_thread(upsert_app_settings, {_SUMMARY_DEFAULT: value}, read_back = False)
     return SummaryDefault.model_validate({"target": value})
+
+
+class CommandAllowance(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    project: str = Field(min_length = 1, max_length = 32768)
+    command: str = Field(min_length = 1, max_length = 65536)
+
+
+ProjectFolder = Annotated[str, Query(min_length = 1, max_length = 32768)]
+
+
+def _project_folder(project: str) -> str:
+    # The terminal helper keys its lookup by its working directory, which is always the real path.
+    if not os.path.isabs(project) or not os.path.isdir(project):
+        raise HTTPException(422, "Choose an existing project folder by its absolute path.")
+    return os.path.realpath(project)
+
+
+@router.get("/command-allowlist")
+def command_allowlist(project: ProjectFolder, response: Response):
+    project = _project_folder(project)
+    response.headers["Cache-Control"] = "no-store"
+    return {"project": project, "prefixes": allowlists().get(project, [])}
+
+
+@router.post("/command-allowlist")
+def always_allow_command(body: CommandAllowance):
+    project = _project_folder(body.project)
+    prefix = classify(body.command, project)["always_allow"]
+    if prefix is None:
+        raise HTTPException(409, "This command can't be always allowed.")
+    return {"project": project, "prefixes": set_allowed(project, prefix, True)}
+
+
+@router.delete("/command-allowlist")
+def stop_always_allowing(project: ProjectFolder, prefix: str = Query(min_length = 1, max_length = 1024)):
+    project = _project_folder(project)
+    return {"project": project, "prefixes": set_allowed(project, prefix, False)}
 
 
 @router.post("/conversations", status_code = 201)

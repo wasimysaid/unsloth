@@ -1,7 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import httpx
 import pytest
 
-from core.coding_command_policy import allows, classify
+from core.coding_command_policy import allows, classify, set_allowed
+from .test_coding import coding_app  # Reuse the isolated authenticated app fixture.
 
 PROJECT = "/work/project"
 
@@ -147,3 +155,62 @@ def test_a_stored_prefix_never_admits_deletion_or_an_empty_prefix():
     assert not allows("git status", PROJECT, [""])
     assert allows("pytest -q", PROJECT, ["pytest"])
     assert not allows("pytest --basetemp=/tmp", PROJECT, ["pytest"])
+
+
+@pytest.mark.asyncio
+async def test_always_allow_stores_the_prefix_the_policy_offers_under_the_real_project(coding_app, tmp_path):
+    app, headers = coding_app
+    project = tmp_path / "project"
+    project.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(project)
+    (tmp_path / "file").write_text("not a folder")
+    real = os.path.realpath(project)
+    path = "/api/coding/command-allowlist"
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        assert (await client.get(path, params = {"project": str(project)})).json() == {"project": real, "prefixes": []}
+        for command, prefixes in (
+            ("git status --short", ["git status"]),
+            ("pytest -q", ["git status", "pytest"]),
+            ("git status", ["git status", "pytest"]),
+        ):
+            added = await client.post(path, json = {"project": str(link), "command": command})
+            assert added.json() == {"project": real, "prefixes": prefixes}
+        for command in ("rm -rf build", "git status; rm -rf x", "cat /etc/passwd", "FOO=1 pytest"):
+            refused = await client.post(path, json = {"project": real, "command": command})
+            assert refused.status_code == 409
+            assert refused.json()["detail"] == "This command can't be always allowed."
+        for _ in range(2):
+            removed = await client.delete(path, params = {"project": real, "prefix": "git status"})
+            assert removed.json() == {"project": real, "prefixes": ["pytest"]}
+        assert (await client.get(path, params = {"project": str(link)})).json() == {"project": real, "prefixes": ["pytest"]}
+        for folder in ("project", str(tmp_path / "missing"), str(tmp_path / "file"), real + "\0"):
+            assert (await client.get(path, params = {"project": folder})).status_code == 422
+            assert (await client.post(path, json = {"project": folder, "command": "ls"})).status_code == 422
+        assert (await client.post(path, json = {"project": real, "command": "ls", "prefix": "rm"})).status_code == 422
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
+def test_ask_runs_an_always_allowed_command_only_when_auto_would(tmp_path):
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    for prefix in ("git status", "cat"):
+        set_allowed(os.path.realpath(checkout), prefix, True)
+    helper = Path(__file__).resolve().parents[1] / "coding_sandbox_terminal.py"
+    for mode, command, expected in (
+        ("ask", "git status --short", 0),
+        ("ask", "git log --oneline", 10),
+        ("ask", "cat .env", 10),
+        ("ask", "git status; rm -rf x", 10),
+        ("auto", "git log --oneline", 0),
+        ("auto", "cat .env", 10),
+    ):
+        result = subprocess.run(
+            [sys.executable, "-I", str(helper), mode, "check"],
+            cwd = checkout,
+            input = json.dumps({"command": command}),
+            capture_output = True,
+            text = True,
+            timeout = 30,
+        )
+        assert result.returncode == expected, (mode, command, result.stderr)
