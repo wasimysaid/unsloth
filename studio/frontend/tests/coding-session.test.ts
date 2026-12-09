@@ -678,3 +678,29 @@ test("another model implements only the current reviewed plan in a fresh Build c
   assert.equal(session.getSnapshot().draft.getSnapshot().text, "Implement the following reviewed plan.\n\nAdd a parser and test it.");
   assert.equal(session.getSnapshot().autoSend, true);
 });
+
+test("the current model can implement the plan in a fresh chat too, keeping its reasoning", async () => {
+  const calls: unknown[][] = [];
+  const session = createCodingSession(nativeApi({
+    async openConversation(id) { return { id, cwd: "/saved", runtime_generation: 9 }; },
+    async createConversation(...args) {
+      calls.push(args);
+      return { id: "build-session", cwd: "/saved" };
+    },
+  }), { setTerminalMode: async () => {} });
+  await session.openConversation("source");
+  const source = handoffSource();
+  const native = source.native as NonNullable<typeof source.native>;
+  native.configuration = { ...native.configuration, reasoning: "high", preserve_thinking: true };
+  const plan = {
+    id: "plan-id", name: "Parser", revision: "review-a1", path: "/saved/plan.md",
+    markdown: "Add a parser.", status: "saved_stopped" as const,
+  };
+  native.plan = plan;
+  const current = { provider: "studio-local", model: "original" };
+  assert.equal(await session.implementPlanWithModel(source, plan, current), true);
+  assert.deepEqual(calls, [["/saved", { ...current, reasoning: "high", preserve_thinking: true, mode: "build" }, {
+    conversation_id: "source", runtime_generation: 9, plan_id: plan.id, revision: plan.revision,
+  }]]);
+  assert.equal(session.getSnapshot().draft.getSnapshot().text, "Implement the following reviewed plan.\n\nAdd a parser.");
+});

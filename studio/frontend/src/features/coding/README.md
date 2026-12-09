@@ -121,11 +121,11 @@ Apply/Revert controls or tool-selection pills. See **Transcript projection** bel
 ## Native mode and plan decisions (#239)
 
 There is no Build/Plan control. The native `/plan` command enters plan mode; the
-composer footer then shows a **Plan mode** chip (`coding-plan-mode`) from
-`state.configuration.mode` of the ordered native view. Its × — and `/build`, a
-browser command offered only when the native registry has none — sends
-`POST /mode {mode:"build"}`. Nothing changes optimistically, accepts a plan or
-rewrites running work.
+composer toolbar then shows a removable **Plan mode** chip (`plan-mode-chip.tsx`,
+`coding-plan-mode`) from `state.configuration.mode` of the ordered native view. Its
+× shows only while the mode can change, and sends `POST /mode {mode:"build"}`, as
+does `/build`, a browser command offered only when the native registry has none.
+Nothing changes optimistically, accepts a plan or rewrites running work.
 
 A **mode-only** command keeps the existing event stream: after a definite
 acknowledgment the ordered native `state` item settles it, including one that
@@ -137,25 +137,60 @@ usable throughout; Send, plan decisions, model and goal changes wait. Plan
 decisions still reconstruct a fresh captured view, as below.
 `POST /conversations/{id}/mode` sends only `{mode}` to native configuration.
 `POST /conversations/{id}/plan-actions` sends `{plan_id,revision,decision}` to native
-admission; decisions are `implement`, `implement_fresh`, and `save_and_stop`, not
-prompts or mode changes. Native current identity, revision and busy admission are
-authoritative. All admitted decisions return to Build; save-and-stop starts no
-implementation request. Fresh implementation clears model context, not saved public
-history.
+admission. Studio sends only `implement`; the route also accepts Mimir's
+`implement_fresh` and `save_and_stop`. Native current identity, revision and busy
+admission are authoritative, and an admitted decision returns to Build.
 
-The current plan reads as an unboxed document in reply typography under a quiet
-`Plan · status` label. A long plan previews to a viewport-bounded height (fading out
-with an alpha mask) and unfolds with **Show full plan**; its complete Markdown is
-always in the document, and keyboard focus inside the fold unfolds it. Copy and the
-turn's reply actions sit beneath it. The composer asks for a decision on the
-numbered option card (see Composer decisions): 1 Implement, 2 Implement with fresh
-context (with Change model), 3 Save and stop. The design's "Keep planning" has no
-native decision, so the third answer is named by what it does; typing a message in
-the prompt below is the feedback path. While the plan cannot be decided the card
-shows the reason and no options. Saving dismisses the question and leaves a
-collapsed control to resume implementation. Earlier plans and saved lifecycle rows are
-inspection-only one-line records (`Plan`, name, lifecycle) that open to the full
-plan, without actionable controls. Clipping is disclosed.
+**What a plan shows, and where it comes from** (`plan-model.ts`, `toPlan` in
+`workspace-model.ts`). Every value is derived from the run state; one Studio cannot
+derive is null and its element is hidden.
+
+- Steps are the Delivery Plan stages, parsed by the same rules as Mimir's plan
+  parser (`###` headings or top-level numbered items under "Delivery Plan",
+  titles without their "1." labels), so they are the titles implementing seeds into
+  the task list. A plan without stages has no steps; its sections show instead.
+  A step's file is the first inline-code path in its title, else its body (a
+  folder, or a source file extension). "names n files" counts those paths.
+- The version and the revision history count distinct plan text among the
+  loaded rows' plan records (lifecycle records repeat their revision). The cause
+  of a revision is the user's last message before it. "Decided along the way" is
+  the user's answers to the agent's questions from the message that started the
+  plan to its latest revision. All three are null while older history is not
+  loaded or earlier history is being read, because the count must start at the
+  first revision.
+- Step progress comes only from `todoList(state)`, and only while the list is
+  this plan's stages in order (an item in progress may read as its present-tense
+  label). Otherwise steps have no status and there is no progress bar.
+- A plan saved by an earlier session (`saved_stopped`) reads as Ready for review
+  with the same decision; Mimir still admits implementing it.
+
+**In the transcript** (`plan-card.tsx`) the current plan is a document card: a
+`Plan · status · v2` header with Open in panel, Copy and a menu (Copy plan file
+path, when the plan has one), then the title, the meta line, each section, and the
+numbered steps with file chips. A long plan previews to a viewport-bounded height
+with a fade and opens with **Show full plan**; the whole document is always in the
+DOM, and keyboard focus inside the fold opens it. The message that asked for the
+plan carries a `plan` tag (the user row before the plan's first record). A write
+that plan mode refused reads as "n writes held back, plan mode is read-only" in
+the activity line instead of an edit and a failure.
+
+**The decision** is the numbered card in the composer (`plan-decision.tsx`):
+1 **Implement** decides `implement`. 2 **Implement in a fresh chat** starts a new
+Build conversation from the complete reviewed plan, on the current model (with its
+reasoning settings) or the one picked under **Change model** (see Delivery and
+lifetime). 3 **Keep planning** sends nothing: it puts the cursor in the prompt,
+and the next message is the feedback. While the plan cannot be decided the card
+shows the reason and only Keep planning.
+
+**Above the composer** (`plan-strip.tsx`) a ready plan docks "Plan ready · title ·
+n steps · Implement" once its card has scrolled up out of view; while it is
+built, "Building · current step · progress · 2/4" opens the Plan tab.
+
+**The Plan tab** (`panel-plan.tsx`) shows the title with Ready, Building, Done or
+Abandoned; while building, progress and "Step 2 of 4 · v2 approved by you"; the
+steps with their status, file and "in progress"; the revisions newest first with
+the feedback that caused each and **Compare with v1** (a line diff of the two
+records); and "Decided along the way".
 
 One plan identity reads in one place. Mimir records each lifecycle step (saved,
 accepted, implementing, implemented) as another plan entry, often under a new
@@ -166,22 +201,22 @@ proposal's). Only distinct text is a real revision: it gets its own block
 (`plan:{id}:{n}`) where it was proposed, and the earlier block reads **Revised**
 (`data-plan-superseded`). The native current plan renders in its latest
 revision's slot, or after the transcript when that slot is outside the bounded
-window or its text differs. A finished plan (Implemented or Abandoned) is
-always the one-line record, even when it is the native current plan: its text
-was read when proposed and opens on request instead of repeating. Historical
-reading windows apply the same folding to the rows they hold; handoff still
-reads the native current plan. Controls explain busy/refused
-states, action failures and reconnect uncertainty in text. After a mode/plan command,
-reconstruct a fresh captured view before permitting another choice (a mode-only
-command settles from ordered state instead, as above). Lost responses
-never trigger command replay. Late responses to a detached surface do not reconnect
-it. A subsequent choice must address the currently captured native revision;
-native stale validation is still required for races after browser checks.
+window or its text differs. A finished plan (Done or Abandoned) and an earlier
+revision are a one-line record that opens to the full plan, without decision
+controls. Controls explain busy/refused states, action failures and reconnect
+uncertainty in text. After a mode/plan command, reconstruct a fresh captured view
+before permitting another choice (a mode-only command settles from ordered state
+instead, as above). Lost responses never trigger command replay. Late responses to
+a detached surface do not reconnect it. A subsequent choice must address the
+currently captured native revision; native stale validation is still required for
+races after browser checks.
 
-Stable selectors: `coding-plan-decision`, `coding-current-plan`, `coding-historical-plan`,
-`coding-plan-content`, `coding-plan-status`, `coding-plan-toggle`, `coding-plan-mode`,
-`coding-plan-reconciliation`. Plan sections expose `data-plan-id`, `data-plan-status` and
-`data-plan-view` (`preview`, `full` or `collapsed`).
+Stable selectors: `coding-plan-decision`, `coding-plan-fresh-model`,
+`coding-current-plan`, `coding-historical-plan`, `coding-plan-content`,
+`coding-plan-status`, `coding-plan-toggle`, `coding-plan-mode`,
+`coding-plan-panel`, `coding-plan-revision`, `coding-plan-reconciliation`. Plan
+cards expose `data-plan-id`, `data-plan-status` and `data-plan-view` (`preview`,
+`full` or `collapsed`); panel steps expose `data-step-status`.
 
 ## Native questions in the composer (#237)
 
@@ -427,11 +462,12 @@ reasoning stay in the source. Studio restores the source project’s terminal
 permission level before sending. A failure leaves the reviewed message as a
 draft in the new conversation.
 
-In the plan decision, **Implement with fresh context** uses Mimir’s existing
-plan decision for the current model. Selecting another model starts a separate
-Build conversation from the complete reviewed plan in the same project. Studio
+In the plan decision, **Implement in a fresh chat** starts a separate Build
+conversation from the complete reviewed plan in the same project, on the current
+model (keeping its reasoning settings) or the one chosen under Change model. Studio
 checks the source runtime generation and plan revision before creating it. The
-planning conversation retains its plan for reference or another handoff.
+planning conversation keeps its plan, still ready for review, for reference or
+another handoff.
 
 Before **any** prompt HTTP send,
 `pending-submission.ts` writes and verifies one conversation-scoped delivery record
@@ -792,8 +828,8 @@ streams at the tail.
 Layout: a header with the conversation title; a full-height transcript with delivery recovery and command feedback at its tail, and the
 status card floating at its top right; a bottom
 dock with question, approval and plan decisions, the current goal, the
-composer (attach, prompt, model chip, Send/Stop) and a footer (folder, branch, Plan mode
-chip, compaction). The runtime notice appears only when the Mimir
+composer (attach, Plan mode chip, prompt, model chip, Send/Stop) and a footer
+(folder, branch, permissions, compaction). The runtime notice appears only when the Mimir
 process needs attention and offers **Restart Mimir**. Stable selectors:
 `coding-activity-group`, `coding-reasoning`, `coding-tool-row`, `coding-child-row`,
 `coding-mention-list`, `coding-composer-surface`, `coding-plan-mode`,
