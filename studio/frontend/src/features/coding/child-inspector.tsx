@@ -36,7 +36,11 @@ import {
   statusWords,
 } from "./subagent";
 import type { CodingRun } from "./run-session";
-import { useCodingTargets } from "./model-targets";
+import {
+  modelChipName,
+  routeOrigin,
+  useCodingTargets,
+} from "./model-targets";
 import { chatName } from "./session";
 import { codingSession } from "./shared-session";
 import type { CodingConversation } from "./types";
@@ -257,19 +261,12 @@ function ModelChip({
   conversationId: string | null;
   route: string;
 }) {
-  const slash = route.indexOf("/");
-  const origin =
-    slash > 0
-      ? { provider: route.slice(0, slash), model: route.slice(slash + 1) }
-      : null;
-  const { loaded, originName } = useCodingTargets(
-    conversationId,
+  const origin = routeOrigin(route);
+  const name = modelChipName(
+    useCodingTargets(conversationId, origin, origin !== null),
     origin,
-    origin !== null,
   );
-  return loaded && origin && originName !== origin.model ? (
-    <Chip variant="meta">{originName.split(" · ")[0]}</Chip>
-  ) : null;
+  return name ? <Chip variant="meta">{name}</Chip> : null;
 }
 
 function SubagentView({
