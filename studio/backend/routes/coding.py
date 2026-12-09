@@ -1156,13 +1156,58 @@ async def read_public_entry(conversation_id: str, body: PublicEntrySelection, re
     return NativeContentResponse(runtime, conversation_id, body.model_dump(), generation)
 
 
+ChildHandle = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00]+$")]
+AttemptNumber = Annotated[int, ApiPath(ge = 1, le = 4294967295)]
+
+
 @router.get("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}")
-async def child_detail(conversation_id: str, request: Request,
-                       handle: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00]+$"),
-                       attempt: int = ApiPath(ge = 1, le = 4294967295)):
+async def child_detail(conversation_id: str, request: Request, handle: ChildHandle, attempt: AttemptNumber):
     return await _command(request, "child_detail", {
         "conversation_id": conversation_id, "handle": handle, "attempt": attempt,
     })
+
+
+class ChildMessage(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    text: str = Field(min_length = 1)
+
+    @model_validator(mode = "after")
+    def bounded_text(self):
+        if not self.text.strip() or len(self.text.encode("utf-8")) > 65536:
+            raise ValueError("A message to an agent must have text and be at most 64 KiB.")
+        return self
+
+
+_CHILD_REFUSALS = {
+    "terminal": "This agent has already finished.",
+    "finalizing": "This agent is finishing its report and takes no more input.",
+    "attempt_changed": "This agent has started again. Open its latest run.",
+}
+
+
+async def _control_child(request: Request, method: str, params: dict, generation: int):
+    """The person acts on exactly one attempt; anything but acceptance changed nothing."""
+    result = await _command(request, method, params, generation = generation)
+    refusal = _CHILD_REFUSALS.get(result.get("control"))
+    if refusal:
+        raise _http_error(CodingRuntimeError("conflict", refusal))
+    return result
+
+
+@router.post("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/messages", status_code = 202)
+async def message_child(conversation_id: str, body: ChildMessage, request: Request, handle: ChildHandle,
+                        attempt: AttemptNumber, generation: Generation):
+    return await _control_child(request, "message_child", {
+        "conversation_id": conversation_id, "handle": handle, "attempt": attempt, "text": body.text,
+    }, generation)
+
+
+@router.post("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/stop", status_code = 202)
+async def stop_child(conversation_id: str, request: Request, handle: ChildHandle, attempt: AttemptNumber,
+                     generation: Generation):
+    return await _control_child(request, "stop_child", {
+        "conversation_id": conversation_id, "handle": handle, "attempt": attempt,
+    }, generation)
 
 
 def _attach_command_policy(event) -> None:

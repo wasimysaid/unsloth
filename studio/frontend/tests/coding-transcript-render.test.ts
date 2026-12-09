@@ -21,6 +21,8 @@ import * as fileChanges from "../src/features/coding/file-changes.ts";
 import * as format from "../src/features/coding/format.ts";
 import type * as FileReport from "../src/features/coding/file-change-report.tsx";
 import * as planTypes from "../src/features/coding/plan-types.ts";
+import * as subagent from "../src/features/coding/subagent.ts";
+import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 // Real React, rendered on the server: actual markup, not a stub tree.
@@ -67,6 +69,12 @@ stubs["./entry-content-status"] = loadWithStubs(
   stubs,
 );
 stubs["./format"] = format;
+stubs["./subagent"] = subagent;
+stubs["./workspace-model"] = workspaceModel;
+stubs["./ui"] = {
+  StatusIcon: ({ kind }: { kind: string }) =>
+    React.createElement("i", { "data-icon": kind }),
+};
 stubs["./subagent-card"] = loadWithStubs(
   new URL("../src/features/coding/subagent-card.tsx", import.meta.url),
   stubs,
@@ -239,7 +247,6 @@ test("an agent launch is its own inspectable card; calls about the agent stay ro
   );
   assert.equal(cards?.length, 1, "only the launch is a card");
   assert.match(markup, /Survey the repo/);
-  assert.match(markup, /gpt-test/);
   assert.doesNotMatch(markup, /data-invocation-id="inv-1"/);
   assert.match(markup, /data-invocation-id="inv-2"/);
   assert.match(markup, /data-tool-status="failed"/);
@@ -348,7 +355,7 @@ test("file reports distinguish a reported zero from an unknown count", () => {
   assert.doesNotMatch(render(null, 0), />\+0</);
 });
 
-test("delegated agents are quiet inspectable rows, not bordered cards", () => {
+test("the agents card counts what a request started and shows each agent's activity before its task", () => {
   const row = (id: string, status: "running" | "failed"): CodingRow => ({
     id,
     kind: "tool",
@@ -376,28 +383,43 @@ test("delegated agents are quiet inspectable rows, not bordered cards", () => {
     },
   });
   const blocks = projectTranscript(
-    [row("a", "running"), row("b", "failed")],
+    [row("a", "running"), row("b", "failed"), row("c", "running")],
     latestWindow(),
   );
   assert.equal(blocks.length, 1);
+  const live = {
+    ...childView,
+    conversationId: "chat",
+    getSnapshot: () => ({
+      ...childView.getSnapshot(),
+      attempts: [
+        {
+          handle: "h-a",
+          attempt: 1,
+          status: "running",
+          completion_pending: false,
+          cut: null,
+          activity: "reading the fixture",
+          presentation: { agent: "explorer", status: "running", elapsed_ms: 72_000 },
+        },
+      ],
+    }),
+  };
   const markup = renderToStaticMarkup(
     React.createElement(transcript.TranscriptBlocks, {
       blocks,
-      childView: childView as never,
+      childView: live as never,
     }),
   );
   assert.match(markup, /data-testid="coding-agent-group"/);
+  assert.match(markup, /Started 3 agents/);
   const rows = markup.match(/<button[^>]*data-testid="coding-child-row"[^>]*>/g) ?? [];
-  assert.equal(rows.length, 2);
-  for (const button of rows) {
-    // Inspect affordance and its state survive the lighter treatment.
-    assert.match(button, /aria-expanded="false"/);
-    assert.doesNotMatch(button, / disabled=""/);
-    assert.doesNotMatch(button, /\bborder\b|rounded-\[9px\]|bg-destructive/);
-  }
-  assert.match(markup, /aria-label="Agent Task a · running"/);
-  assert.match(markup, /aria-label="Agent Task b · Failed"/);
-  assert.match(markup, /Failed<\/span>/);
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /data-child-handle="h-a"/);
+  assert.match(markup, /Open Explorer in the side panel: Reading the fixture/);
+  assert.match(markup, /1m 12s/);
+  assert.match(markup, /Open Explorer in the side panel: Failed · Task b/);
+  assert.match(markup, /Open Explorer in the side panel: Task c/);
 });
 
 const shellRow = (id: string, status: string, output: string): CodingRow => ({

@@ -29,7 +29,7 @@ import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
 import type { CodingRow } from "./run-types";
-import { SubagentRow } from "./subagent-card";
+import { AgentsCard } from "./subagent-card";
 import {
   Fold,
   ReasoningReport,
@@ -422,24 +422,7 @@ function ActivityBlock({
     });
     return () => { disposed = true; };
   }, [lastItemKey]);
-  if (block.agents)
-    return (
-      <div
-        className="min-w-0"
-        data-reading-key={block.key}
-        data-testid="coding-agent-group"
-      >
-        {block.items.map((item) => (
-          <div key={item.key} data-reading-key={item.key}>
-            <SubagentRow
-              row={item.row}
-              identity={item.kind === "tool" ? item.child : null}
-              view={childView}
-            />
-          </div>
-        ))}
-      </div>
-    );
+  if (block.agents) return <AgentsCard block={block} childView={childView} />;
   const { summary } = block;
   return (
     <div
@@ -521,11 +504,7 @@ const BlockView = memo(function BlockView({
     case "activity":
       return <ActivityBlock block={block} childView={childView} />;
     case "child":
-      return (
-        <div className="min-w-0" data-reading-key={block.key}>
-          <SubagentRow row={block.row} identity={block.child} view={childView} />
-        </div>
-      );
+      return <AgentsCard block={block} childView={childView} />;
     case "plan":
       return (
         <div className="min-w-0" data-reading-key={block.key}>

@@ -303,40 +303,54 @@ cannot guarantee absence of file conflicts. Another process's saved conversation
 is still in use; Studio never forces it open, forks it, or steals its lease.
 Project changes create distinct conversations; reconnect retains native identity.
 
-## Child-attempt inspection (#241)
+## Subagents: the agents card and the subagent view
 
-Agent rows sit in their chronological transcript slot (exact `(handle, attempt)`
-identity from a child row or a launch's subagent presentation; live attempts not
-yet named by any row are listed after the transcript) and open a right-hand,
-inspection-only panel showing status, model, the collapsed task brief, the child's
-activity in the same groups as the main transcript, and its retained result; no launch,
-continue, steer, or individual Stop is exposed. On narrow screens the dismissible
-panel fills the transcript width, leaving connection feedback and the **main-session
-Stop** available below. Enter/Space activate native buttons, Escape dismisses from
-inside the inspector, and focus returns to the activating row (or its replacement
-or composer if that row is no longer available). Hidden narrow-screen transcript
-content is inert, while the inspector remains non-modal.
+A request that starts agents shows one **Started n agents** card in its
+chronological slot (`subagent-card.tsx`). Each row has the status icon, the
+agent's name (its profile, for example "Explore"), its latest activity line
+(`ChildDTO.activity`, else its task; "Failed · task" after a failure), elapsed
+time, and an open-in-panel affordance that reads **Open** on hover or focus. The
+whole row opens the agent in the side panel. A launch without an exact
+`(handle, attempt)` is an ordinary tool row with its output, and a lifecycle
+record whose launch is out of view shows its row alone. The panel's **Agents**
+tab lists the chat's attempts with the same rows (`panel-agents.tsx`).
 
-`child-view.ts` consumes children from the same atomic parent start/reset and ordered
-child/activity/checkpoint items. Exact `(handle, attempt)` keys isolate continuation
-outcomes. History-only observations cannot make old work live. Descriptive reads
-cannot advance the ordered cut or lifecycle; terminal outcomes come only from the
-non-consuming native outcome read. Inspector navigation cancels obsolete reads,
-not native work. Disconnect/reconstruction leaves status unconfirmed until recapture.
+The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
+<chat>", Stop, more actions), chips for status with running time, model,
+permissions and tokens (each hidden while unknown), the parent's task as a
+quote (the brief's Objective; "Show the whole brief" reveals the rest), the
+agent's own transcript in the main transcript's groups, a working line from its
+activity, its retained final report or error, and a small composer. Stop and the
+composer show only while the attempt is queued or running and the view is
+connected (`canDirect` in `subagent.ts`). Stop reads **Stopping…** and the
+composer leaves until a `child` item reports the end. A sent message reads
+**Message queued**: native accepted it, which is not delivery. More actions switches between
+attempts of one handle and opens the Agents tab. A new agent opens in the panel
+when the New tab's "Open agents here when they start" is on.
 
-Child journals are loaded lazily at captured cuts, with native bounded paging and
-explicit clipping/unavailable labels. A journal through an attempt’s cut may include
-earlier retained context; it is not mislabeled as an attempt-only transcript. When
-an old attempt has no available exact cut, the current child journal is **not**
-substituted. The inspector retains at most 200 rows / 512 KiB of text and 512 compact
-attempt rows, and discloses omitted content. Results/errors use the bridge’s bounded
-public prefix with explicit clipping labels, never raw model context/private history.
-Reconnect uses a new atomic capture and preserves the selected exact historical
-attempt without relabeling it as current. Inspection never consumes parent delivery.
+Message and Stop go to exactly one attempt:
+`POST /conversations/{id}/children/{handle}/attempts/{attempt}/messages` (`{text}`,
+1 byte to 64 KiB, not blank) and `.../stop`, both pinned to the opening runtime
+generation. Native `message_child` / `stop_child` reply `accepted`; the routes
+return 202 for it and 409 with a plain reason for `terminal`, `finalizing` and
+`attempt_changed`, which changed nothing. The child reads a message as the
+person's, and the parent agent is told once at its next model boundary.
 
-Stable selectors: `coding-child-row` and `coding-child-inspector` carry
-`data-child-handle` / `data-child-attempt`; the panel is the `Subagent` dialog. `--workload children` in the coding-route driver exercises actual native
-delegation with a deterministic protocol provider, not real-model acceptance.
+`child-view.ts` consumes children from the same atomic parent start/reset and
+ordered child/activity/checkpoint items. Exact `(handle, attempt)` keys isolate
+continuation outcomes. History-only observations cannot make old work live.
+Child journals are loaded lazily at captured cuts, with native bounded paging; an
+old attempt without an exact cut never borrows the current journal. The view
+retains at most 200 rows / 512 KiB of text and 512 compact attempt rows. Results
+and errors are the bridge's bounded public prefix, labelled when shortened.
+Inspection never consumes the completion owed to the parent, and the main
+composer's Stop stays available beside the panel.
+
+Stable selectors: `coding-agent-group`, `coding-child-row` and
+`coding-child-inspector` (the `Subagent` region) carry `data-child-handle` /
+`data-child-attempt`; rows also carry `data-child-status` (`running`, `waiting`,
+`done`, `failed`, `unknown`). `--workload children` in the coding-route driver
+exercises actual native delegation with a deterministic protocol provider.
 
 ## Skill and subagent mentions and images (#242)
 
@@ -701,7 +715,7 @@ and **activity groups**. Consecutive tool and `reasoning` rows of one request fo
 one icon-led tree; reply text, a new request or a semantic answer ends it. Every
 tool invocation stays its own item with its public result, including several calls
 on one delegated attempt (e.g. a launch and a refused message); launches form their
-own headerless agent group. Lifecycle records of one attempt are deduplicated. Icons and summary verbs come from native `display_kind` (`shell`, `file_read`,
+own agents card. Lifecycle records of one attempt are deduplicated. Icons and summary verbs come from native `display_kind` (`shell`, `file_read`,
 `file_change`, `file_*_search`, `web`, `status`, `mcp`, …), never tool names; unknown
 kinds are counted as tools. The summary states real counts, distinct reported
 edited paths and failures ("Thought 2 times · Ran 2 commands · 1 failed"); empty
@@ -766,13 +780,9 @@ even when the turn then stops without one; a later request whose prompt has no
 public text does not take Copy from the earlier reply. A historical page trimmed
 before newer history or running work never finishes its last turn.
 
-A delegation launch
-(native `agent` tool) is one quiet **Agent** row on the activity-header column
-(icon, description, faint model, failure status or spinner, ↗) with no border or
-tinted fill; the whole row opens the inspector (`aria-expanded` reflects it) and
-is disabled only when there is no exact identity to inspect. Calls about an agent
-stay ordinary rows with their output, and a later lifecycle record of a launched
-attempt adds no second row. Inputs with no public text (delivered agent results) render nothing.
+A delegation launch (native `agent` tool) joins the request's agents card
+(see Subagents above); calls about an agent stay ordinary rows with their output,
+and a later lifecycle record of a launched attempt adds no second row. Inputs with no public text (delivered agent results) render nothing.
 Streaming replies use `MarkdownPreview streaming`: the shared incremental parse of
 only the growing tail and repaired unfinished syntax. Text never fades in: it
 shows in reading order whatever its Markdown kind, and a remount replays nothing.

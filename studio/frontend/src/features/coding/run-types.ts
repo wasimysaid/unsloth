@@ -5,6 +5,7 @@ import type { PermissionMode } from "../chat/stores/chat-runtime-store";
 import type {
   ChildAttempt,
   ChildDetail,
+  ChildIdentity,
   ChildPresentation,
 } from "./child-types.ts";
 import type {
@@ -281,6 +282,9 @@ export interface RunApi {
     attempt: number,
     signal?: AbortSignal,
   ): Promise<ChildDetail>;
+  /** The person's message to exactly one attempt; refused once it can't act. */
+  messageChild?(id: string, child: ChildIdentity, text: string): Promise<void>;
+  stopChild?(id: string, child: ChildIdentity): Promise<void>;
   submit(
     id: string,
     submissionKey: string,

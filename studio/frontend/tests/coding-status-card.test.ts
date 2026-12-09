@@ -370,6 +370,5 @@ test("the expanded card lists tasks and agents with their state and live activit
   );
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
-  assert.match(html, /Explore.*Read the code/, "a finished agent shows its task, not its last line");
-  assert.doesNotMatch(html, /All 12 passed/);
+  assert.match(html, /Explore.*All 12 passed/, "a finished agent shows how it ended");
 });
