@@ -343,8 +343,9 @@ async def test_mode_and_plan_actions_keep_native_revision_and_admission(coding_a
         async def command(self, method, params, *, expected_generation = None):
             assert expected_generation == 1
             calls.append((method, params))
-            if method == "set_mode":
-                return {"conversation_id": params["conversation_id"], "mode": params["mode"]}
+            if method == "configure":
+                return {"provider": "p", "model": "m", "reasoning": None, "preserve_thinking": None,
+                        **params["configuration"]}
             raise CodingRuntimeError("stale_plan", "The native plan revision changed; inspect the current plan.")
     app.state.coding_runtime = RecordingRuntime()
     async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
@@ -358,7 +359,8 @@ async def test_mode_and_plan_actions_keep_native_revision_and_admission(coding_a
         for invalid in ({"plan_id": "exact-plan", "decision": "implement"}, {**plan, "decision": "unknown"}, {**plan, "mode": "build"}):
             assert (await client.post("/api/coding/conversations/exact-conversation/plan-actions", json = invalid)).status_code == 422
         assert (await client.post("/api/coding/conversations/exact-conversation/mode", json = {"mode": "fast"})).status_code == 422
-    assert calls == [("set_mode", {"conversation_id": "exact-conversation", "mode": "plan"}), ("decide_plan", {"conversation_id": "exact-conversation", **plan})]
+    assert calls == [("configure", {"conversation_id": "exact-conversation", "configuration": {"mode": "plan"}}),
+                     ("decide_plan", {"conversation_id": "exact-conversation", **plan})]
 
 
 @pytest.mark.asyncio

@@ -1025,7 +1025,10 @@ async def cancel_request(conversation_id: str, request_id: str, request: Request
 @router.post("/conversations/{conversation_id}/mode")
 async def select_mode(conversation_id: str, body: ModeSelection, request: Request,
                       generation: Generation):
-    return await _command(request, "set_mode", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
+    configuration = await _command(request, "configure", {
+        "conversation_id": conversation_id, "configuration": body.model_dump(),
+    }, generation = generation)
+    return {"conversation_id": conversation_id, "mode": configuration["mode"]}
 
 
 @router.get("/conversations/{conversation_id}/permissions")
