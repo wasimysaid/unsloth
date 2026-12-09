@@ -84,6 +84,7 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 - `PATCH /conversations/{id}/meta` sets this account's `title`, `pinned`, `archived`, `unread` or `seen` for one chat.
 - `DELETE /conversations/{id}` removes a chat from this account's list. See [Remove a chat](#remove-a-chat).
 - `GET /conversations/{id}/git-summary` returns the branch, added and deleted line counts, and whether the chat has its own worktree. It returns `null` when the chat is not open in Mimir or Git cannot be read.
+- `GET /summaries` streams, as `view` events, the status of every conversation the Mimir process has open: a `reset` with all of them, then each `summary` and `summary_closed`. A summary carries `conversation_id`, `updated_at`, `running`, `waiting` (`approval` and `question` with `request_id`, `plan_review`, `goal_blocked`, `goal_paused`, each with its `source`), `todos.in_progress` and the running `children`. Wait kinds Studio does not know are left out; an unreadable summary is dropped. When the process ends, the stream ends with `event: disconnected`.
 
 ### Live view and history
 
@@ -122,6 +123,11 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 - `POST /conversations/{id}/commands` (G) runs one command by `operation_id`, `name` and `tail`.
 - `GET /conversations/{id}/commands/{operation_id}` reads a command's receipt after an uncertain reply.
 - `POST /conversations/{id}/commit-message` drafts a commit message with the conversation's loaded local model, outside the conversation.
+
+### Background commands
+
+- `GET /conversations/{id}/terminals` (G) lists the commands the model left running in the background. Each running one carries `url`, the local address its recent output names, else `null`.
+- `POST /conversations/{id}/terminals/{launch_id}/stop` (G) stops one and replies once its processes are gone. A command that already ended is 404.
 
 ### Subagents
 

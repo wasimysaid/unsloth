@@ -4,7 +4,10 @@
 // Chat list fixtures for smoke-coding-harness.html: the real list, Display
 // options, chat menu and delete dialog, 280px wide.
 
-import type { ChatActivity } from "@/features/coding/coding-sidebar/activity";
+import {
+  type ChatActivity,
+  applySummaryEvent,
+} from "@/features/coding/coding-sidebar/activity";
 import {
   ChatList,
   type ChatListActions,
@@ -21,6 +24,7 @@ import type {
   CodingListedConversation,
 } from "@/features/coding/types";
 import { IconButton, StatusIcon, type StatusKind } from "@/features/coding/ui";
+import type { ConversationSummary } from "@/features/coding/run-types";
 import type { Subagent } from "@/features/coding/workspace-model";
 import { Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -98,6 +102,7 @@ const quiet: ChatActivity = {
   subagents: [],
   model: null,
   turnEndedAt: null,
+  updatedAt: null,
 };
 const activity: Record<string, ChatActivity> = {
   resume: {
@@ -119,8 +124,18 @@ const activity: Record<string, ChatActivity> = {
   },
 };
 const git: Record<string, CodingChatGit> = {
-  tokenizer: { branch: "fix/tok-cache", additions: 42, deletions: 8 },
-  gguf: { branch: "feat/gguf-export", additions: null, deletions: null },
+  tokenizer: {
+    branch: "fix/tok-cache",
+    additions: 42,
+    deletions: 8,
+    worktree: false,
+  },
+  gguf: {
+    branch: "feat/gguf-export",
+    additions: null,
+    deletions: null,
+    worktree: true,
+  },
 };
 
 const noop = () => {};
@@ -167,26 +182,94 @@ function Aside({
   );
 }
 
+const iso = (time: number) => new Date(time).toISOString();
+const seen = { seen_at: minutes(30) };
+/** Chats that are not open, as Mimir's summary stream reports them. */
+const summarized = [
+  chat("asks", "Round-trip GGUF export", studio, minutes(1), seen),
+  chat("works", "Speed up LoRA merge", studio, minutes(4), seen),
+  chat("ended", "Fix tokenizer padding", zoo, minutes(12), seen),
+  chat("quiet", "Notebook links", zoo, minutes(90), seen),
+];
+const summaryActivity = applySummaryEvent(
+  {},
+  {
+    type: "reset",
+    summaries: [
+      {
+        conversation_id: "asks",
+        updated_at: iso(minutes(1)),
+        running: true,
+        waiting: [
+          {
+            kind: "approval",
+            source: { kind: "child", handle: "agent-7f23", attempt: 1 },
+            request_id: "u1",
+          },
+        ],
+        todos: null,
+        children: [
+          {
+            handle: "agent-7f23",
+            attempt: 1,
+            label: "pytest export/test_gguf.py",
+            profile: "test-runner",
+            activity: null,
+          },
+        ],
+      },
+      {
+        conversation_id: "works",
+        updated_at: iso(minutes(4)),
+        running: true,
+        waiting: [],
+        todos: { in_progress: "Profiling the merge" },
+        children: [],
+      },
+      {
+        conversation_id: "ended",
+        updated_at: iso(minutes(12)),
+        running: false,
+        waiting: [],
+        todos: null,
+        children: [],
+      },
+      {
+        conversation_id: "quiet",
+        updated_at: iso(minutes(90)),
+        running: false,
+        waiting: [],
+        todos: null,
+        children: [],
+      },
+    ] satisfies ConversationSummary[],
+  },
+);
+
 function List({
   prefs = {},
   collapsed = [],
   displayIn,
   only,
+  fromSummaries = false,
 }: {
   prefs?: Partial<DisplayPrefs>;
   collapsed?: string[];
   /** Holds Display options open, drawn in this element. */
   displayIn?: HTMLElement | null;
   only?: string[];
+  /** Chats that are not open, with their status from summaries. */
+  fromSummaries?: boolean;
 }) {
   const [display, setDisplay] = useState({ ...DEFAULT_DISPLAY, ...prefs });
+  const listed = fromSummaries ? summarized : conversations;
   const sections = sidebarSections({
     conversations: only
-      ? conversations.filter((item) => only.includes(item.id))
-      : conversations,
-    activity,
+      ? listed.filter((item) => only.includes(item.id))
+      : listed,
+    activity: fromSummaries ? summaryActivity : activity,
     git,
-    openId: "resume",
+    openId: fromSummaries ? null : "resume",
     prefs: display,
     collapsed: new Set(collapsed),
   });
@@ -346,6 +429,7 @@ function DeleteDialog({ discard }: { discard: boolean }) {
             archived: false,
             updatedAt: null,
             branch: "feat/gguf-export",
+            worktree: true,
             secondLine: null,
             subagents: [],
             finishedSubagents: 0,
@@ -368,6 +452,16 @@ export const chatListSections: SmokeSection[] = [
     render: () => (
       <Aside>
         <List collapsed={[zoo, notebooks]} />
+      </Aside>
+    ),
+  },
+  {
+    id: "sidebar-summaries",
+    title: "Chat list · chats that are not open, from summaries",
+    width: 312,
+    render: () => (
+      <Aside>
+        <List fromSummaries />
       </Aside>
     ),
   },

@@ -28,6 +28,8 @@ import { type NativePlan, samePlanContent } from "./plan-types.ts";
 import { type OpenQuestionForm, openForm } from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
+  BackgroundTerminalEntry,
+  ConversationSummary,
   GoalAction,
   NativeGoal,
   NativeUserRequest,
@@ -44,7 +46,7 @@ const requestOrigin = (source: UserRequestSource): RequestOrigin =>
 /** Approvals and questions name the pending request they wait on. */
 export type WaitReason =
   | { kind: "approval" | "question"; from: RequestOrigin; requestId: string }
-  | { kind: "plan" | "goal_blocked"; from: RequestOrigin };
+  | { kind: "plan" | "goal_blocked" | "goal_paused"; from: RequestOrigin };
 
 /** Waiting beats running, and running beats finished-unread. */
 export type ChatStatus =
@@ -123,20 +125,77 @@ export function toSubagent(child: ChildAttempt): Subagent {
 }
 
 /** A subagent with a pending request waits on the user, whatever its attempt reports. */
-export function toSubagents(
-  children: readonly ChildAttempt[],
-  requests: readonly NativeUserRequest[],
+function withWaits(
+  agents: Subagent[],
+  waits: readonly { source: UserRequestSource }[],
 ): Subagent[] {
   const asking = new Set(
-    requests.flatMap((request) =>
-      request.source.kind === "child" ? [childKey(request.source)] : [],
+    waits.flatMap(({ source }) =>
+      source.kind === "child" ? [childKey(source)] : [],
     ),
   );
-  return children.map((child) => {
-    const agent = toSubagent(child);
-    return asking.has(agent.id) ? { ...agent, status: "waiting" } : agent;
+  return agents.map((agent) =>
+    asking.has(agent.id) ? { ...agent, status: "waiting" } : agent,
+  );
+}
+
+export const toSubagents = (
+  children: readonly ChildAttempt[],
+  requests: readonly NativeUserRequest[],
+): Subagent[] => withWaits(children.map(toSubagent), requests);
+
+// Chats that are not open, from their summaries
+
+/** The newest saved entry's time in ms, from the wire's RFC 3339 text. */
+export function toUpdatedAt(value: unknown): number | null {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? time : null;
+}
+
+const summaryWaitKind: Record<
+  ConversationSummary["waiting"][number]["kind"],
+  WaitReason["kind"]
+> = {
+  approval: "approval",
+  question: "question",
+  plan_review: "plan",
+  goal_blocked: "goal_blocked",
+  goal_paused: "goal_paused",
+};
+
+/** In the summary's order. */
+export function summaryWaitReasons(
+  waiting: ConversationSummary["waiting"],
+): WaitReason[] {
+  return waiting.flatMap((wait): WaitReason[] => {
+    const kind = summaryWaitKind[wait.kind];
+    const from = requestOrigin(wait.source);
+    if (kind === "approval" || kind === "question")
+      return wait.request_id
+        ? [{ kind, from, requestId: wait.request_id }]
+        : [];
+    return [{ kind, from }];
   });
 }
+
+/** A summary carries only queued and running attempts, with no timing or tokens. */
+export const summarySubagents = (summary: ConversationSummary): Subagent[] =>
+  withWaits(
+    summary.children.map((child) => ({
+      id: childKey(child),
+      identity: { handle: child.handle, attempt: child.attempt },
+      name: agentName(child.profile || "Agent"),
+      task: child.label ?? "",
+      status: "running",
+      activity: child.activity,
+      model: null,
+      tokens: null,
+      elapsedMs: null,
+      startedAt: null,
+      permissions: null,
+    })),
+    summary.waiting,
+  );
 
 // Goal
 
@@ -253,6 +312,11 @@ export function toGoal(goal: NativeGoal | null | undefined): Goal | null {
       };
   }
 }
+
+/** The harness paused it for the person (a turn limit, a question, a restart);
+ * a goal the person paused waits on no one. */
+const goalWaitsOnYou = (goal: Goal | null) =>
+  goal?.status === "paused" && goal.stop !== "you";
 
 /** Goal actions the user can take right now. Others are not shown. */
 export function goalActions(state: CodingRunState): GoalAction[] {
@@ -639,6 +703,44 @@ export function toTurnTiming(
   };
 }
 
+// Background commands
+
+export interface BackgroundTerminal {
+  launchId: string;
+  /** The command's first line. */
+  command: string;
+  /** When it started, on this browser's clock. */
+  startedAt: number | null;
+  /** The local address its output says it serves. */
+  url: string | null;
+}
+
+/** The commands still running, newest first as the harness lists them. */
+export function toBackgroundTerminals(
+  entries: readonly BackgroundTerminalEntry[],
+  receivedAt: number,
+): BackgroundTerminal[] {
+  return entries.flatMap((entry) =>
+    entry.status === "running"
+      ? [
+          {
+            launchId: entry.launch_id,
+            command:
+              entry.command
+                .split("\n")
+                .map((line) => line.trim())
+                .find(Boolean) ?? entry.command,
+            startedAt:
+              typeof entry.duration_ms === "number"
+                ? receivedAt - entry.duration_ms
+                : null,
+            url: typeof entry.url === "string" ? entry.url : null,
+          },
+        ]
+      : [],
+  );
+}
+
 // Tasks
 
 /** The agent's task list, from the harness's live state. */
@@ -747,6 +849,7 @@ function waitReasons(state: CodingRunState, goal: Goal | null): WaitReason[] {
     reasons.push({ kind: "plan", from: "main" });
   if (goal?.status === "blocked")
     reasons.push({ kind: "goal_blocked", from: "main" });
+  if (goalWaitsOnYou(goal)) reasons.push({ kind: "goal_paused", from: "main" });
   return reasons;
 }
 

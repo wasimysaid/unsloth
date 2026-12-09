@@ -34,7 +34,7 @@ export type CodingChatMetaChange = Partial<
 /** A saved conversation as the chat list reads it. */
 export interface CodingListedConversation extends CodingConversation {
   meta: CodingChatMeta;
-  /** Last activity in ms; not on the wire yet. */
+  /** Its newest saved entry, in ms; null when it has none. */
   updated_at: number | null;
 }
 

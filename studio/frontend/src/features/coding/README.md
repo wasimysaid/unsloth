@@ -313,7 +313,10 @@ The permissions control in the composer footer, after the project and branch
 (`terminal-permission-pill.tsx`, mounted by `composer-footer.tsx`), reads and changes
 `GET/PUT /api/coding/conversations/{id}/permissions`
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
-then "Ask before edits", else the terminal mode.
+then "Ask before edits", else the terminal mode. The backend runs the terminal
+plugin's own `permissions` command (an empty tail reads, a JSON tail changes) and
+reads back the JSON it displays; without the plugin a read is all `null` and a
+change is refused.
 
 Stable selectors: `coding-tool-approval` (with `data-request-id`, the pending
 request's id),
@@ -878,7 +881,9 @@ process needs attention and offers **Restart Mimir**. Stable selectors:
 model. Collapsed it is a 34px pill whose segments each act: the branch with its
 line totals opens Changes, the running-agents count opens Agents and shows them on
 hover, the tasks count and the chevron pin the card open. Waiting and a blocked goal
-turn the pill amber and name the request; a finished turn shows a green check.
+turn the pill amber and name the request; a goal the harness paused (its turn limit,
+a question for the person, a restart) waits on the person too, one they paused does
+not; a finished turn shows a green check.
 Pinned open (remembered per browser) it is a 300px card: branch with file count,
 line totals, worktree and Review; the agent's task list (native `state.todos`, the
 model's own `update_status` list: progress it reports, not verified work, shown with
@@ -895,10 +900,25 @@ turn reads "Done · 9m" in the pill and "Turn finished 9m 12s" in the card, from
 `usage.execution.duration_ms`. While something waits
 it lists every pending request instead, and each row scrolls to and focuses the
 composer, which is the only place requests are answered. After a turn it folds into
-Review, Commit (both open Changes), goal, task and agent summaries. Values the
+Review, Commit (both open Changes), goal, task and agent summaries. A verified goal
+reads "Goal verified · reviewer accepted" (Mimir writes a completion only when the
+review accepts) and opens the goal's card under the strip; tasks unfold in place and
+agents open the Agents tab. Values the
 harness does not report stay hidden. Selectors: `coding-status-pill` and
 `coding-status-card` (both with `data-status`), `coding-status-agent`,
-`coding-status-request`, `coding-context-usage`.
+`coding-status-request`, `coding-context-usage`, `coding-background-terminal`.
+
+Background lists the commands the model left running (`shell` runs that yielded),
+from `GET /api/coding/conversations/{id}/terminals`. The harness pushes nothing, so
+`background-terminals.ts` reads the list every 2 seconds only while the card is
+open and a run is active or a command still runs (`keepPolling`). Finished
+commands leave the list. While the agent works each row shows the command's first
+line, then the local address its output printed (the backend reads each running
+command's last 4 KiB, `core/coding_terminals.py`) with a globe that opens it in the
+panel's Browser tab, else how long it has run. After a turn the rows read "still
+running" with Stop (`POST .../terminals/{launch_id}/stop`), which shows a spinner
+until the harness confirms the processes are gone, then the row leaves; a refusal
+raises a toast.
 
 ## Navigation, landing and Stop authority (interaction refresh)
 
@@ -957,7 +977,9 @@ bubbles up: a waiting subagent turns its chat and its project amber. The second
 line shows the first match of the need, what it is doing, its branch and line
 counts, and its model, as the Display options allow; compact rows have one line.
 Pinned chats lead, then chats that need you when that switch is on, then last
-activity (native order until the list carries a time) or title. Running and
+activity or title. Last activity is the native `updated_at` (the newest saved
+entry) from the list, moved forward by the open chat's `state.info` and by
+summaries; a chat with none keeps the native order. Running and
 waiting subagents hang under their chat on a thread under its status icon;
 finished ones fold into one "n finished" row that opens the Agents view.
 
@@ -968,10 +990,22 @@ leaving it, by opening another, New, or leaving the page, marks it seen. A chat
 is unread when marked so, or when a turn ended after it was last seen and it is
 not open.
 
-What a chat is doing (`ChatActivity`) arrives in one store (`live.ts`). Today only
-the open chat reports it: `bridge.tsx`, inside the side panel's provider, derives
-it from the open run and also carries the list's requests to open a subagent or
-the Agents view in the panel. Branches for other rows come from
+What a chat is doing (`ChatActivity`) comes from two places. The open chat reports
+it into `live.ts`: `bridge.tsx`, inside the side panel's provider, derives it from
+the open run and also carries the list's requests to open a subagent or the Agents
+view in the panel. Every other chat the Mimir process has open reports through one
+stream, `GET /api/coding/summaries` (`summaries.ts`): the backend subscribes to the
+plugin's `summaries` once per process, keeps the latest summary per conversation
+(`core/coding_summaries.py`, which keeps only the fields the list reads, skips wait
+kinds it does not know and drops a summary it cannot read) and sends each browser a
+`reset` with all of them, then each `summary` and `summary_closed`, as `view` events.
+`summaryActivity` maps one to the same `ChatActivity`: its waits (approval, question,
+plan review, blocked goal, a goal the harness paused, with the subagent that asks),
+running, the task in progress, its running
+subagents, and, once its work stops, its `updated_at` as the end of its turn, so it
+reads unread when that is after the chat was last seen. The open chat's own report
+wins. While the stream is down no other chat shows a status, and it reconnects with
+backoff. Chats Mimir has not opened show from the list alone. Branches for other rows come from
 `GET .../git-summary`, read once per chat a minute while the row is on screen and
 again when its work stops. Display options and folded projects persist in
 `localStorage`.

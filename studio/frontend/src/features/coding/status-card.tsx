@@ -32,8 +32,15 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
 import { duration, shortAge, tokenCount } from "./format";
+import { pausedGoalLabel } from "./goal";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
+import {
+  BackgroundSection,
+  type BackgroundView,
+  StillRunningRows,
+  useBackgroundTerminals,
+} from "./status-background";
 import { agentIcon, agentLine } from "./subagent";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
@@ -132,6 +139,16 @@ function requestCopy(
         detail: view.goal?.status === "blocked" ? view.goal.reason : null,
         mono: false,
       };
+    case "goal_paused": {
+      const goal = view.goal?.status === "paused" ? view.goal : null;
+      const label = pausedGoalLabel(goal?.stop ?? "other");
+      return {
+        action: label,
+        title: label,
+        detail: goal?.reason ?? null,
+        mono: false,
+      };
+    }
   }
 }
 
@@ -147,6 +164,17 @@ function focusComposer() {
       "textarea:not(:disabled), button:not(:disabled)",
     )
     ?.focus({ preventScroll: true });
+}
+
+/** The goal strip above the composer owns the goal's card; this opens it. */
+function openGoal() {
+  const toggle = document.querySelector<HTMLButtonElement>(
+    '[data-testid="coding-goal-toggle"]',
+  );
+  if (!toggle) return;
+  if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+  toggle.scrollIntoView({ block: "nearest" });
+  toggle.focus({ preventScroll: true });
 }
 
 // Shared bits
@@ -250,7 +278,7 @@ function AgentRows({
         "group/agent flex w-full min-w-0 items-center gap-2.25 text-left hover:bg-panel-input-surface",
         compact
           ? "h-7.5 rounded-lg px-1.5"
-          : "h-8.5 rounded-[10px] pr-1 pl-1.5",
+          : "h-8.5 rounded-[10px] px-1.5 hover:pr-1 focus-visible:pr-1",
         FOCUS,
       )}
       onClick={() => panel.open({ kind: "agent", child: agent.identity })}
@@ -839,7 +867,8 @@ function WaitingCard({
                     FOCUS,
                   )}
                   onClick={() => {
-                    if ("requestId" in reason) run?.showRequest(reason.requestId);
+                    if ("requestId" in reason)
+                      run?.showRequest(reason.requestId);
                     focusComposer();
                   }}
                 >
@@ -908,6 +937,11 @@ function WaitingCard({
 
 // Turn finished
 
+/** A summary's quieter second part, about the row's 9px gap away (a space and 6px). */
+const Aside = ({ children }: { children: ReactNode }) => (
+  <span className="ml-1.5 text-muted-foreground"> {children}</span>
+);
+
 function SummaryRow({
   icon,
   children,
@@ -916,45 +950,39 @@ function SummaryRow({
 }: {
   icon: ReactNode;
   children: ReactNode;
-  onClick: (() => void) | null;
+  onClick: () => void;
   label?: string;
 }) {
-  const body = (
-    <>
-      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {onClick && (
-        <ChevronRight
-          className="size-3.25 shrink-0 text-muted-foreground"
-          strokeWidth={2}
-          aria-hidden={true}
-        />
-      )}
-    </>
-  );
-  const row =
-    "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-[13px] text-nav-fg";
-  return onClick ? (
+  return (
     <button
       type="button"
       aria-label={label}
-      className={cn(row, "hover:bg-panel-input-surface", FOCUS)}
+      className={cn(
+        "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-[13px] text-nav-fg hover:bg-panel-input-surface",
+        FOCUS,
+      )}
       onClick={onClick}
     >
-      {body}
+      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <ChevronRight
+        className="size-3.25 shrink-0 text-muted-foreground"
+        strokeWidth={2}
+        aria-hidden={true}
+      />
     </button>
-  ) : (
-    <div className={row}>{body}</div>
   );
 }
 
 function FinishedCard({
   view,
   elapsedMs,
+  background,
   onCollapse,
 }: {
   view: CodingWorkspaceView;
   elapsedMs: number | null;
+  background: BackgroundView | null;
   onCollapse: () => void;
 }) {
   const panel = useCodingPanel();
@@ -1038,7 +1066,8 @@ function FinishedCard({
       {goal?.status === "verified" ||
       todos?.items.length ||
       finished.length ||
-      failed ? (
+      failed ||
+      background?.terminals.length ? (
         <div className="flex flex-col px-2 py-1">
           {goal?.status === "verified" && (
             <SummaryRow
@@ -1049,9 +1078,11 @@ function FinishedCard({
                   aria-hidden={true}
                 />
               }
-              onClick={null}
+              label="Goal verified, reviewer accepted. Show the goal"
+              onClick={openGoal}
             >
               Goal verified
+              <Aside>· reviewer accepted</Aside>
             </SummaryRow>
           )}
           {todos?.items.length ? (
@@ -1087,14 +1118,11 @@ function FinishedCard({
             >
               {finished.length} {finished.length === 1 ? "agent" : "agents"}{" "}
               finished
-              {failed > 0 && (
-                <span className="text-muted-foreground">{` · ${failed} failed`}</span>
-              )}
-              {tokens !== null && (
-                <span className="text-muted-foreground">{` · ${tokenCount(tokens)} tokens`}</span>
-              )}
+              {failed > 0 && <Aside>· {failed} failed</Aside>}
+              {tokens !== null && <Aside>· {tokenCount(tokens)} tokens</Aside>}
             </SummaryRow>
           ) : null}
+          {background && <StillRunningRows background={background} />}
         </div>
       ) : null}
     </>
@@ -1110,12 +1138,15 @@ export function StatusCardView({
   pinned,
   onPinnedChange,
   agentsPopover,
+  background = null,
 }: {
   view: CodingWorkspaceView;
   state: CodingRunState;
   run: CodingRun | null;
   pinned: boolean;
   onPinnedChange: (pinned: boolean) => void;
+  /** The chat's running background commands, read while the card is open. */
+  background?: BackgroundView | null;
   /** Opens the agents popover on mount, for fixtures. */
   agentsPopover?: boolean;
 }) {
@@ -1151,6 +1182,7 @@ export function StatusCardView({
       <FinishedCard
         view={view}
         elapsedMs={pill.elapsedMs}
+        background={background}
         onCollapse={collapse}
       />
     );
@@ -1160,6 +1192,7 @@ export function StatusCardView({
         <BranchSection git={view.git} onCollapse={collapse} />
         {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
         {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
+        {background && <BackgroundSection terminals={background.terminals} />}
         {view.context && (
           <ContextFooter
             context={view.context}
@@ -1201,6 +1234,11 @@ export function StatusCard({
   );
   const pinned = useStatusCardPrefs((prefs) => prefs.pinned);
   const setPinned = useStatusCardPrefs((prefs) => prefs.setPinned);
+  const background = useBackgroundTerminals(
+    run,
+    pinned,
+    Boolean(state.native?.active_request),
+  );
   const view = deriveWorkspace({
     conversationId,
     run: state,
@@ -1215,6 +1253,7 @@ export function StatusCard({
       run={run}
       pinned={pinned}
       onPinnedChange={setPinned}
+      background={background}
     />
   );
 }

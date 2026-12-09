@@ -29,7 +29,12 @@ import type {
 import type { CodingConversation } from "./types.ts";
 
 export type RequestStatus =
-  "queued" | "running" | "completed" | "cancelled" | "failed" | "interrupted";
+  | "queued"
+  | "running"
+  | "completed"
+  | "cancelled"
+  | "failed"
+  | "interrupted";
 export interface NativeRequest {
   id: string;
   status: RequestStatus;
@@ -140,6 +145,45 @@ export interface NativeTodoList {
   next_step: string | null;
   clipped: boolean;
 }
+/** A conversation this Mimir process has open, as the backend's summary stream
+ * passes it on: only what the chat list reads, wait kinds it does not know left out. */
+export interface ConversationSummary {
+  conversation_id: string;
+  /** RFC 3339 time of the newest saved entry, or null. */
+  updated_at: string | null;
+  /** A request runs or waits in the queue. */
+  running: boolean;
+  /** What needs the person: `approval` and `question` carry `request_id`.
+   * `goal_paused` is a goal the harness paused for the person, never one they paused. */
+  waiting: {
+    kind:
+      | "approval"
+      | "question"
+      | "plan_review"
+      | "goal_blocked"
+      | "goal_paused";
+    source: UserRequestSource;
+    request_id: string | null;
+  }[];
+  todos: { in_progress: string | null } | null;
+  /** Queued and running attempts only. */
+  children: {
+    handle: string;
+    attempt: number;
+    label: string | null;
+    profile: string | null;
+    activity: string | null;
+  }[];
+}
+/** A background command the model started, with the local address its output names. */
+export interface BackgroundTerminalEntry {
+  launch_id: string;
+  command: string;
+  status: "running" | "completed" | "failed" | "terminated";
+  /** Grows while it runs. */
+  duration_ms: number | null;
+  url: string | null;
+}
 export interface NativeAnswer {
   question_id: string;
   selected_options: string[];
@@ -162,7 +206,8 @@ export interface PermissionsReply {
   allow_edits_until_goal_ends: boolean | null;
 }
 export interface NativeState {
-  info: CodingConversation;
+  /** `updated_at`: RFC 3339 time of the newest saved entry, or null. */
+  info: CodingConversation & { updated_at?: string | null };
   /** Authoritative choice for the next request, even while another is running. */
   configuration: CodingConfiguration;
   /** Native inventory/resolution failure, never a health certification. */
@@ -295,7 +340,10 @@ export interface RunApi {
     target: AnswerTarget,
     answers: NativeAnswer[],
   ): Promise<AnswerTarget & { conversation_id: string; accepted: boolean }>;
-  permissions?(id: string, change?: PermissionChange): Promise<PermissionsReply>;
+  permissions?(
+    id: string,
+    change?: PermissionChange,
+  ): Promise<PermissionsReply>;
   commands?(id: string): Promise<CommandCatalog>;
   command?(
     id: string,
@@ -318,6 +366,9 @@ export interface RunApi {
   /** The person's message to exactly one attempt; refused once it can't act. */
   messageChild?(id: string, child: ChildIdentity, text: string): Promise<void>;
   stopChild?(id: string, child: ChildIdentity): Promise<void>;
+  terminals?(id: string): Promise<{ terminals: BackgroundTerminalEntry[] }>;
+  /** Resolves once its processes are gone. */
+  stopTerminal?(id: string, launchId: string): Promise<void>;
   submit(
     id: string,
     submissionKey: string,

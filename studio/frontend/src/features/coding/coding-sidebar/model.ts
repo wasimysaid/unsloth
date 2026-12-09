@@ -137,12 +137,14 @@ const chatNeeds: Record<WaitReason["kind"], string> = {
   question: "Has a question",
   plan: "Plan ready for review",
   goal_blocked: "Goal blocked",
+  goal_paused: "Goal paused",
 };
 const subagentNeeds: Record<WaitReason["kind"], string> = {
   approval: "needs approval",
   question: "has a question",
   plan: "has a plan for review",
   goal_blocked: "is blocked",
+  goal_paused: "is paused",
 };
 
 /** A subagent's wait in a few words, for its own row. */
@@ -187,6 +189,10 @@ function secondLine(
   return null;
 }
 
+/** The list was read once; a live chat's own report moves forward with it. */
+const newest = (listed: number | null, live: number | null) =>
+  listed === null || live === null ? (listed ?? live) : Math.max(listed, live);
+
 function chatRow(
   conversation: CodingListedConversation,
   input: SidebarInput,
@@ -229,7 +235,7 @@ function chatRow(
     unread,
     pinned: meta.pinned,
     archived: meta.archived,
-    updatedAt: conversation.updated_at,
+    updatedAt: newest(conversation.updated_at, activity?.updatedAt ?? null),
     branch: git?.branch ?? null,
     worktree: git?.worktree ?? false,
     secondLine:
@@ -244,7 +250,7 @@ function chatRow(
 const byTitle = new Intl.Collator(undefined, { sensitivity: "base" });
 
 /** Pinned first, then chats that need you if asked, then the chosen order.
- * Without a time, last activity is the native order, which is newest first. */
+ * Chats with no saved entry keep the native order, which is newest first. */
 function ordered(chats: ChatRow[], prefs: DisplayPrefs): ChatRow[] {
   const position = new Map(chats.map((chat, index) => [chat.id, index]));
   const rank = (chat: ChatRow) =>

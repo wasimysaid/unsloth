@@ -12,9 +12,11 @@ import type {
   CodingRun,
   CodingRunState,
 } from "../src/features/coding/run-session.ts";
-import type { NativeState } from "../src/features/coding/run-types.ts";
+import type { NativeGoal, NativeState } from "../src/features/coding/run-types.ts";
 import * as format from "../src/features/coding/format.ts";
+import * as goalModule from "../src/features/coding/goal.ts";
 import * as subagent from "../src/features/coding/subagent.ts";
+import type * as BackgroundModule from "../src/features/coding/status-background.tsx";
 import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
@@ -26,6 +28,21 @@ const tag =
   (name: string) =>
   ({ children, ...props }: Record<string, unknown>) =>
     React.createElement(name, props, children as React.ReactNode);
+
+const opened: unknown[] = [];
+const panelStub = { useCodingPanel: () => ({ open: (target: unknown) => opened.push(target) }) };
+const background = loadWithStubs<typeof BackgroundModule>(
+  new URL("../src/features/coding/status-background.tsx", import.meta.url),
+  {
+    react: React,
+    "react/jsx-runtime": jsxRuntime,
+    "@/lib/toast": { toast: { error() {} } },
+    "@/lib/utils": { cn: (...names: unknown[]) => names.filter(Boolean).join(" ") },
+    "lucide-react": new Proxy({}, { get: () => () => null }),
+    "./format": format,
+    "./panel-controller": panelStub,
+  },
+);
 
 const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
   new URL("../src/features/coding/status-card.tsx", import.meta.url),
@@ -45,7 +62,9 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     "zustand/middleware": { persist: (store: unknown) => store },
     "./approval": approvalModule,
     "./format": format,
-    "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+    "./goal": goalModule,
+    "./panel-controller": panelStub,
+    "./status-background": background,
     "./subagent": subagent,
     "./ui": {
       DiffCount: ({
@@ -89,6 +108,7 @@ function render(
     pinned?: boolean;
     children?: ChildAttempt[];
     totals?: workspaceModel.GitChangeTotals | null;
+    background?: BackgroundModule.BackgroundView;
   } = {},
 ) {
   const view = workspaceModel.deriveWorkspace({
@@ -105,6 +125,7 @@ function render(
       run,
       pinned: options.pinned ?? true,
       onPinnedChange() {},
+      background: options.background,
     }),
   ).replace(/<!-- -->/g, "");
 }
@@ -241,7 +262,7 @@ test("a finished turn folds into summaries with Review and Commit", () => {
   assert.match(html, /Review 6 files/);
   assert.match(html, /Commit/);
   assert.match(html, /2 of 2 tasks/);
-  assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished · 41k tokens/);
+  assert.match(html.replace(/<[^>]+>/g, ""), /2 agents finished.* · 41k tokens/);
   assert.match(
     render(state, { pinned: false }),
     /Done</,
@@ -373,4 +394,87 @@ test("the expanded card lists tasks and agents with their state and live activit
   assert.match(html, /1 running/);
   assert.match(html, /Test runner.*1 failure so far.*1m 12s/);
   assert.match(html, /Explore.*All 12 passed/, "a finished agent shows how it ended");
+});
+
+test("a goal the harness paused at its turn limit waits on the person and says why", () => {
+  const goal = {
+    id: "g1", revision: 2, objective: "Resume downloads", done_when: [], phase: "paused" as const,
+    cause: "round_limit", reason: null, review_gap: null, rounds: 50, max_rounds: 50,
+    started_at: "2026-12-01T10:00:00Z", completion: null, alternative: null, accepted_alternatives: [],
+  };
+  const pill = render(runState({}, { goal }), { pinned: false });
+  assert.match(pill, /data-status="waiting"/);
+  assert.match(pill, /Turn limit reached/);
+  assert.match(render(runState({}, { goal }), { pinned: true }), /coding-status-request[^]*Turn limit reached/);
+  assert.doesNotMatch(render(runState({}, { goal: { ...goal, cause: "user_paused" } }), { pinned: false }), /data-status="waiting"/);
+});
+
+const terminals = (stopping: string[] = []): BackgroundModule.BackgroundView => ({
+  terminals: workspaceModel.toBackgroundTerminals(
+    [
+      { launch_id: "vite", command: "pnpm dev", status: "running", duration_ms: 5_000, url: "http://localhost:5173/" },
+      { launch_id: "watch", command: "  \npnpm test --watch\necho done", status: "running", duration_ms: 72_000, url: null },
+      { launch_id: "old", command: "make build", status: "completed", duration_ms: 9_000, url: null },
+    ],
+    Date.now(),
+  ),
+  stopping,
+  onStop() {},
+});
+
+const finishedTurn = () =>
+  runState(
+    { completion: { request_id: "r1", stop_reason: "end", error: null } },
+    { requests: [{ id: "r1", status: "completed", submission_key: null }] },
+  );
+const rowsOf = (html: string) =>
+  html.match(/<li data-testid="coding-background-terminal".*?<\/li>/g) ?? [];
+
+test("while the agent works, Background shows where each command serves and opens it, with no Stop", () => {
+  const html = render(runState({}, running), { background: terminals() });
+  assert.match(html, /<h3[^>]*>Background<\/h3>/);
+  const rows = rowsOf(html);
+  assert.equal(rows.length, 2, "a finished command leaves the section");
+  assert.match(rows[0], /pnpm dev.*localhost:5173.*aria-label="Open localhost:5173 in the side panel browser"/);
+  assert.match(rows[1], /pnpm test --watch<\/span>.*1m 12s/, "no address: how long it has run");
+  assert.doesNotMatch(rows[1], /<button/);
+  assert.doesNotMatch(html, /Stop pnpm/);
+  assert.doesNotMatch(render(runState({}, running), { background: { ...terminals(), terminals: [] } }), /Background/);
+});
+
+test("a finished turn lists commands that outlived it as still running, each with Stop and no globe", () => {
+  const html = render(finishedTurn(), { background: terminals() });
+  assert.match(html, /Turn finished/);
+  const rows = rowsOf(html);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /pnpm dev<\/span>.*still running.*aria-label="Stop pnpm dev"/);
+  assert.match(rows[1], /pnpm test --watch<\/span>.*still running.*aria-label="Stop pnpm test --watch"/);
+  assert.doesNotMatch(html, /side panel browser|localhost:5173|>Background</);
+});
+
+test("a finished turn with a verified goal says the reviewer accepted it and offers to show it", () => {
+  const goal = (completion: NativeGoal["completion"]) =>
+    render(
+      runState(
+        { completion: { request_id: "r1", stop_reason: "end", error: null } },
+        {
+          requests: [{ id: "r1", status: "completed", submission_key: null }],
+          goal: {
+            id: "g1", revision: 2, objective: "Resume downloads", done_when: [], phase: "complete",
+            cause: "review_accepted", reason: null, review_gap: null, rounds: 3, max_rounds: null,
+            started_at: "2026-12-01T10:00:00Z", completion, alternative: null, accepted_alternatives: [],
+          },
+        },
+      ),
+    );
+  const verified = goal({ checklist: [{ requirement: "Tests pass", evidence: "12 passed" }], limitations: null, completed_at: "2026-12-01T10:09:12Z" });
+  assert.match(verified, /<button[^>]*aria-label="Goal verified, reviewer accepted. Show the goal"[^>]*>.*Goal verified.* · reviewer accepted/);
+  assert.doesNotMatch(goal(null), /Goal verified|reviewer accepted/, "no review verdict reached Studio");
+});
+
+test("a command being stopped says so in place of its Stop button", () => {
+  const html = render(finishedTurn(), { background: terminals(["vite"]) });
+  assert.match(html, /role="status".*?Stopping pnpm dev/);
+  assert.doesNotMatch(html, /aria-label="Stop pnpm dev"/);
+  assert.match(html, /aria-label="Stop pnpm test --watch"/);
 });

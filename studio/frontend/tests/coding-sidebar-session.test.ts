@@ -6,6 +6,7 @@ import test from "node:test";
 import type * as Coding from "../src/features/coding/api.ts";
 import * as codingErrors from "../src/features/coding/errors.ts";
 import { consumeCodingEvents } from "../src/features/coding/events.ts";
+import { toUpdatedAt } from "../src/features/coding/workspace-model.ts";
 import { createCodingSession } from "../src/features/coding/session.ts";
 import type {
   CodingApi,
@@ -225,6 +226,7 @@ function client(response: (path: string, init?: RequestInit) => Response) {
       "@/lib/inference-response": inferenceResponse,
       "./events": { consumeCodingEvents },
       "./errors": codingErrors,
+      "./workspace-model": { toUpdatedAt },
     },
   );
   return { api, requests };
@@ -236,12 +238,16 @@ test("chat marks are read from the list and changed one chat at a time", async (
     init?.method === "PATCH"
       ? Response.json({ ...meta, pinned: true })
       : Response.json({
-          conversations: [{ id: "a", cwd: null, meta }],
+          conversations: [
+            { id: "a", cwd: null, meta, updated_at: "2026-12-09T13:52:03.681+00:00" },
+            { id: "b", cwd: null, meta: unmarked, updated_at: null },
+          ],
           next_cursor: null,
         }),
   );
   assert.deepEqual(await c.api.codingApi.listConversations(), [
-    { id: "a", cwd: null, meta, updated_at: null },
+    { id: "a", cwd: null, meta, updated_at: Date.UTC(2026, 11, 9, 13, 52, 3, 681) },
+    { id: "b", cwd: null, meta: unmarked, updated_at: null },
   ]);
   assert.deepEqual(
     await c.api.codingApi.changeChatMeta("a/b", { pinned: true, seen: true }),

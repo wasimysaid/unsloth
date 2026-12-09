@@ -14,6 +14,7 @@ import type {
   CodingProviderChoice,
 } from "./model-selection";
 import type { EntryPage, RunApi } from "./run-types";
+import { toUpdatedAt } from "./workspace-model";
 import type {
   CodingApi,
   CodingChatGit,
@@ -129,14 +130,17 @@ export const codingApi: CodingApi = {
         cursor === null ? "" : `?${new URLSearchParams({ cursor })}`;
       const response = await codingRequest(`/conversations${query}`);
       const data = (await response.json()) as {
-        conversations: (CodingConversation & { meta: unknown })[];
+        conversations: (CodingConversation & {
+          meta: unknown;
+          updated_at?: unknown;
+        })[];
         next_cursor: string | null;
       };
-      for (const { meta, ...conversation } of data.conversations)
+      for (const { meta, updated_at, ...conversation } of data.conversations)
         conversations.push({
           ...conversation,
           meta: chatMeta(meta),
-          updated_at: null,
+          updated_at: toUpdatedAt(updated_at),
         });
       cursor = data.next_cursor;
       if (cursor === null) return conversations;
@@ -485,6 +489,19 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
   async stopChild(id, child) {
     await codingRequest(
       `/conversations/${encodeURIComponent(id)}/children/${encodeURIComponent(child.handle)}/attempts/${child.attempt}/stop`,
+      { method: "POST", headers: { ...generationHeaders } },
+    );
+  },
+  async terminals(id) {
+    const response = await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/terminals`,
+      { headers: generationHeaders },
+    );
+    return await response.json();
+  },
+  async stopTerminal(id, launchId) {
+    await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/terminals/${encodeURIComponent(launchId)}/stop`,
       { method: "POST", headers: { ...generationHeaders } },
     );
   },
