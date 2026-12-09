@@ -31,7 +31,7 @@ import {
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
-import { duration, shortAge, tokenCount } from "./format";
+import { duration, shortDuration, tokenCount } from "./format";
 import { pausedGoalLabel } from "./goal";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
@@ -475,7 +475,7 @@ function StatusPill({
           />
           {pill.elapsedMs === null
             ? "Done"
-            : `Done · ${shortAge(pill.elapsedMs)}`}
+            : `Done · ${shortDuration(pill.elapsedMs)}`}
         </button>,
       );
       if (pill.branch)

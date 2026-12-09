@@ -19,7 +19,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { shortAge } from "../format";
+import { shortAge, shortDuration } from "../format";
 import { agentLine } from "../subagent";
 import { DiffCount, StatusIcon, type StatusKind } from "../ui";
 import type { WaitReason } from "../workspace-model";
@@ -517,7 +517,7 @@ function SubagentRowView({
   const waiting = subagent.status === "waiting";
   const elapsed =
     subagent.status === "running" && subagent.elapsedMs !== null
-      ? shortAge(subagent.elapsedMs)
+      ? shortDuration(subagent.elapsedMs)
       : null;
   const trailing =
     density === "compact" && waiting
