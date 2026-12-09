@@ -74,6 +74,10 @@ const useStatusCardPrefs = create<{
   ),
 );
 
+/** Whether the card is pinned open, so the transcript can make room for it. */
+export const useStatusCardPinned = () =>
+  useStatusCardPrefs((prefs) => prefs.pinned);
+
 // What each pending request is, in the pill and the Waiting list.
 
 interface RequestCopy {

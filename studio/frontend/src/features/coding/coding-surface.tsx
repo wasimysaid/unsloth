@@ -34,7 +34,7 @@ import { type CodingConfiguration, studioConnectionBlockedReason } from "./model
 import { ProjectOverlapDialog } from "./project-overlap-dialog";
 import { CodingRecoveryControls } from "./recovery-controls";
 import { useCodingPanel } from "./panel-controller";
-import { StatusCard } from "./status-card";
+import { StatusCard, useStatusCardPinned } from "./status-card";
 import { codingRunAdapter } from "./run-runtime";
 import {
   type CodingRun,
@@ -301,6 +301,11 @@ export function CodingSurface({
   const [projection] = useState(createTranscriptProjection);
   const [disclosures] = useState(() => new Map<string, boolean>());
   const isLanding = !conversationId && Boolean(landing);
+  const statusShown = Boolean(run && state && conversationId);
+  const cardPinned = useStatusCardPinned();
+  // The pinned card sits beside the column when the surface is wide enough for both.
+  const besideCard =
+    statusShown && cardPinned ? "@min-[1132px]/surface:pr-[340px]" : "";
   const canEdit = isLanding ? !landing?.starting : codingCanEdit(state, run);
   const connectionsEnabled = useExternalProvidersStore((store) => store.connectionsEnabled);
   const sendBlocked =
@@ -531,7 +536,7 @@ export function CodingSurface({
           })
         }
       />
-      <ThreadPrimitive.Root className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <ThreadPrimitive.Root className="@container/surface flex min-h-0 min-w-0 flex-1 flex-col">
         {isLanding ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-3 pb-[12dvh] sm:px-6">
             <div className="flex w-full max-w-3xl flex-col gap-2">
@@ -543,7 +548,9 @@ export function CodingSurface({
           </div>
         ) : (
           <>
-            <div className="relative flex min-h-0 min-w-0 flex-1 gap-3 px-3 sm:px-6">
+            <div
+              className={`relative flex min-h-0 min-w-0 flex-1 gap-3 px-3 sm:px-6 ${besideCard}`}
+            >
               {run && state && conversationId && (
                 <div className="pointer-events-none absolute top-3 right-3 z-10 sm:right-6">
                   <StatusCard
@@ -568,7 +575,7 @@ export function CodingSurface({
               >
                 <div
                   ref={transcriptContent}
-                  className="mx-auto flex min-h-full w-full min-w-0 max-w-3xl flex-col gap-3 py-6"
+                  className={`mx-auto flex min-h-full w-full min-w-0 max-w-3xl flex-col gap-3 ${statusShown && !cardPinned ? "pt-14 pb-6" : "py-6"}`}
                 >
                   {conversationId && !run && (
                     <p role="alert" className={`${alert} break-words text-sm`}>
@@ -690,7 +697,7 @@ export function CodingSurface({
               )}
             </div>
             <section
-              className="shrink-0 px-3 pb-2 sm:px-6"
+              className={`shrink-0 px-3 pb-2 sm:px-6 ${besideCard}`}
               aria-label="Prompt and request status"
             >
               <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2">
