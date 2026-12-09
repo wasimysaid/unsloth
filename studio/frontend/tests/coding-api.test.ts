@@ -1129,3 +1129,45 @@ test("Coding passes explicit Run settings and reload independently from saved de
     load_request_id: "load-3", force_reload: false,
   });
 });
+
+test("a message or Stop for one subagent names its exact attempt and the opening generation", async () => {
+  const c = client(() =>
+    Response.json({ control: "accepted", current_attempt: null }, { status: 202 }),
+  );
+  const api = c.api.createCodingRunApi(7);
+  const child = { handle: "agent/1", attempt: 2 };
+  await api.messageChild!("conversation/id", child, "Check the fixture.");
+  await api.stopChild!("conversation/id", child);
+  assert.deepEqual(
+    c.requests.map(({ path, init, options }) => ({
+      path,
+      method: init?.method,
+      generation: new Headers(init?.headers).get("X-Mimir-Runtime-Generation"),
+      body: init?.body === undefined ? null : JSON.parse(String(init.body)),
+      options,
+    })),
+    [
+      {
+        path: "/api/coding/conversations/conversation%2Fid/children/agent%2F1/attempts/2/messages",
+        method: "POST",
+        generation: "7",
+        body: { text: "Check the fixture." },
+        options: { retryNetworkErrors: false },
+      },
+      {
+        path: "/api/coding/conversations/conversation%2Fid/children/agent%2F1/attempts/2/stop",
+        method: "POST",
+        generation: "7",
+        body: null,
+        options: { retryNetworkErrors: false },
+      },
+    ],
+  );
+  const finished = client(() =>
+    Response.json({ detail: "This agent has already finished." }, { status: 409 }),
+  );
+  await assert.rejects(
+    finished.api.createCodingRunApi(7).stopChild!("conversation/id", child),
+    /already finished/,
+  );
+});

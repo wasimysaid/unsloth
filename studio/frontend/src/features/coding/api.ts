@@ -471,6 +471,22 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
     );
     return await response.json();
   },
+  async messageChild(id, child, text) {
+    await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/children/${encodeURIComponent(child.handle)}/attempts/${child.attempt}/messages`,
+      {
+        method: "POST",
+        headers: { ...generationHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      },
+    );
+  },
+  async stopChild(id, child) {
+    await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/children/${encodeURIComponent(child.handle)}/attempts/${child.attempt}/stop`,
+      { method: "POST", headers: { ...generationHeaders } },
+    );
+  },
   async submit(id, submissionKey, text, extras, overlapConfirmed = false) {
     const response = await codingRequest(
       `/conversations/${encodeURIComponent(id)}/prompts`,

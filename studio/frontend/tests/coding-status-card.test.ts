@@ -277,13 +277,13 @@ test("the expanded card lists tasks and agents with their state", () => {
     {
       children: [
         childAttempt("a", {
+          activity: "1 failure so far",
           presentation: {
             agent_id: "a",
             attempt: 1,
             agent: "Test runner",
             description: "Run the tests",
             status: "running",
-            phase: "1 failure so far",
             elapsed_ms: 72_000,
           },
         }),

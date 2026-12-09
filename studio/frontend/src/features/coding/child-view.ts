@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
-import { childKey, sameChild, terminalChild } from "./child-types.ts";
+import {
+  childKey,
+  launchedAttempt,
+  sameChild,
+  terminalChild,
+} from "./child-types.ts";
 import {
   interruptEntryContent,
   readCompleteEntryPage,
@@ -37,11 +42,15 @@ const validIdentity = (child: ChildIdentity) =>
   Number.isSafeInteger(child.attempt) &&
   child.attempt > 0;
 
-/** A read-only, ephemeral projection of the parent's ordered native child view.
- * Transcripts are read lazily at its captured cuts; no child scheduler or polling. */
+/** An ephemeral projection of the parent's ordered native child view, and the
+ * person's message and Stop for one attempt. Transcripts are read lazily at its
+ * captured cuts; no child scheduler or polling. */
 export function createChildView(
   id: string,
-  api: Pick<RunApi, "readEntries" | "readPublicEntry" | "readChild">,
+  api: Pick<
+    RunApi,
+    "readEntries" | "readPublicEntry" | "readChild" | "messageChild" | "stopChild"
+  >,
   onReopen?: (error: unknown) => void,
 ) {
   let state: {
@@ -125,21 +134,7 @@ export function createChildView(
       const run = row.tool?.subagent;
       // Agent-looking tools without exact native attempt identity are not children.
       if (run?.attempt && run.agent_id)
-        put(
-          {
-            handle: run.agent_id,
-            attempt: run.attempt,
-            status: run.status,
-            completion_pending: false,
-            cut: null,
-            description: run.description,
-            profile: run.agent,
-            model: run.model,
-            presentation: run,
-          },
-          true,
-          deferred,
-        );
+        put(launchedAttempt({ ...run, attempt: run.attempt }), true, deferred);
     }
   }
   const selected = () =>
@@ -369,6 +364,7 @@ export function createChildView(
     update({ inspection: null, tabs: [] });
   }
   return {
+    conversationId: id,
     getSnapshot: () => state,
     subscribe: notifications.subscribe,
     history,
@@ -473,6 +469,15 @@ export function createChildView(
     },
     open,
     close,
+    /** Accepted is not delivered: the attempt's next `child` item settles it. */
+    async message(identity: ChildIdentity, text: string) {
+      if (!api.messageChild) throw new Error("Messaging an agent isn't available.");
+      await api.messageChild(id, identity, text);
+    },
+    async stop(identity: ChildIdentity) {
+      if (!api.stopChild) throw new Error("Stopping an agent isn't available.");
+      await api.stopChild(id, identity);
+    },
     async closeTab(identity: ChildIdentity) {
       const index = state.tabs.findIndex((tab) => sameChild(tab, identity));
       if (index < 0) return;

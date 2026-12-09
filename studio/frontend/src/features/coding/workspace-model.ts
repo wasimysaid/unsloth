@@ -67,7 +67,7 @@ export interface Subagent {
   name: string;
   task: string;
   status: SubagentStatus;
-  /** Latest one-line activity, when the harness reports a phase. */
+  /** Its latest activity line, or how it ended; null before it reports one. */
   activity: string | null;
   model: string | null;
   tokens: number | null;
@@ -79,6 +79,9 @@ export interface Subagent {
 }
 
 const failedChild = new Set(["failed", "deadline", "interrupted"]);
+/** A profile name such as "general-purpose" reads "General purpose". */
+const agentName = (profile: string) =>
+  profile[0].toUpperCase() + profile.slice(1).replaceAll(/[-_]/g, " ");
 
 export function toSubagent(
   parentChatId: string,
@@ -89,7 +92,7 @@ export function toSubagent(
     id: childKey(child),
     identity: { handle: child.handle, attempt: child.attempt },
     parentChatId,
-    name: presentation?.agent || child.profile || "Agent",
+    name: agentName(presentation?.agent || child.profile || "Agent"),
     task: childDescription(child),
     status:
       child.status === "queued" || child.status === "running"
@@ -99,7 +102,7 @@ export function toSubagent(
         : failedChild.has(child.status)
           ? "failed"
           : "done",
-    activity: presentation?.phase || null,
+    activity: child.activity || null,
     model: child.model ?? presentation?.model ?? null,
     tokens: presentation?.tokens ?? null,
     elapsedMs: presentation?.elapsed_ms ?? null,
