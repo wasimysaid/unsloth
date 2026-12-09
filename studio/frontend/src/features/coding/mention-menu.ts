@@ -229,7 +229,6 @@ export function commandItems(
     name: string;
     aliases: readonly string[];
     description: string;
-    argument: string | null;
     availability: string;
   }[],
   query: string,
@@ -254,9 +253,7 @@ export function commandItems(
       id: `command:${command.name}`,
       name: command.name,
       label: `/${command.name}`,
-      description: command.argument
-        ? `${command.description} · <${command.argument}>`
-        : command.description,
+      description: command.description,
       disabled:
         busy && command.availability === "idle-only"
           ? "Available when idle"

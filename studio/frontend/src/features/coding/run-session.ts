@@ -110,6 +110,8 @@ export interface CodingRunState {
   goalChanging: GoalAction | null;
   reconcilingGoal: GoalAction | null;
   goalNotice: string | null;
+  /** A goal being written in the composer, to start or to replace the current one. */
+  goalDraft?: { action: "start" | "edit" } | null;
   answerTarget: AnswerTarget | null;
   answerForms: QuestionAnswerForm[];
   terminalPermissions?: TerminalPermissions;
@@ -975,12 +977,7 @@ export function createCodingRun(
       reconnectAttempt = 0;
       update({ disconnected: false, reopenRequired: false });
       if (state.reconcilingGoal) {
-        update({
-          reconcilingGoal: null,
-          goalChanging: null,
-          goalNotice:
-            "Fresh native goal state inspected. Check its phase, cause and objective before choosing another action. No goal action was replayed; command acceptance is not verified completion.",
-        });
+        update({ reconcilingGoal: null, goalChanging: null });
       }
       update({
         disconnected: false,
@@ -1803,6 +1800,9 @@ export function createCodingRun(
         },
       );
     },
+    draftGoal(action: "start" | "edit" | null) {
+      update({ goalDraft: action && { action }, goalNotice: null });
+    },
     async changeGoal(change: GoalChange) {
       const controls = state.native?.goal_controls;
       const admission = controls?.actions.find(
@@ -1826,7 +1826,7 @@ export function createCodingRun(
       ) {
         update({
           goalNotice:
-            "Wait for a connected, reconstructed native view and settled action before changing the goal. Main-session Stop remains available.",
+            "Wait for the current action to finish before changing the goal.",
         });
         return false;
       }
@@ -1839,9 +1839,8 @@ export function createCodingRun(
         update({
           goalNotice:
             controls?.revision !== change.revision
-              ? "These goal controls are stale. Inspect the current native state and choose the action again."
-              : (admission?.reason ??
-                "Native goal management is not available."),
+              ? "The goal changed. Check it and try again."
+              : (admission?.reason ?? "This chat can't run goals."),
         });
         return false;
       }
@@ -1857,11 +1856,7 @@ export function createCodingRun(
           throw new Error(
             "The native goal action identity could not be confirmed.",
           );
-        update({
-          goalChanging: null,
-          goalNotice:
-            "Native goal command accepted. Its phase and independent verification come only from native state, not this acknowledgment.",
-        });
+        update({ goalChanging: null, goalDraft: null });
         if (state.native?.goal_controls?.revision === change.revision) {
           update({ reconcilingGoal: change.action });
           connect();
@@ -1876,8 +1871,8 @@ export function createCodingRun(
           goalChanging: null,
           reconcilingGoal: change.action,
           goalNotice: requiresReopen
-            ? `${errorText(reason)} Deliberately reopen saved history before another goal action; no action was replayed.`
-            : `${errorText(reason)} Inspecting a fresh native view before another goal action; no action was replayed.`,
+            ? `${errorText(reason)} Reopen the chat before changing the goal. Studio did not send it again.`
+            : `${errorText(reason)} Studio did not send it again. Check the goal before trying again.`,
         });
         if (requiresReopen) requireRuntimeReopen();
         else connect();

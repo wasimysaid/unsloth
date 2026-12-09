@@ -483,36 +483,44 @@ Stable browser evidence selectors: `coding-disconnect-banner`,
 `coding-delivery-recovery`, `coding-submission-storage-error`, `coding-unsent-draft`,
 `coding-action-reconciliation`, and `coding-opening-reconciliation`.
 
-## Autonomous goals (#240)
+## Goals
 
-`GoalSummary` is a compact keyboard-operable disclosure above the transcript. The
-native goal objective, phase/cause/reason, independent review gap and accepted
-completion checklist remain separate from ordinary request status. Only a native
-`complete` goal with its independent completion evidence is labeled verified;
-ordinary turns, model claims and HTTP acknowledgments do not establish completion.
-The expanded content is bounded/scrollable and controls wrap on narrow screens.
+Picking `/goal` in the command menu opens the goal draft in the composer
+(`goal-draft.tsx`): a `goal` chip and the objective, a Reviewer indicator and
+`Start goal ↵`. The reviewer is not a switch: every goal is checked by an
+independent reviewer before it can finish. Escape, the chip's × or Backspace in an
+empty objective closes the draft. Edit goal and New goal open the same draft; an edit
+starts from the current objective unless the harness only sent its start. A typed
+`/goal <objective>` still runs the harness command.
 
-`POST /conversations/{id}/goal` forwards native `{revision, action, objective?,
-duration_seconds?}` to `change_goal`. The native owner projects admitted actions
-and explanations in `goal_controls` and atomically rejects stale admission identities.
-Studio does not infer busy support or weaken native guards to enable a button.
-Start/edit drafts capture their original revision and remain visibly stale after a
-state change; they cannot submit against a different incarnation. All goal actions
-are disabled during incomplete reconstruction or uncertain delivery. A fresh captured
-view reconciles uncertain commands without replay. Late replies cannot revive a
-detached/superseded watcher. Main-session Stop remains separately available while a
-goal command is pending and retains its existing awaited-cleanup semantics.
+While a goal exists, a 40px strip sits above the composer (`goal-strip.tsx`):
+running (spinner, objective, `turn n`, Pause), paused or interrupted (Resume),
+blocked (amber, the reason, Resume) and verified (shield, objective, `n turns`). Its
+chevron opens the card above it (`goal-card.tsx`): a status line, the objective,
+the reviewer's checklist with each item's evidence and the limitations once
+verified, and only the actions the harness admits right now. There are no disabled
+buttons; while a change is on its way the strip says so ("Pausing…"). Running and
+paused cards end with one line: a turn ending doesn't finish the goal, only the
+reviewer can close it. Review changes opens the Changes tab when the chat has Git.
 
-Pause is not Stop, clear is not history deletion, and reopening never resumes work.
-A native `restart` cause is shown as interrupted requiring explicit resume.
-The `--workload goals` coding-route browser driver exercises this product path with
-deterministic external provider/reviewer replies, not a real-model workload claim.
+`goal.ts` derives what each phase shows (`goalStripModel`, `goalStatusLine`,
+`goalButtons`) from the workspace model's `Goal` (`toGoal`). Only a `complete`
+goal that carries the reviewer's checklist is verified; one without it reads
+"Goal ended". A `restart` cause reads as interrupted and needs an explicit Resume.
+Reopening never resumes work, Pause is not Stop, and Clear does not delete history.
+
+`POST /conversations/{id}/goal` forwards `{revision, action, objective?,
+duration_seconds?}` to `change_goal`. The harness checks admission against the
+revision and refuses stale ones. A refused or lost change is never sent again; Studio
+reads a fresh view and shows a plain notice. Stop stays available while a goal change
+is pending. The `--workload goals` browser driver exercises this path with
+deterministic provider and reviewer replies.
 
 ## Native slash commands (#243)
 
 Typing `/` as the prompt's first token opens the effective native registry
-(contributed names and aliases, descriptions, argument hints, availability) above
-the composer. Tab or Enter completes `/name `; a fully typed name runs on Enter.
+(contributed names and aliases, descriptions, availability) above the composer:
+an icon, `/name` and its description per row, the chosen row filled. Tab or Enter completes `/name `; a fully typed name runs on Enter.
 Unsupported/terminal-only attempts never become model prompts; prompt HTTP also
 refuses slash input; native busy/admission guards remain final. There is no
 Commands dialog and no diagnostics dialog.

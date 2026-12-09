@@ -318,10 +318,10 @@ test("a blocked goal waits on the user with its reason and no invented fix", () 
   });
   assert.equal(view.goal?.status, "blocked");
   if (view.goal?.status === "blocked") {
-    assert.equal(view.goal.suggestedFix, null);
+    assert.equal(view.goal.need, null);
+    assert.equal(view.goal.alternative, null);
     assert.equal(view.goal.checks, null, "live checks are not on the wire");
   }
-  assert.equal(view.goal?.doneWhen, null);
   assert.equal(view.goal?.maxTurns, null);
   assert.deepEqual(
     view.strips.map((strip) => strip.kind),

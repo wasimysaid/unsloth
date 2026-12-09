@@ -409,6 +409,16 @@ export function CodingComposer({
     const live = node ? commandQuery(text, node.selectionStart) : null;
     const start = live?.start ?? menu?.start ?? 0;
     const end = live?.end ?? menu?.end ?? text.length;
+    if (option.name === "goal" && run) {
+      // A goal is written in its own draft, not as command text.
+      const rest = `${text.slice(0, start)}${text.slice(end).replace(/^\s+/, "")}`;
+      draft.syncText(text);
+      draft.syncText(rest, { start, end });
+      close(true);
+      commitText(rest, start);
+      run.draftGoal("start");
+      return;
+    }
     const token = `/${option.name} `;
     const next = `${text.slice(0, start)}${token}${text.slice(end).replace(/^\s+/, "")}`;
     draft.syncText(text);

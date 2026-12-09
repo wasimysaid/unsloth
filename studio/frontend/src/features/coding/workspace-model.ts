@@ -118,10 +118,10 @@ export interface GoalCheck {
 interface GoalBase {
   id: string;
   objective: string;
-  /** Not separate from the objective on the wire yet. */
-  doneWhen: string | null;
+  /** Only the start of a long objective or its evidence reached Studio. */
+  clipped: boolean;
   turn: number;
-  /** The harness limits a goal by time, not turns. */
+  /** Not on the wire yet. */
   maxTurns: number | null;
   startedAt: string;
 }
@@ -132,8 +132,10 @@ export type Goal = GoalBase &
     | {
         status: "blocked";
         reason: string | null;
-        /** A suggested fix the user can apply; not on the wire yet. */
-        suggestedFix: string | null;
+        /** What the agent needs, in a few words; not on the wire yet. */
+        need: string | null;
+        /** Another way forward the user can accept; not on the wire yet. */
+        alternative: string | null;
         checks: GoalCheck[] | null;
       }
     | {
@@ -151,7 +153,7 @@ export function toGoal(goal: NativeGoal | null | undefined): Goal | null {
   const base: GoalBase = {
     id: goal.id,
     objective: goal.objective,
-    doneWhen: null,
+    clipped: goal.display_clipped === true,
     turn: goal.work_turns,
     maxTurns: null,
     startedAt: goal.started_at,
@@ -176,11 +178,17 @@ export function toGoal(goal: NativeGoal | null | undefined): Goal | null {
         ...base,
         status: "blocked",
         reason: goal.reason,
-        suggestedFix: null,
+        need: null,
+        alternative: null,
         checks: null,
       };
     case "paused":
-      return { ...base, status: "paused", interrupted: false, checks: null };
+      return {
+        ...base,
+        status: "paused",
+        interrupted: goal.cause === "restart",
+        checks: null,
+      };
     case "active":
       // A restart leaves an active goal that waits for an explicit resume.
       return goal.cause === "restart"
@@ -331,7 +339,10 @@ export const approvalDestructive = (approval: Approval) =>
 export type ComposerDecision =
   | { kind: "approval"; approval: Approval; form: QuestionAnswerForm }
   | { kind: "question"; form: OpenQuestionForm }
-  | { kind: "plan"; plan: Plan };
+  | { kind: "plan"; plan: Plan }
+  /** `goal` is the one an edit replaces. */
+  | { kind: "goal_draft"; action: "start" }
+  | { kind: "goal_draft"; action: "edit"; goal: Goal };
 
 /** An approval's form under the current request, while it is still open. */
 function approvalForm(state: CodingRunState): QuestionAnswerForm | null {
@@ -364,6 +375,11 @@ export function composerDecision(
   const plan = toPlan(state.native?.plan);
   if (plan && (plan.status === "ready" || plan.status === "saved"))
     return { kind: "plan", plan };
+  const draft = state.goalDraft;
+  if (draft?.action === "start") return { kind: "goal_draft", action: "start" };
+  const goal = toGoal(state.native?.goal);
+  if (draft?.action === "edit" && goal)
+    return { kind: "goal_draft", action: "edit", goal };
   return null;
 }
 
@@ -376,12 +392,11 @@ export type DockStrip =
 export function dockStrips(state: CodingRunState): DockStrip[] {
   const strips: DockStrip[] = [];
   const goal = toGoal(state.native?.goal);
-  // A goal change in flight shows before native confirms a goal.
+  // A goal being started shows before the harness reports it.
   if (
-    state.native?.goal ||
-    state.goalNotice ||
-    state.goalChanging ||
-    state.reconcilingGoal
+    goal ||
+    state.goalChanging === "start" ||
+    state.reconcilingGoal === "start"
   )
     strips.push({ kind: "goal", goal });
   const plan = toPlan(state.native?.plan);

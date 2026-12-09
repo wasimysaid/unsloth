@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+import { ShieldCheck, Target, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { DecisionProps, DecisionView } from "./composer-decisions";
+import type { ToolbarChip } from "./composer-toolbar";
+import {
+  type GoalDraftValues,
+  goalActionDisabledReason,
+  goalChangeFromDraft,
+} from "./goal";
+import type { CodingRun, CodingRunState } from "./run-session";
+import { composerDecision } from "./workspace-model";
+
+function submit(
+  run: CodingRun,
+  state: CodingRunState,
+  action: "start" | "edit",
+  values: GoalDraftValues,
+) {
+  const revision = state.native?.goal_controls?.revision;
+  if (!revision || !values.objective.trim()) return;
+  void run.changeGoal(goalChangeFromDraft(action, revision, values));
+}
+
+function GoalDraft({
+  decision,
+  state,
+  run,
+  slots,
+  onReleaseFocus,
+}: DecisionProps<"goal_draft">) {
+  const { action } = decision;
+  const [values, setValues] = useState<GoalDraftValues>(() => ({
+    // A clipped objective is only its start; never send it back as the whole goal.
+    objective:
+      decision.action === "edit" && !decision.goal.clipped
+        ? decision.goal.objective
+        : "",
+  }));
+  const objective = useRef<HTMLTextAreaElement>(null);
+  const chip = useRef<HTMLSpanElement>(null);
+  const [indent, setIndent] = useState(0);
+  const noticeId = useId();
+  // The input slot appears after the first render; the chip and field mount there.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure once the slot exists.
+  useLayoutEffect(() => {
+    if (chip.current) setIndent(chip.current.offsetWidth + 6);
+  }, [slots.input]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focus once the slot exists.
+  useEffect(() => {
+    const node = objective.current;
+    if (!node) return;
+    node.focus();
+    node.setSelectionRange(node.value.length, node.value.length);
+  }, [slots.input]);
+  // Closing or saving unmounts the field; hand focus back if it had it.
+  const focused = useRef(false);
+  const release = useRef(onReleaseFocus);
+  release.current = onReleaseFocus;
+  useEffect(
+    () => () => {
+      if (focused.current) release.current("goal-draft");
+    },
+    [],
+  );
+  const close = () => run.draftGoal(null);
+  const refusal = goalActionDisabledReason(state, action);
+  const busy = state.goalChanging === action;
+  const ready = !refusal && !busy && values.objective.trim() !== "";
+  const label = action === "start" ? "Start goal" : "Save goal";
+  const notice = busy
+    ? null
+    : (state.goalNotice ??
+      (state.goalChanging || state.reconcilingGoal ? null : refusal));
+  return (
+    <>
+      {notice && (
+        <output
+          id={noticeId}
+          className="mx-1.5 mb-1 block break-words font-heading text-ui-12 text-muted-foreground"
+        >
+          {notice}
+        </output>
+      )}
+      {slots.input &&
+        createPortal(
+          <div className="coding-prompt-editor">
+            <span
+              ref={chip}
+              className="absolute top-2.5 left-[7px] z-10 inline-flex h-5 items-center gap-1 rounded-[6px] pr-0.5 pl-1.5 font-heading text-ui-12p5 font-semibold text-nav-fg coding-wash [&>svg]:size-3"
+            >
+              <Target strokeWidth={2} aria-hidden={true} />
+              goal
+              <button
+                type="button"
+                aria-label="Cancel goal draft"
+                className="grid size-4 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={close}
+              >
+                <X className="size-3" strokeWidth={2} aria-hidden={true} />
+              </button>
+            </span>
+            <textarea
+              ref={objective}
+              aria-label={action === "start" ? "Goal" : "Edit goal"}
+              aria-describedby={notice ? noticeId : undefined}
+              placeholder="What should the agent keep working on?"
+              rows={1}
+              maxLength={65536}
+              style={{ textIndent: indent }}
+              className="aui-composer-input unsloth-composer-input max-h-60 [field-sizing:content]"
+              value={values.objective}
+              onFocus={() => {
+                focused.current = true;
+              }}
+              onBlur={() => {
+                focused.current = false;
+              }}
+              onChange={(event) =>
+                setValues({ ...values, objective: event.target.value })
+              }
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  close();
+                } else if (
+                  event.key === "Backspace" &&
+                  values.objective === "" &&
+                  event.currentTarget.selectionStart === 0
+                ) {
+                  event.preventDefault();
+                  close();
+                } else if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  if (ready) submit(run, state, action, values);
+                }
+              }}
+            />
+          </div>,
+          slots.input,
+        )}
+      {slots.action &&
+        !refusal &&
+        createPortal(
+          <button
+            type="button"
+            aria-busy={busy || undefined}
+            className="ml-1 inline-flex h-8 shrink-0 items-center gap-2 rounded-full bg-action pr-2 pl-3.5 font-heading text-ui-13 font-medium text-background transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => {
+              if (ready) submit(run, state, action, values);
+              else if (!busy) objective.current?.focus();
+            }}
+          >
+            {busy ? (action === "start" ? "Starting…" : "Saving…") : label}
+            <span
+              aria-hidden={true}
+              className="grid h-5 place-items-center rounded-[6px] bg-background/16 px-1.25 font-sans text-ui-11"
+            >
+              ↵
+            </span>
+          </button>,
+          slots.action,
+        )}
+    </>
+  );
+}
+
+export const goalDraftDecision: DecisionView<"goal_draft"> = {
+  Component: GoalDraft,
+  ownsInput: true,
+};
+
+/** The reviewer always checks a goal before it can finish; this is not a switch. */
+function GoalDraftToolbar({ state }: { state: CodingRunState }) {
+  if (composerDecision(state)?.kind !== "goal_draft") return null;
+  return (
+    <span
+      title="An independent reviewer checks the work before the goal can finish"
+      className="ml-1 inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full bg-secondary px-2.75 font-heading text-ui-12p5 font-medium text-secondary-foreground"
+    >
+      <ShieldCheck
+        className="size-3.25 text-coding-green-text"
+        strokeWidth={2}
+        aria-hidden={true}
+      />
+      Reviewer
+    </span>
+  );
+}
+
+export const goalDraftChip: ToolbarChip = {
+  id: "goal-draft",
+  Chip: GoalDraftToolbar,
+};
