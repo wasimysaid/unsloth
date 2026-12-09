@@ -178,14 +178,6 @@ function StatusNotices({
           {state.planControlError}
         </p>
       )}
-      {state.planControlNotice && (
-        <output
-          data-testid="coding-plan-reconciliation"
-          className={`${notice} block break-words`}
-        >
-          {state.planControlNotice}
-        </output>
-      )}
       <CodingRecoveryControls state={state} run={run} />
       {(state.reconcilingAction || state.retryStop) && (
         <output

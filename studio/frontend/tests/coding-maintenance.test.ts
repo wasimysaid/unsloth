@@ -169,10 +169,7 @@ test("idle restart is explicit, replaces generation and reports deliberate reope
   await maintenance.restart();
   assert.deepEqual(calls, ["status", "restart", "status"]);
   assert.equal(maintenance.getSnapshot().status?.generation, 2);
-  assert.match(
-    maintenance.getSnapshot().notice ?? "",
-    /Deliberately reopen.*no accepted work/,
-  );
+  assert.equal(showNotice(maintenance), null, "a confirmed restart shows nothing");
 });
 
 for (const busy of [
@@ -197,7 +194,6 @@ for (const busy of [
     await maintenance.restart();
     assert.equal(restarts, 1);
     assert.equal(maintenance.getSnapshot().status?.generation, 1);
-    assert.equal(maintenance.getSnapshot().notice, null);
     assert.match(
       maintenance.getSnapshot().error ?? "",
       /explicitly Stop.*confirmed native cleanup/,
@@ -259,14 +255,6 @@ test("shutdown failure surfaces confirmed=false, native message and exit evidenc
   });
   await maintenance.restart();
   assert.equal(maintenance.getSnapshot().status?.state, "cleanup_failed");
-  assert.match(
-    maintenance.getSnapshot().notice ?? "",
-    /Fresh runtime status\/generation inspected/,
-  );
-  assert.doesNotMatch(
-    maintenance.getSnapshot().notice ?? "",
-    /Whole runtime restarted/,
-  );
   const rendered = showNotice(maintenance);
   const evidence = nodes(rendered).find(
     (node) => node.props["data-testid"] === "coding-runtime-status",
@@ -1004,10 +992,6 @@ for (const outcome of ["status", "error"] as const) {
     assert.equal(maintenance.getSnapshot().restarting, false);
     assert.ok(
       observed.every((status) => status === null || status === confirmed),
-    );
-    assert.doesNotMatch(
-      maintenance.getSnapshot().notice ?? "",
-      /Whole runtime restarted/,
     );
     assert.deepEqual(calls, ["open"]);
     assert.equal(

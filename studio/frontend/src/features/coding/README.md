@@ -221,7 +221,7 @@ races after browser checks.
 Stable selectors: `coding-plan-decision`, `coding-plan-fresh-model`,
 `coding-current-plan`, `coding-historical-plan`, `coding-plan-content`,
 `coding-plan-status`, `coding-plan-toggle`, `coding-plan-mode`,
-`coding-plan-panel`, `coding-plan-revision`, `coding-plan-reconciliation`. Plan
+`coding-plan-panel`, `coding-plan-revision`. Plan
 cards expose `data-plan-id`, `data-plan-status` and `data-plan-view` (`preview`,
 `full` or `collapsed`); panel steps expose `data-step-status`.
 

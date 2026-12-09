@@ -34,7 +34,6 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
     restarting: boolean;
     error: string | null;
     statusError: string | null;
-    notice: string | null;
     restartUncertainty: boolean;
   } = {
     status: null,
@@ -42,7 +41,6 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
     restarting: false,
     error: null,
     statusError: null,
-    notice: null,
     restartUncertainty: false,
   };
   let revision = 0;
@@ -68,12 +66,6 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
           status,
           restartUncertainty: status.state === "maintenance_unconfirmed",
           statusError: null,
-          ...(state.restartUncertainty
-            ? {
-                notice:
-                  "Fresh runtime status/generation inspected. No restart was replayed. Deliberately reopen saved conversations only when the runtime is running; accepted work is not continued automatically.",
-              }
-            : {}),
         });
     } catch (reason) {
       if (current === revision) update({ statusError: message(reason) });
@@ -98,7 +90,6 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
         status: null,
         reading: false,
         statusError: null,
-        notice: null,
         restartUncertainty: true,
       });
     },
@@ -113,17 +104,10 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
         return;
       const current = ++revision; // A pre-restart status response cannot overwrite the result.
       activeRestart = current;
-      update({ restarting: true, reading: false, error: null, notice: null });
+      update({ restarting: true, reading: false, error: null });
       try {
         const status = await api.restart();
-        if (current === revision)
-          update({
-            status,
-            notice:
-              status.state === "running"
-                ? "Whole runtime restarted. Deliberately reopen saved conversations; no accepted work, answers or commands were replayed."
-                : "Runtime restart has not confirmed a running replacement. Inspect runtime status and cleanup evidence before reopening.",
-          });
+        if (current === revision) update({ status });
       } catch (reason) {
         const refused =
           reason instanceof Error &&

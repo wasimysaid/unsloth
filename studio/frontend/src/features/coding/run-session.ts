@@ -107,8 +107,6 @@ export interface CodingRunState {
   continuationRequested: string | null;
   planControl: PendingPlanControl | null;
   planControlReconciling: boolean;
-  planControlUncertain: boolean;
-  planControlNotice: string | null;
   planControlError: string | null;
   goalChanging: GoalAction | null;
   reconcilingGoal: GoalAction | null;
@@ -191,8 +189,6 @@ export function createCodingRun(
     continuationRequested: null,
     planControl: null,
     planControlReconciling: false,
-    planControlUncertain: false,
-    planControlNotice: null,
     planControlError: null,
     goalChanging: null,
     reconcilingGoal: null,
@@ -446,12 +442,12 @@ export function createCodingRun(
           : "Fresh native view has not confirmed released terminal cleanup for the cancellation target. No action was replayed; wait for native cleanup or deliberately reopen saved history to inspect again.",
     });
   };
-  let modeAwaiting: { mode: CodingMode; uncertain: boolean } | null = null;
+  let modeAwaiting = false;
   let modeTimer: ReturnType<typeof setTimeout> | null = null;
   const clearModeWait = () => {
     if (modeTimer !== null) clearTimeout(modeTimer);
     modeTimer = null;
-    modeAwaiting = null;
+    modeAwaiting = false;
   };
   const settleMode = () => {
     const control = state.planControl;
@@ -463,16 +459,8 @@ export function createCodingRun(
       state.native?.configuration.mode !== control.mode
     )
       return;
-    const { uncertain } = modeAwaiting;
     clearModeWait();
-    update({
-      planControl: null,
-      planControlUncertain: false,
-      planControlError: null,
-      planControlNotice: uncertain
-        ? `Delivery was unconfirmed, but ordered native state now reports ${control.mode} mode. No command was replayed.`
-        : null,
-    });
+    update({ planControl: null, planControlError: null });
   };
   const reconcilePlanControl = () => {
     const control = state.planControl;
@@ -482,20 +470,12 @@ export function createCodingRun(
       state.connection !== "connected"
     )
       return;
-    const plan = state.native?.plan;
-    const observation =
-      control.kind === "mode"
-        ? `Authoritative mode: ${state.native?.configuration.mode}.`
-        : plan?.id !== control.plan_id
-          ? "The selected plan is no longer current. Its action was not replayed."
-          : `Native plan ${plan.id}: ${plan.status}.`;
     clearModeWait();
     update({
       planControl: null,
       planControlReconciling: false,
-      // A mode wait message is superseded by this inspection; plan refusals stay.
+      // The mode chip shows the current mode; a plan's error stays until the next choice.
       planControlError: control.kind === "mode" ? null : state.planControlError,
-      planControlNotice: `${state.planControlUncertain ? "Delivery remains unconfirmed. " : ""}Fresh native view inspected. ${observation} No command was replayed; any further choice must target the current native revision.`,
     });
   };
   // Unchanged native inputs keep the same derived row objects, so presentation
@@ -1273,22 +1253,13 @@ export function createCodingRun(
     update({
       planControl: control,
       planControlReconciling: false,
-      planControlUncertain: false,
       planControlError: null,
-      planControlNotice: null,
     });
     try {
       await operation();
     } catch (reason) {
       if (current !== attachment) return;
-      const rejected =
-        reason instanceof Error &&
-        "admissionRejected" in reason &&
-        reason.admissionRejected === true;
-      update({
-        planControlUncertain: !rejected,
-        planControlError: errorText(reason),
-      });
+      update({ planControlError: errorText(reason) });
       if (needsReopen(reason)) {
         requireRuntimeReopen();
         return;
@@ -1735,11 +1706,8 @@ export function createCodingRun(
       update({
         planControl: { kind: "mode", mode },
         planControlReconciling: false,
-        planControlUncertain: false,
         planControlError: null,
-        planControlNotice: null,
       });
-      let uncertain = false;
       try {
         const result = await api.setMode(id, mode);
         if (result.conversation_id !== id || result.mode !== mode)
@@ -1750,10 +1718,7 @@ export function createCodingRun(
         if (current !== attachment) return;
         if (needsReopen(reason)) {
           // The owner is gone: keep the control blocked until deliberate reopen.
-          update({
-            planControlUncertain: true,
-            planControlError: errorText(reason),
-          });
+          update({ planControlError: errorText(reason) });
           requireRuntimeReopen();
           return;
         }
@@ -1767,21 +1732,19 @@ export function createCodingRun(
           update({ planControl: null, planControlError: errorText(reason) });
           return;
         }
-        uncertain = true;
         update({
-          planControlUncertain: true,
           planControlError: `${errorText(reason)} Mode delivery is unconfirmed; waiting for ordered native state. No command was replayed.`,
         });
       }
       if (current !== attachment || abort === null) return;
-      modeAwaiting = { mode, uncertain };
+      modeAwaiting = true;
       settleMode();
       if (state.planControl?.kind !== "mode") return;
       modeTimer = setTimeout(() => {
         modeTimer = null;
         if (current !== attachment || state.planControl?.kind !== "mode")
           return;
-        modeAwaiting = null;
+        modeAwaiting = false;
         update({ planControlReconciling: true });
         connect();
       }, options.modeSettleDelay ?? 5000);

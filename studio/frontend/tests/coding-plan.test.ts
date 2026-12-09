@@ -227,7 +227,7 @@ test("mode selection is configuration, not plan acceptance; ordered native state
   await h.state(built());
   assert.equal(h.run.getSnapshot().planControl, null);
   assert.equal(h.run.getSnapshot().native?.configuration.mode, "build");
-  assert.equal(h.run.getSnapshot().planControlNotice, null);
+  assert.equal(h.run.getSnapshot().planControlError, null);
   assert.equal(h.watches, 1);
   assert.equal(h.run.getSnapshot().rows, rows, "history is not re-read");
   assert.deepEqual(h.run.getSnapshot().rows[0].plan, plan);
@@ -269,10 +269,7 @@ test("a delayed or missing native confirmation is reconciled by one bounded fres
   assert.equal(h.run.getSnapshot().planControlReconciling, true);
   await h.start(); // Authoritative capture still reports Plan.
   assert.equal(h.run.getSnapshot().planControl, null);
-  assert.match(
-    h.run.getSnapshot().planControlNotice ?? "",
-    /Authoritative mode: plan.*No command was replayed/,
-  );
+  assert.equal(h.run.getSnapshot().native?.configuration.mode, "plan");
   assert.deepEqual(h.calls, [{ id: "conversation", mode: "build" }]);
   h.run.detach();
 });
@@ -300,16 +297,11 @@ test("uncertain mode delivery waits for ordered evidence and never replays", asy
     throw new Error("Coding response unconfirmed");
   };
   await h.run.setMode("build");
-  assert.equal(h.run.getSnapshot().planControlUncertain, true);
   assert.match(h.run.getSnapshot().planControlError ?? "", /unconfirmed/);
   assert.equal(h.run.getSnapshot().planControl?.kind, "mode");
   await h.state(built());
   assert.equal(h.run.getSnapshot().planControl, null);
   assert.equal(h.run.getSnapshot().planControlError, null);
-  assert.match(
-    h.run.getSnapshot().planControlNotice ?? "",
-    /Delivery was unconfirmed.*build mode.*No command was replayed/,
-  );
   assert.equal(h.calls.length, 1);
   assert.equal(h.watches, 1);
   h.run.detach();
@@ -385,7 +377,7 @@ test("uncertain plan acceptance reconnects but never retries; pending capture do
     throw new Error("Lost acknowledgment");
   };
   await h.run.decidePlan(plan, "implement");
-  assert.equal(h.run.getSnapshot().planControlUncertain, true);
+  assert.match(h.run.getSnapshot().planControlError ?? "", /Lost acknowledgment/);
   const changed = native();
   changed.plan = {
     ...plan,
@@ -409,10 +401,6 @@ test("uncertain plan acceptance reconnects but never retries; pending capture do
   release();
   await capture;
   assert.equal(h.run.getSnapshot().planControl, null);
-  assert.match(
-    h.run.getSnapshot().planControlNotice ?? "",
-    /Delivery remains unconfirmed.*implementing.*No command was replayed/,
-  );
   assert.deepEqual(h.calls, ["lost-plan-ack"]);
   h.run.detach();
 });
@@ -533,7 +521,6 @@ test("definite native rejection is displayed and reconciled without retry or con
     });
   };
   await h.run.decidePlan(plan, "implement");
-  assert.equal(h.run.getSnapshot().planControlUncertain, false);
   assert.match(h.run.getSnapshot().planControlError ?? "", /revision changed/);
   await h.start();
   assert.equal(h.run.getSnapshot().planControl, null);
