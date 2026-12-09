@@ -106,6 +106,17 @@ const blocked = state(
   }),
   ["edit", "resume", "clear"],
 );
+const blockedLong = state(
+  goal({
+    phase: "blocked",
+    cause: "blocked",
+    rounds: 2,
+    reason: "The test needs the API token's first four characters, which only you can read.",
+    alternative:
+      "You paste the token value (or just its first four characters) here and I write it to the file",
+  }),
+  ["edit", "resume", "clear"],
+);
 const verified = state(
   goal({
     phase: "complete",
@@ -378,6 +389,12 @@ export const goalSections: SmokeSection[] = [
     title: "Blocked, opened",
     width: 453,
     render: () => <GoalDock initial={blocked} open={true} />,
+  },
+  {
+    id: "goal-card-blocked-long",
+    title: "Blocked, opened, with a long alternative",
+    width: 453,
+    render: () => <GoalDock initial={blockedLong} open={true} />,
   },
   {
     id: "goal-card-verified",

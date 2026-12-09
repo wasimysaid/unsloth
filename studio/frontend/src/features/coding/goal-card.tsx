@@ -310,6 +310,20 @@ export function GoalCard({
                 >
                   Clear
                 </button>
+              ) : button === "accept" &&
+                (goal.status === "blocked" || goal.status === "paused") ? (
+                // A long alternative takes the row's free width before it truncates.
+                <PillButton
+                  key={button}
+                  variant="secondary"
+                  size="lg"
+                  title={goal.alternative ?? undefined}
+                  aria-label={goal.alternative ?? undefined}
+                  className="min-w-0 max-w-full shrink"
+                  onClick={() => press(button)}
+                >
+                  <span className="truncate">{goal.alternative}</span>
+                </PillButton>
               ) : (
                 <PillButton
                   key={button}
@@ -320,14 +334,7 @@ export function GoalCard({
                   {button === "pause" && (
                     <Pause className="size-2.75 fill-current" strokeWidth={0} />
                   )}
-                  {button === "accept" &&
-                  (goal.status === "blocked" || goal.status === "paused") ? (
-                    <span className="max-w-64 truncate">
-                      {goal.alternative}
-                    </span>
-                  ) : (
-                    buttonLabel[button as Exclude<GoalButton, "accept">]
-                  )}
+                  {buttonLabel[button as Exclude<GoalButton, "accept">]}
                 </PillButton>
               ),
             )}
