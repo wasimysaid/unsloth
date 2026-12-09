@@ -149,10 +149,10 @@ async def test_landing_hint_is_nonblocking_and_scoped_to_the_runtime_generation(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("version", "frontends", "compatible", "expected"), [
-    ("0.1.0", ["headless"], True, False),
-    ("0.2.0", [], True, False),
-    ("0.2.0", ["headless"], False, False),
-    ("0.2.0", ["headless"], True, True),
+    ("0.2.0", ["headless"], True, False),
+    ("0.3.0", [], True, False),
+    ("0.3.0", ["headless"], False, False),
+    ("0.3.0", ["headless"], True, True),
 ])
 async def test_landing_hint_needs_installed_permission_support(tmp_path, version, frontends, compatible, expected):
     package = {

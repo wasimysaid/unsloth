@@ -313,40 +313,29 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         return accepted
 
     try:
-        # Actual native question objects, separate expanded controls, and keyboard
-        # input. The radio arrow changes choice; Space toggles independent checks.
-        card, target = start_question("QUESTION_KEYBOARD_ACCEPTANCE", "question-keyboard", QUESTION_SET)
-        counter = card.get_by_test_id("coding-question-counter")
+        # Actual native question objects on the numbered option card, by keyboard:
+        # arrows move the selection, Enter takes it and moves on, digits pick.
         heading = card.get_by_role("heading", name=QUESTION_SET[0]["prompt"], exact=True)
         expect(heading).to_be_focused()
-        expect(counter).to_have_text("1/3")
+        expect(card.get_by_text("1 of 3", exact=True)).to_be_visible()
         expect(card.get_by_test_id("coding-question-next")).to_be_disabled()
-        heading.press("Tab")
-        radio = card.locator('input[type="radio"]').first
-        expect(radio).to_be_focused()
-        radio.press("Space")
-        expect(radio).to_be_checked()
-        radio.press("ArrowDown")
-        expect(card.locator('input[type="radio"]').nth(1)).to_be_checked()
-        expect(radio).not_to_be_checked()
-        # Keyboard choices never auto-advance; Enter moves to the next question.
-        expect(counter).to_have_text("1/3")
-        card.locator('input[type="radio"]').nth(1).press("Enter")
-        expect(counter).to_have_text("2/3")
-        expect(card.get_by_role("heading", name=QUESTION_SET[1]["prompt"], exact=True)).to_be_focused()
-        for checkbox in (card.locator('input[type="checkbox"]').nth(0), card.locator('input[type="checkbox"]').nth(1)):
-            checkbox.focus()
-            checkbox.press("Space")
-            expect(checkbox).to_be_checked()
+        heading.press("ArrowDown")
+        heading.press("Enter")
+        expect(card.get_by_text("2 of 3", exact=True)).to_be_visible()
+        second = card.get_by_role("heading", name=QUESTION_SET[1]["prompt"], exact=True)
+        expect(second).to_be_focused()
+        for digit in ("1", "2"):
+            second.press(digit)
+            expect(card.get_by_role("button", name=QUESTION_SET[1]["options"][int(digit) - 1]["label"], exact=True)).to_have_attribute("aria-pressed", "true")
         # Back keeps the earlier page's retained choice.
-        card.get_by_test_id("coding-question-back").click()
-        expect(counter).to_have_text("1/3")
-        expect(card.locator('input[type="radio"]').nth(1)).to_be_checked()
+        card.get_by_role("button", name="Previous question", exact=True).click()
+        expect(card.get_by_text("1 of 3", exact=True)).to_be_visible()
+        expect(card.get_by_role("button", name=QUESTION_SET[0]["options"][1]["label"], exact=True)).to_have_attribute("aria-pressed", "true")
+        card.get_by_role("button", name="Next question", exact=True).first.click()
+        expect(card.get_by_text("2 of 3", exact=True)).to_be_visible()
+        expect(card.get_by_role("button", name=QUESTION_SET[1]["options"][0]["label"], exact=True)).to_have_attribute("aria-pressed", "true")
         card.get_by_test_id("coding-question-next").click()
-        expect(counter).to_have_text("2/3")
-        expect(card.locator('input[type="checkbox"]').nth(0)).to_be_checked()
-        card.get_by_test_id("coding-question-next").click()
-        expect(counter).to_have_text("3/3")
+        expect(card.get_by_text("3 of 3", exact=True)).to_be_visible()
         expect(card.get_by_test_id("coding-submit-answer")).to_be_disabled()
         textarea = card.get_by_label(QUESTION_SET[2]["prompt"] + " — Your answer", exact=True)
         textarea.focus()
@@ -548,8 +537,8 @@ def run_question_scenarios(page, context, base, provider, first, second_id, repo
         card, target = start_question("QUESTION_LONG_CONTROLS", "question-long-controls", questions)
         # Options are labelled rows over visually hidden native inputs; a pointer
         # picks the row. The single page never auto-submits.
-        card.locator("label").filter(has=card.locator('input[type="radio"]')).first.click()
-        expect(card.locator('input[type="radio"]').first).to_be_checked()
+        card.locator("[aria-keyshortcuts='1']").first.click()
+        expect(card.locator("[aria-keyshortcuts='1']").first).to_have_attribute("aria-pressed", "true")
         textarea = card.get_by_label(questions[0]["prompt"] + " — Additional or custom answer", exact=True)
         assert textarea.get_attribute("maxlength") is None
         textarea.fill(long_text)

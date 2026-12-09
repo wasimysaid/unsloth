@@ -240,6 +240,8 @@ export function toPlan(plan: NativePlan | null | undefined): Plan | null {
 
 // Approval
 
+export type ApprovalEffect = "read_only" | "runs_tests" | "writes" | "deletes";
+
 interface ApprovalBase {
   /** The native user request id. */
   id: string;
@@ -247,39 +249,82 @@ interface ApprovalBase {
   tool: string;
   cwd: string;
   reason: string;
-  /** What the command does; not on the wire yet. */
-  effect: "read_only" | "runs_tests" | "writes" | "deletes" | null;
-  /** Whether it reaches outside the project; not on the wire yet. */
+  /** What the command does; null when Studio cannot tell. */
+  effect: ApprovalEffect | null;
+  /** Whether it reaches outside the project; null when Studio cannot tell. */
   outsideProject: boolean | null;
 }
+/** A file edit held for approval: a replacement inside the file, or the whole new content. */
+export type EditChange =
+  | { kind: "replace"; before: string; after: string; everywhere: boolean }
+  | { kind: "write"; content: string };
 export type Approval = ApprovalBase &
+  /** `alwaysAllow` is the prefix Studio would stop asking about; null when not offered. */
   (
-    | { kind: "command"; command: string }
+    | { kind: "command"; command: string; alwaysAllow: string | null }
+    | { kind: "edit"; path: string; change: EditChange }
     /** Any other tool, with its raw input. `null` input was too large to send. */
     | { kind: "tool"; input: unknown }
   );
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function editChange(
+  tool: string,
+  input: Record<string, unknown>,
+): EditChange | null {
+  if (
+    tool === "edit_file" &&
+    typeof input.old_string === "string" &&
+    typeof input.new_string === "string"
+  )
+    return {
+      kind: "replace",
+      before: input.old_string,
+      after: input.new_string,
+      everywhere: input.replace_all === true,
+    };
+  if (tool === "write_file" && typeof input.content === "string")
+    return { kind: "write", content: input.content };
+  return null;
+}
+
 export function toApproval(request: NativeUserRequest): Approval | null {
   const details = request.approval;
   if (!details) return null;
+  const policy = details.policy;
   const base: ApprovalBase = {
     id: request.id,
     from: "main",
     tool: details.tool,
     cwd: details.cwd,
     reason: details.reason,
-    effect: null,
-    outsideProject: null,
+    effect: policy?.effect ?? null,
+    outsideProject: policy?.outside_project ?? null,
   };
   const input = details.input;
-  return input &&
-    typeof input === "object" &&
-    "command" in input &&
+  if (
+    isRecord(input) &&
     typeof input.command === "string" &&
     Object.keys(input).length === 1
-    ? { ...base, kind: "command", command: input.command }
-    : { ...base, kind: "tool", input };
+  )
+    return {
+      ...base,
+      kind: "command",
+      command: input.command,
+      alwaysAllow: policy?.always_allow ?? null,
+    };
+  if (isRecord(input) && typeof input.path === "string") {
+    const change = editChange(details.tool, input);
+    if (change) return { ...base, kind: "edit", path: input.path, change };
+  }
+  return { ...base, kind: "tool", input };
 }
+
+/** Deletes, or reaches outside the project: amber, Deny first, never always-allowed. */
+export const approvalDestructive = (approval: Approval) =>
+  approval.effect === "deletes" || approval.outsideProject === true;
 
 // Composer decision: what the composer asks the user before anything else.
 

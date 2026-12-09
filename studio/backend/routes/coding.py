@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth.authentication import get_current_credential
+from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
 from models.model_load_config import ModelLoadConfig
 from utils.paths import studio_root
@@ -223,9 +224,17 @@ class ModeSelection(BaseModel):
     mode: Literal["build", "plan"]
 
 
-class TerminalPermissionSelection(BaseModel):
+class PermissionsChange(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    mode: Literal["ask", "auto", "off", "full"]
+    terminal: Literal["ask", "auto", "off", "full"] | None = None
+    edits: Literal["ask", "allow"] | None = None
+    allow_edits_until_goal_ends: bool | None = Field(default = None, strict = True)
+
+    @model_validator(mode = "after")
+    def changes_something(self):
+        if not self.model_fields_set or None in {getattr(self, name) for name in self.model_fields_set}:
+            raise ValueError("Set at least one permission to a value.")
+        return self
 
 
 class PlanSelection(BaseModel):
@@ -731,6 +740,44 @@ async def set_summary_default(body: SummaryDefault, request: Request):
     return SummaryDefault.model_validate({"target": value})
 
 
+class CommandAllowance(BaseModel):
+    model_config = ConfigDict(extra = "forbid")
+    project: str = Field(min_length = 1, max_length = 32768)
+    command: str = Field(min_length = 1, max_length = 65536)
+
+
+ProjectFolder = Annotated[str, Query(min_length = 1, max_length = 32768)]
+
+
+def _project_folder(project: str) -> str:
+    # The terminal helper keys its lookup by its working directory, which is always the real path.
+    if not os.path.isabs(project) or not os.path.isdir(project):
+        raise HTTPException(422, "Choose an existing project folder by its absolute path.")
+    return os.path.realpath(project)
+
+
+@router.get("/command-allowlist")
+def command_allowlist(project: ProjectFolder, response: Response):
+    project = _project_folder(project)
+    response.headers["Cache-Control"] = "no-store"
+    return {"project": project, "prefixes": allowlists().get(project, [])}
+
+
+@router.post("/command-allowlist")
+def always_allow_command(body: CommandAllowance):
+    project = _project_folder(body.project)
+    prefix = classify(body.command, project)["always_allow"]
+    if prefix is None:
+        raise HTTPException(409, "This command can't be always allowed.")
+    return {"project": project, "prefixes": set_allowed(project, prefix, True)}
+
+
+@router.delete("/command-allowlist")
+def stop_always_allowing(project: ProjectFolder, prefix: str = Query(min_length = 1, max_length = 1024)):
+    project = _project_folder(project)
+    return {"project": project, "prefixes": set_allowed(project, prefix, False)}
+
+
 @router.post("/conversations", status_code = 201)
 async def create_conversation(body: ProjectSelection, request: Request):
     cwd = body.cwd
@@ -836,22 +883,22 @@ async def select_mode(conversation_id: str, body: ModeSelection, request: Reques
     return await _command(request, "set_mode", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
 
 
-@router.get("/conversations/{conversation_id}/terminal-permissions")
-async def terminal_permissions(conversation_id: str, request: Request, response: Response,
-                               generation: Generation):
+@router.get("/conversations/{conversation_id}/permissions")
+async def permissions(conversation_id: str, request: Request, response: Response, generation: Generation):
     response.headers["Cache-Control"] = "no-store"
     return await _command(request, "terminal_permissions", {"conversation_id": conversation_id},
                           generation = generation)
 
 
-@router.put("/conversations/{conversation_id}/terminal-permissions")
-async def set_terminal_permissions(conversation_id: str, body: TerminalPermissionSelection,
-                                   request: Request, generation: Generation):
+@router.put("/conversations/{conversation_id}/permissions")
+async def set_permissions(conversation_id: str, body: PermissionsChange, request: Request, generation: Generation):
     from state.tool_policy import require_tool_access
 
-    require_tool_access(body.mode)
+    if body.terminal is not None:
+        require_tool_access(body.terminal)
     return await _command(request, "terminal_permissions",
-                          {"conversation_id": conversation_id, "mode": body.mode}, generation = generation)
+                          {"conversation_id": conversation_id, **body.model_dump(exclude_unset = True)},
+                          generation = generation)
 
 
 @router.post("/conversations/{conversation_id}/plan-actions")
@@ -968,6 +1015,18 @@ async def child_detail(conversation_id: str, request: Request,
     })
 
 
+def _attach_command_policy(event) -> None:
+    """Start, reset and state events carry the native state, whose shell approval the composer card describes."""
+    try:
+        approval = event["state"]["user_request"]["approval"]
+        command, cwd = approval["input"]["command"], approval["cwd"]
+        shell = approval["tool"] == "shell" and list(approval["input"]) == ["command"]
+    except (KeyError, TypeError):
+        return
+    if shell and isinstance(command, str) and isinstance(cwd, str):
+        approval["policy"] = classify(command, cwd)
+
+
 @router.get("/conversations/{conversation_id}/events")
 async def conversation_events(conversation_id: str, request: Request,
                               generation: Generation):
@@ -988,6 +1047,7 @@ async def conversation_events(conversation_id: str, request: Request,
             if isinstance(item, CodingRuntimeError):
                 yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code, "requires_reopen": item.requires_reopen}) + "\n\n"
                 return
+            _attach_command_policy(item.get("event"))
             # Positions are only comparable within the epoch this view was opened in.
             envelope = {**item, "observation_epoch": observation_epoch}
             yield "event: view\ndata: " + json.dumps(envelope, separators = (",", ":")) + "\n\n"

@@ -9,6 +9,7 @@ export {
   NumberedOptionCard,
   type OptionPager,
 } from "./numbered-option-card";
+export type { OptionChoice } from "./option-keys";
 export { ProgressSegments } from "./progress-segments";
 export { SegmentedToggle } from "./segmented-toggle";
 export { isAddToChatKey, SelectionToolbar } from "./selection-toolbar";

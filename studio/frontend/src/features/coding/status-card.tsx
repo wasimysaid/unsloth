@@ -92,8 +92,6 @@ interface RequestCopy {
   mono: boolean;
 }
 
-const EDIT_TOOLS = new Set(["edit_file", "write_file"]);
-
 function requestCopy(
   reason: WaitReason,
   view: CodingWorkspaceView,
@@ -110,12 +108,11 @@ function requestCopy(
           detail: approval.command,
           mono: true,
         };
-      const input = approval?.input as { path?: unknown } | null | undefined;
-      if (approval && EDIT_TOOLS.has(approval.tool))
+      if (approval?.kind === "edit")
         return {
           action: "Approve an edit",
           title: "Edit a file",
-          detail: typeof input?.path === "string" ? input.path : null,
+          detail: approval.path,
           mono: true,
         };
       return {
