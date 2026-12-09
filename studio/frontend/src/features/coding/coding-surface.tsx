@@ -471,14 +471,19 @@ export function CodingSurface({
       sendBlocked={sendBlocked}
       inputRef={promptInput}
       modelPicker={modelPicker}
-      projectTerminal={Boolean(cwd)}
-      draftTerminalMenu={landing?.terminalPermissions}
       onStart={isLanding ? landing?.onStart : undefined}
       starting={Boolean(landing?.starting)}
       autoSend={autoSend && (!cwd || Boolean(state?.terminalPermissions))}
       onAutoSent={onAutoSent}
       footer={
-        <ComposerFooter cwd={cwd ?? null} picker={landing?.project} state={state} run={run} />
+        <ComposerFooter
+          cwd={cwd ?? null}
+          picker={landing?.project}
+          draftPermissions={landing?.terminalPermissions}
+          conversationId={conversationId}
+          state={state}
+          run={run}
+        />
       }
       questionFocus={
         (reader.current?.following ?? true) && !state?.viewingEarlier

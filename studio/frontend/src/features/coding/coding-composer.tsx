@@ -58,7 +58,6 @@ import {
   stepMention,
 } from "./mention-menu";
 import { useComposerPillFit } from "@/hooks/use-composer-pill-fit";
-import { TerminalPermissionPill } from "./terminal-permission-pill";
 import { FollowUpMenu, PendingFollowUps } from "./follow-ups";
 import { FOLLOW_UP_DELIVERIES, useFollowUpDelivery } from "./use-follow-up-delivery";
 import { ComposerDecisionHost, decisionOwnsInput } from "./composer-decisions";
@@ -137,8 +136,6 @@ export function CodingComposer({
   sendBlocked,
   inputRef,
   modelPicker,
-  projectTerminal,
-  draftTerminalMenu,
   onStart,
   starting = false,
   autoSend = false,
@@ -156,8 +153,6 @@ export function CodingComposer({
   sendBlocked: string | null;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   modelPicker?: React.ReactNode;
-  projectTerminal?: boolean;
-  draftTerminalMenu?: React.ReactNode;
   /** New conversation: Send creates the conversation first. */
   onStart?: () => void;
   starting?: boolean;
@@ -831,7 +826,6 @@ export function CodingComposer({
             >
               <Paperclip className="size-4.5" aria-hidden="true" />
             </button>
-            {draftTerminalMenu}
             {busy && (
               <FollowUpMenu
                 delivery={followUps.delivery}
@@ -841,9 +835,6 @@ export function CodingComposer({
                   focus();
                 }}
               />
-            )}
-            {projectTerminal && conversationId && run && state && (
-              <TerminalPermissionPill run={run} state={state} conversationId={conversationId} />
             )}
             {run &&
               state &&

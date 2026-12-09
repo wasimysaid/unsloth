@@ -6,6 +6,7 @@ import { useCodingPanel } from "./panel-controller";
 import { projectName } from "./project-name";
 import type { CodingRun, CodingRunState } from "./run-session";
 import { codingModeControlReason } from "./run-session";
+import { TerminalPermissionPill } from "./terminal-permission-pill";
 
 function WorkspaceBreadcrumb({ cwd, picker }: { cwd: string | null; picker?: ReactNode }) {
   const panel = useCodingPanel();
@@ -51,11 +52,16 @@ function WorkspaceBreadcrumb({ cwd, picker }: { cwd: string | null; picker?: Rea
 export function ComposerFooter({
   cwd,
   picker,
+  draftPermissions,
+  conversationId,
   state,
   run,
 }: {
   cwd: string | null;
   picker?: ReactNode;
+  /** The new chat's permissions menu, before a conversation exists. */
+  draftPermissions?: ReactNode;
+  conversationId: string | null;
   state: CodingRunState | null;
   run: CodingRun | null;
 }) {
@@ -65,6 +71,10 @@ export function ComposerFooter({
   return (
     <div className="mt-2 flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs text-muted-foreground">
       {(picker || cwd) && <WorkspaceBreadcrumb cwd={cwd} picker={picker} />}
+      {draftPermissions ??
+        (cwd && conversationId && run && state && (
+          <TerminalPermissionPill run={run} state={state} conversationId={conversationId} />
+        ))}
       {mode === "plan" && (
         <span
           className="flex h-7 shrink-0 items-center gap-1 pl-2 text-muted-foreground"

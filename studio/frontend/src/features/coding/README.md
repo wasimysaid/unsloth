@@ -259,7 +259,8 @@ the file, its folder, `+/−` for a single replacement and a mini diff built fro
 tool input (no line numbers: Studio does not read the file), with Open in panel.
 "Allow edits until the goal ends" shows only while a goal is active.
 
-The permissions pill (`terminal-permission-pill.tsx`) reads and changes
+The permissions control in the composer footer, after the project and branch
+(`terminal-permission-pill.tsx`, mounted by `composer-footer.tsx`), reads and changes
 `GET/PUT /api/coding/conversations/{id}/permissions`
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
 then "Ask before edits", else the terminal mode.
