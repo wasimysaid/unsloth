@@ -5,7 +5,7 @@ import { useAppShellReadySignal } from "@/components/app-readiness";
 import { useSidebar } from "@/components/ui/sidebar";
 import { isTauri } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, PanelRight } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -16,14 +16,14 @@ import {
 } from "react";
 import { readCodingCatalog } from "./api";
 import { CodingWorkspace } from "./coding-workspace";
-import { ProjectFilesButton } from "./project-files-panel";
-import type { ChildView } from "./child-view";
 import { CodingSurface } from "./coding-surface";
 import { CodingModelSelector } from "./coding-model-selector";
 import { CodingLayoutHosts } from "./coding-layout-context";
 import { ProjectFolderDialog } from "./project-folder-dialog";
 import { projectName } from "./project-name";
+import { useCodingPanel } from "./panel-controller";
 import { ProjectPicker, recentProjects } from "./project-picker";
+import type { CodingRun } from "./run-session";
 import { TerminalPermissionMenu } from "./terminal-permission-pill";
 import { RuntimeNotice } from "./runtime-notice";
 import {
@@ -31,6 +31,21 @@ import {
   codingSession as session,
   inspectFreshRuntime,
 } from "./shared-session";
+
+function PanelToggle() {
+  const panel = useCodingPanel();
+  return (
+    <button
+      type="button"
+      aria-label={panel.shown ? "Hide side panel" : "Show side panel"}
+      aria-pressed={Boolean(panel.shown)}
+      className="grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-accent aria-pressed:text-foreground"
+      onClick={panel.toggle}
+    >
+      <PanelRight className="size-4" strokeWidth={1.75} aria-hidden />
+    </button>
+  );
+}
 
 export function CodingPage() {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -45,14 +60,12 @@ export function CodingPage() {
   }, []);
   const { isMobile, pinned } = useSidebar();
   const conversationKey = `${state.active?.id ?? "unopened"}:${state.openingGeneration}`;
-  const [childView, setChildView] = useState<{
+  const [opened, setOpened] = useState<{
     key: string;
-    view: ChildView | null;
+    run: CodingRun | null;
   } | null>(null);
-  const registerChildView = useCallback(
-    (view: ChildView | null) => {
-      setChildView({ key: conversationKey, view });
-    },
+  const registerRun = useCallback(
+    (run: CodingRun | null) => setOpened({ key: conversationKey, run }),
     [conversationKey],
   );
   const [folderOpen, setFolderOpen] = useState(false);
@@ -95,7 +108,7 @@ export function CodingPage() {
           key={JSON.stringify([workspace, conversationKey])}
           project={workspace}
           conversation={state.active}
-          view={childView?.key === conversationKey ? childView.view : null}
+          run={opened?.key === conversationKey ? opened.run : null}
         >
           <div
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-[var(--studio-content-top-inset,0px)]"
@@ -143,7 +156,7 @@ export function CodingPage() {
                   ref={setSettingsTriggerHost}
                   className="flex shrink-0 items-center"
                 />
-                <ProjectFilesButton />
+                <PanelToggle />
               </div>
             </header>
             <RuntimeNotice maintenance={maintenance} runtime={runtime} />
@@ -176,7 +189,7 @@ export function CodingPage() {
                 </div>
               )}
               <CodingSurface
-                onChildView={registerChildView}
+                onRun={registerRun}
                 key={`${state.active?.id ?? "unopened"}:${state.openingGeneration}`}
                 conversationId={state.active?.id ?? null}
                 conversationGeneration={state.active?.runtime_generation}

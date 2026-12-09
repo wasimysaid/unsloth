@@ -16,12 +16,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
+import type { DecisionProps, DecisionView } from "./composer-decisions";
 import {
-  hasAnswer,
-  pickOption,
-  attentionLabels,
   type AttentionForm,
   type OpenQuestionForm,
+  attentionLabels,
+  hasAnswer,
+  pickOption,
+  questionLive,
   questionStatus,
 } from "./question-flow";
 import type { CodingRun } from "./run-session";
@@ -471,6 +474,40 @@ export function QuestionAnswerButton({ wizard }: { wizard: QuestionWizard }) {
     </Button>
   );
 }
+
+/** The open question in the composer: choices at the top of the shell, the
+ * answer in the input slot and Next / Submit where Send sits. */
+function QuestionDecision({
+  decision,
+  state,
+  run,
+  slots,
+  focusOnArrival,
+  onReleaseFocus,
+}: DecisionProps<"question">) {
+  const wizard = useQuestionWizard({
+    form: decision.form,
+    run,
+    live: questionLive(state, decision.form),
+    focus: focusOnArrival,
+    onReleaseFocus,
+  });
+  if (!wizard) return null;
+  return (
+    <div className="contents" onKeyDown={wizard.onKeyDown}>
+      <QuestionPrompt wizard={wizard} />
+      {slots.input &&
+        createPortal(<QuestionAnswerInput wizard={wizard} />, slots.input)}
+      {slots.action &&
+        createPortal(<QuestionAnswerButton wizard={wizard} />, slots.action)}
+    </div>
+  );
+}
+
+export const questionDecision: DecisionView<"question"> = {
+  Component: QuestionDecision,
+  ownsInput: true,
+};
 
 /** A quiet transcript line for a question no longer asked by the composer whose
  * answer is unconfirmed or no longer live. */

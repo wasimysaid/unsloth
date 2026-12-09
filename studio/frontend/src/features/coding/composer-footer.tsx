@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import { ChevronRight, FileDiff, LoaderCircle, Map as MapIcon, Monitor, X } from "lucide-react";
-import { useContext, type ReactNode } from "react";
-import { CodingPanels } from "./coding-panels-context";
+import type { ReactNode } from "react";
+import { useCodingPanel } from "./panel-controller";
 import { projectName } from "./project-name";
 import type { CodingRun, CodingRunState } from "./run-session";
 import { codingModeControlReason } from "./run-session";
 
 function WorkspaceBreadcrumb({ cwd, picker }: { cwd: string | null; picker?: ReactNode }) {
-  const { hasProject, filesOpen, openFiles, branch, changedFiles, changesOpen, openChanges } =
-    useContext(CodingPanels);
+  const panel = useCodingPanel();
+  const { hasProject, git } = panel;
+  const branch = git?.branch ?? null;
+  const changedFiles = git?.changedFiles ?? null;
+  const changesOpen = panel.shown?.kind === "changes";
   const changeCount = changedFiles === null
     ? undefined
     : `${changedFiles} changed ${changedFiles === 1 ? "file" : "files"}`;
@@ -29,10 +32,10 @@ function WorkspaceBreadcrumb({ cwd, picker }: { cwd: string | null; picker?: Rea
           type="button"
           title={cwd}
           aria-label={`Browse files in ${cwd}`}
-          aria-expanded={filesOpen}
+          aria-expanded={panel.shown?.kind === "file"}
           data-testid="coding-canonical-cwd"
           className="h-7 min-w-0 truncate rounded-md px-1 font-medium hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={openFiles}
+          onClick={() => panel.open({ kind: "file" })}
         >
           {projectName(cwd)}
         </button>
@@ -47,7 +50,9 @@ function WorkspaceBreadcrumb({ cwd, picker }: { cwd: string | null; picker?: Rea
             aria-expanded={changesOpen}
             title={changeCount ? `${branch} · ${changeCount}` : branch}
             className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={openChanges}
+            onClick={() =>
+              changesOpen ? panel.toggle() : panel.open({ kind: "changes" })
+            }
           >
             <span className="truncate">{branch}</span>
             {changedFiles !== null && changedFiles > 0 && (

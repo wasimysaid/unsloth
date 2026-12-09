@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import { MarkdownPreview } from "@/components/markdown/markdown-preview";
-import {
-  PanelIconButton,
-  PANEL_STRIP_BUTTON,
-} from "@/components/panel-tabs";
-import { useWorkspacePaneControls } from "@/components/workspace-pane";
+import { PanelIconButton } from "@/components/panel-tabs";
 import { attachmentTextLanguage } from "@/features/chat";
 import { languageDisplayName } from "@/components/assistant-ui/code-plugin";
 import { cn } from "@/lib/utils";
@@ -27,40 +23,18 @@ import {
 } from "lucide-react";
 import {
   type RefObject,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { CodingPanels } from "./coding-panels-context";
+import type { PanelView } from "./panel-controller";
 import type { ProjectEntry, ProjectFiles } from "./project-files";
 import { ProjectFileIcon } from "./project-file-icons";
 import { ProjectSource } from "./project-source";
 import { projectName } from "./project-name";
 
-export function ProjectFilesButton() {
-  const panels = useContext(CodingPanels);
-  const controls = useWorkspacePaneControls();
-  return (
-    <PanelIconButton
-      label={
-        panels.hasProject
-          ? "Open project files"
-          : "Choose a project folder to browse files"
-      }
-      disabled={!panels.hasProject}
-      className={cn(
-        PANEL_STRIP_BUTTON,
-        panels.filesOpen && "bg-chat-icon-bg-hover",
-      )}
-      onClick={panels.filesOpen ? controls.close : panels.openFiles}
-    >
-      <FolderCode className="size-icon" strokeWidth={1.75} />
-    </PanelIconButton>
-  );
-}
 const sizeText = (size: number) =>
   size < 1024
     ? `${size} B`
@@ -541,3 +515,16 @@ export function ProjectFilesPanel({ files }: { files: ProjectFiles }) {
     </div>
   );
 }
+
+export const filePanel: PanelView<"file"> = {
+  title: (tab) => tab.path?.split("/").at(-1) ?? "Files",
+  icon: (tab) =>
+    tab.path ? (
+      <ProjectFileIcon path={tab.path} />
+    ) : (
+      <FolderCode className="size-3.5 shrink-0" />
+    ),
+  keepMounted: true,
+  Body: ({ host }) =>
+    host.files ? <ProjectFilesPanel files={host.files} /> : null,
+};

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ChevronDown, ListChecks, LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { ComposerDecision } from "./composer-decision";
+import type { DecisionView } from "./composer-decisions";
 import { ModelTargetPicker } from "./model-target-picker";
 import {
   type CodingTarget,
@@ -207,3 +208,8 @@ function PlanDecisionChoices({
     prompt
   );
 }
+
+export const planDecision: DecisionView<"plan"> = {
+  Component: PlanDecisionPrompt,
+  ownsInput: false,
+};

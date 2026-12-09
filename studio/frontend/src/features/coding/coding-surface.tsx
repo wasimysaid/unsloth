@@ -3,7 +3,6 @@
 
 import { ContextUsageBar, useExternalProvidersStore } from "@/features/chat";
 import { createPortal } from "react-dom";
-import { CodingPanels } from "./coding-panels-context";
 import { CodingLayoutHosts } from "./coding-layout-context";
 import { codingContextUsage } from "./context-usage";
 import { Button } from "@/components/ui/button";
@@ -23,10 +22,9 @@ import {
 } from "react";
 import { watchAnswerFocus } from "./answer-focus";
 import { codingModelApi, createCodingRunApi } from "./api";
-import type { ChildView } from "./child-view";
 import { CodingComposer } from "./coding-composer";
 import { CommandFeedback, ComposerFooter } from "./composer-footer";
-import { GoalSummary } from "./goal-summary";
+import { DockStrips } from "./dock-strips";
 import { HistoryEdge } from "./history-edge";
 import {
   createHistoryScroll,
@@ -41,8 +39,11 @@ import { ProjectOverlapDialog } from "./project-overlap-dialog";
 import { QuestionChip } from "./question-card";
 import { questionsNeedingAttention } from "./question-flow";
 import { CodingRecoveryControls } from "./recovery-controls";
+import { useCodingPanel } from "./panel-controller";
+import { StatusCard } from "./status-card";
 import { codingRunAdapter } from "./run-runtime";
 import {
+  type CodingRun,
   type CodingRunState,
   codingCanEdit,
   codingRunCompletion,
@@ -256,9 +257,10 @@ export function CodingSurface({
   autoSend = false,
   onAutoSent,
   onConfigured,
-  onChildView,
+  onRun,
 }: {
-  onChildView: (view: ChildView | null) => void;
+  /** The open conversation's run, for surfaces outside this one. */
+  onRun: (run: CodingRun | null) => void;
   conversationId: string | null;
   conversationGeneration?: number;
   cwd?: string | null;
@@ -290,14 +292,14 @@ export function CodingSurface({
     );
   });
   useEffect(() => {
-    onChildView(run?.childView ?? null);
-    return () => onChildView(null);
-  }, [run, onChildView]);
+    onRun(run);
+    return () => onRun(null);
+  }, [run, onRun]);
   const state = useSyncExternalStore(
     run?.subscribe ?? (() => () => {}),
     run?.getSnapshot ?? (() => null),
   );
-  const { refreshGit } = useContext(CodingPanels);
+  const { refreshGit } = useCodingPanel();
   const requestId = state?.native?.active_request;
   const priorRequest = useRef(requestId);
   useEffect(() => {
@@ -433,14 +435,6 @@ export function CodingSurface({
         if (item.kind === "tool" && item.child)
           placed.add(`child:${item.child.handle}:${item.child.attempt}`);
   }
-  const showGoal = Boolean(
-    state &&
-      run &&
-      (state.native?.goal ||
-        state.goalNotice ||
-        state.goalChanging ||
-        state.reconcilingGoal),
-  );
   // The live tail already shows activity; otherwise a quiet working line does.
   const tail = blocks.at(-1);
   const tailStreaming =
@@ -571,6 +565,15 @@ export function CodingSurface({
         ) : (
           <>
             <div className="relative flex min-h-0 min-w-0 flex-1 gap-3 px-3 sm:px-6">
+              {run && state && conversationId && (
+                <div className="pointer-events-none absolute top-3 right-3 z-10 sm:right-6">
+                  <StatusCard
+                    conversationId={conversationId}
+                    state={state}
+                    run={run}
+                  />
+                </div>
+              )}
               <section
                 ref={viewport}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:outline-none"
@@ -727,9 +730,7 @@ export function CodingSurface({
               aria-label="Prompt and request status"
             >
               <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2">
-                {showGoal && state && run && (
-                  <GoalSummary state={state} run={run} />
-                )}
+                {state && run && <DockStrips state={state} run={run} />}
                 {composer}
                 {state && (
                   <output

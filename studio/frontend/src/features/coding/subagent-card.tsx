@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import { ArrowUpRight, Bot, LoaderCircle } from "lucide-react";
-import { useContext, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import {
   type ChildAttempt,
   type ChildIdentity,
@@ -10,7 +10,7 @@ import {
   sameChild,
 } from "./child-types";
 import type { ChildView } from "./child-view";
-import { CodingPanels } from "./coding-panels-context";
+import { useCodingPanel } from "./panel-controller";
 import type { CodingRow } from "./run-types";
 
 const statusLabel: Partial<Record<ChildStatus, string>> = {
@@ -37,8 +37,8 @@ function SubagentLine({
   view: ChildView | null;
   open: boolean;
 }) {
-  const panels = useContext(CodingPanels);
-  const expanded = Boolean(panels.subagentsOpen && open);
+  const panel = useCodingPanel();
+  const expanded = Boolean(panel.shown?.kind === "agent" && open);
   const running = status === "queued" || status === "running";
   const problem = statusLabel[status];
   const inspectable = Boolean(identity && view);
@@ -56,10 +56,7 @@ function SubagentLine({
       aria-label={`Agent ${description}${problem ? ` · ${problem}` : running ? " · running" : ""}`}
       disabled={!inspectable}
       onClick={() => {
-        if (identity) {
-          panels.openSubagents();
-          void view?.open(identity);
-        }
+        if (identity) panel.open({ kind: "agent", child: identity });
       }}
       className={`group/agent flex h-7.5 w-full min-w-0 items-center gap-1.5 rounded-md pr-1.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default ${problem ? "text-destructive" : expanded ? "text-foreground" : "text-muted-foreground enabled:hover:text-foreground"} ${expanded ? "coding-wash-faint" : ""}`}
     >

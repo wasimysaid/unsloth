@@ -111,13 +111,9 @@ const composer = loadWithStubs<typeof Composer>(
     "@/hooks/use-composer-pill-fit": { useComposerPillFit: () => ({}) },
     "./terminal-permission-pill": { TerminalPermissionPill: () => null },
     ...followUpControls,
-    "./pending-approval": { PendingApproval: () => null },
-    "./plan-decision": { PlanDecisionPrompt: () => null },
-      "./question-card": {
-        QuestionPrompt: () => null, QuestionAnswerInput: () => null,
-        QuestionAnswerButton: () => null, useQuestionWizard: () => null,
-      },
-      "./question-flow": questionFlow,
+    "./composer-decisions": { ComposerDecisionHost: () => null, decisionOwnsInput: () => false },
+      "./composer-toolbar": { composerToolbarChips: [] },
+      "./workspace-model": { composerDecision: () => null },
     "./pending-submission": pendingSubmission,
       "./run-runtime": runRuntime,
     "./run-session": runSession,
@@ -542,7 +538,7 @@ for (const ownerGeneration of [1, 2, 100]) {
     };
     const surface = loadWithStubs<{
       CodingSurface: (props: {
-        onChildView: (view: unknown) => void;
+        onRun: (run: unknown) => void;
         conversationId: string;
         conversationGeneration?: number;
         runtimeStatus: CodingRuntimeStatus | null;
@@ -554,7 +550,7 @@ for (const ownerGeneration of [1, 2, 100]) {
       "react-dom": { createPortal: () => null },
       "@/features/chat": { ContextUsageBar: "context-usage", useExternalProvidersStore: () => true },
       "./model-selection": modelSelection,
-      "./coding-panels-context": { CodingPanels: { current: { refreshGit: () => {} } } },
+      "./panel-controller": { useCodingPanel: () => ({ refreshGit: () => {} }) },
       "./coding-layout-context": { CodingLayoutHosts: { current: { contextUsage: null } } },
       "./context-usage": { codingContextUsage: () => ({}) },
       "react/jsx-runtime": stubJsxRuntime(),
@@ -612,7 +608,8 @@ for (const ownerGeneration of [1, 2, 100]) {
       "./question-card": { QuestionChip: "question-card" },
       "./question-flow": questionFlow,
       "./plan-card": { PlanCard: "plan-card" },
-      "./goal-summary": { GoalSummary: "goal-summary" },
+      "./dock-strips": { DockStrips: "dock-strips" },
+      "./status-card": { StatusCard: "status-card" },
       "./run-runtime": { codingRunAdapter: () => ({}) },
       "./run-session": {
         createCodingRun: (
@@ -655,7 +652,7 @@ for (const ownerGeneration of [1, 2, 100]) {
       refIndex = 0;
       effectIndex = 0;
       return surface.CodingSurface({
-        onChildView: () => {},
+        onRun: () => {},
         conversationId: "saved",
         conversationGeneration: ownerGeneration,
         runtimeStatus,
@@ -743,7 +740,7 @@ for (const ownerGeneration of [1, 2, 100]) {
     effects.length = 0;
     stateIndex = refIndex = effectIndex = 0;
     const unfenced = surface.CodingSurface({
-      onChildView: () => {},
+      onRun: () => {},
       conversationId: "saved",
       runtimeStatus: running(ownerGeneration + 1),
       draft: codingInput.createInputDraft(),

@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { NativePlan } from "../src/features/coding/plan-types.ts";
+import type { QuestionAnswerForm } from "../src/features/coding/run-session.ts";
+import type {
+  CodingRow,
+  NativeGoal,
+  NativeUserRequest,
+} from "../src/features/coding/run-types.ts";
+import {
+  type WorkspaceSources,
+  chatStatus,
+  deriveWorkspace,
+  goalActions,
+  panelTabId,
+  toContextUsage,
+  toGitSummary,
+} from "../src/features/coding/workspace-model.ts";
+import { childAttempt, runState } from "./helpers/coding-fixtures.ts";
+
+function workspace(sources: Partial<WorkspaceSources> = {}) {
+  return deriveWorkspace({
+    conversationId: "chat",
+    run: runState(),
+    children: [],
+    git: null,
+    finishedUnread: false,
+    ...sources,
+  });
+}
+
+const shellApproval: NativeUserRequest = {
+  id: "ur-1",
+  approval: {
+    tool: "shell",
+    cwd: "/project",
+    reason: "Run the tests",
+    input: { command: "pytest -q" },
+  },
+  questions: [
+    {
+      id: "q-1",
+      prompt: "Allow?",
+      allow_multiple: false,
+      options: [
+        { label: "Approve", description: "" },
+        { label: "Deny", description: "" },
+      ],
+    },
+  ],
+};
+const target = (userRequest: string) => ({
+  subscription: "s",
+  request_id: "r1",
+  user_request_id: userRequest,
+});
+const form = (
+  question: NativeUserRequest,
+  status: QuestionAnswerForm["status"] = "waiting",
+): QuestionAnswerForm => ({
+  target: target(question.id),
+  question,
+  answers: [],
+  status,
+  error: null,
+});
+const plan = (status: NativePlan["status"]): NativePlan => ({
+  id: "plan-1",
+  name: "Resume downloads",
+  path: "/plans/p.md",
+  markdown: "# Resume downloads",
+  status,
+  revision: "rev",
+});
+const goal = (overrides: Partial<NativeGoal>): NativeGoal => ({
+  id: "goal-1",
+  objective: "Make downloads resume",
+  phase: "active",
+  cause: "user",
+  reason: null,
+  review_gap: null,
+  work_turns: 3,
+  started_at: "2026-12-01T10:00:00Z",
+  completion: null,
+  ...overrides,
+});
+const statusReport = (output: string, request = "r1"): CodingRow => ({
+  id: `row-${output.length}`,
+  kind: "tool",
+  request_id: request,
+  tool: {
+    invocation_id: "i",
+    call_id: "c",
+    request_id: request,
+    name: "update_status",
+    title: "Update status",
+    status: "completed",
+    output,
+    clipped: false,
+    quiet: true,
+    row_group: null,
+  },
+});
+
+test("a chat needing the user outranks running work, and running outranks an unread finish", () => {
+  const approval = { kind: "approval", from: "main" } as const;
+  assert.equal(
+    chatStatus({ waits: [approval], running: true, finishedUnread: true }).kind,
+    "waiting",
+  );
+  assert.equal(
+    chatStatus({ waits: [], running: true, finishedUnread: true }).kind,
+    "running",
+  );
+  assert.equal(
+    chatStatus({ waits: [], running: false, finishedUnread: true }).kind,
+    "done_unread",
+  );
+  assert.equal(
+    chatStatus({ waits: [], running: false, finishedUnread: false }).kind,
+    "idle",
+  );
+});
+
+test("a running request shows a working pill with running agents and task progress", () => {
+  const view = workspace({
+    run: runState(
+      {
+        rows: [
+          statusReport(
+            "Status updated (3 items):\n1. [x] Find it\n2. [>] Fix it\n3. [ ] Test it",
+          ),
+        ],
+      },
+      {
+        active_request: "r1",
+        requests: [{ id: "r1", status: "running", submission_key: null }],
+      },
+    ),
+    children: [
+      childAttempt("a", {
+        presentation: {
+          agent_id: "a",
+          attempt: 1,
+          agent: "Explore",
+          description: "Look around",
+          status: "running",
+        },
+      }),
+      childAttempt("b", { status: "completed" }),
+    ],
+    git: toGitSummary(
+      {
+        checkout: "/project",
+        branch: "feat/x",
+        head: "abc",
+        base: null,
+        id: null,
+      },
+      2,
+    ),
+  });
+  assert.equal(view.status.kind, "running");
+  assert.deepEqual(view.pill, {
+    kind: "working",
+    branch: {
+      name: "feat/x",
+      changedFiles: 2,
+      additions: null,
+      deletions: null,
+    },
+    runningAgents: 1,
+    tasks: { done: 1, total: 3 },
+  });
+  assert.deepEqual(
+    view.subagents.map((agent) => [agent.name, agent.status]),
+    [
+      ["Explore", "running"],
+      ["Agent", "done"],
+    ],
+  );
+});
+
+test("a pending shell approval owns the composer and makes the chat wait on the main agent", () => {
+  const view = workspace({
+    run: runState(
+      { answerForms: [form(shellApproval)] },
+      {
+        active_request: "r1",
+        pending_user_request: true,
+        user_request: shellApproval,
+        plan: plan("review_pending"),
+      },
+    ),
+  });
+  assert.equal(view.decision?.kind, "approval");
+  if (view.decision?.kind === "approval") {
+    assert.equal(view.decision.approval.kind, "command");
+    assert.equal(
+      view.decision.approval.kind === "command" &&
+        view.decision.approval.command,
+      "pytest -q",
+    );
+    assert.equal(
+      view.decision.approval.effect,
+      null,
+      "effect is not on the wire",
+    );
+    assert.equal(view.decision.approval.outsideProject, null);
+  }
+  assert.deepEqual(view.status, {
+    kind: "waiting",
+    reasons: [
+      { kind: "approval", from: "main" },
+      { kind: "plan", from: "main" },
+    ],
+  });
+  assert.equal(view.pill.kind, "waiting");
+});
+
+test("an answered approval leaves the composer empty rather than falling through to the plan", () => {
+  const view = workspace({
+    run: runState(
+      { answerForms: [form(shellApproval, "accepted")] },
+      {
+        active_request: "r1",
+        user_request: shellApproval,
+        plan: plan("review_pending"),
+      },
+    ),
+  });
+  assert.equal(view.decision, null);
+});
+
+test("a non-shell tool approval keeps its raw input", () => {
+  const request: NativeUserRequest = {
+    ...shellApproval,
+    approval: {
+      tool: "write",
+      cwd: "/p",
+      reason: "",
+      input: { path: "a", text: "b" },
+    },
+  };
+  const view = workspace({
+    run: runState(
+      { answerForms: [form(request)] },
+      { active_request: "r1", user_request: request },
+    ),
+  });
+  assert.equal(
+    view.decision?.kind === "approval" && view.decision.approval.kind,
+    "tool",
+  );
+});
+
+test("an open question asks in the composer before a plan decision", () => {
+  const question: NativeUserRequest = {
+    id: "ur-2",
+    questions: [
+      { id: "q", prompt: "Which?", allow_multiple: false, options: [] },
+    ],
+  };
+  const view = workspace({
+    run: runState(
+      { answerForms: [form(question)] },
+      {
+        active_request: "r1",
+        user_request: question,
+        plan: plan("review_pending"),
+      },
+    ),
+  });
+  assert.equal(view.decision?.kind, "question");
+  assert.equal(
+    view.status.kind === "waiting" && view.status.reasons[0].kind,
+    "question",
+  );
+});
+
+test("a plan awaiting review is a composer decision; a plan being built is a strip", () => {
+  for (const status of ["review_pending", "saved_stopped"] as const) {
+    const view = workspace({ run: runState({}, { plan: plan(status) }) });
+    assert.equal(view.decision?.kind, "plan", status);
+    assert.equal(view.strips.length, 0, status);
+  }
+  for (const status of ["accepted", "implementing"] as const) {
+    const view = workspace({ run: runState({}, { plan: plan(status) }) });
+    assert.equal(view.decision, null, status);
+    assert.deepEqual(
+      view.strips.map((strip) => strip.kind),
+      ["plan"],
+      status,
+    );
+  }
+  const view = workspace({
+    run: runState({}, { plan: plan("review_pending") }),
+  });
+  assert.equal(view.plan?.version, null, "version is not on the wire");
+  assert.equal(view.plan?.steps, null, "steps are not on the wire");
+});
+
+test("a blocked goal waits on the user with its reason and no invented fix", () => {
+  const view = workspace({
+    run: runState(
+      {},
+      { goal: goal({ phase: "blocked", reason: "Needs a token" }) },
+    ),
+  });
+  assert.deepEqual(view.pill, {
+    kind: "goal_blocked",
+    reason: "Needs a token",
+    branch: null,
+  });
+  assert.equal(view.goal?.status, "blocked");
+  if (view.goal?.status === "blocked") {
+    assert.equal(view.goal.suggestedFix, null);
+    assert.equal(view.goal.checks, null, "live checks are not on the wire");
+  }
+  assert.equal(view.goal?.doneWhen, null);
+  assert.equal(view.goal?.maxTurns, null);
+  assert.deepEqual(
+    view.strips.map((strip) => strip.kind),
+    ["goal"],
+  );
+});
+
+test("a goal is verified only with the reviewer's checklist", () => {
+  const verified = workspace({
+    run: runState(
+      {},
+      {
+        goal: goal({
+          phase: "complete",
+          completion: {
+            checklist: [{ requirement: "Tests pass", evidence: "12 passed" }],
+            limitations: null,
+            completed_at: "2026-12-01T11:00:00Z",
+          },
+        }),
+      },
+    ),
+  }).goal;
+  assert.equal(verified?.status, "verified");
+  if (verified?.status === "verified")
+    assert.deepEqual(verified.checks, [
+      { text: "Tests pass", status: "met", evidence: "12 passed" },
+    ]);
+  assert.equal(
+    workspace({ run: runState({}, { goal: goal({ phase: "complete" }) }) }).goal
+      ?.status,
+    "unverified",
+  );
+  const restarted = workspace({
+    run: runState({}, { goal: goal({ cause: "restart" }) }),
+  }).goal;
+  assert.equal(restarted?.status === "paused" && restarted.interrupted, true);
+  const cleared = workspace({
+    run: runState({}, { goal: goal({ phase: "cleared" }) }),
+  });
+  assert.equal(cleared.goal, null);
+});
+
+test("goal actions list only what native admits right now", () => {
+  const controls = {
+    revision: "1",
+    actions: [
+      { action: "pause" as const, admitted: true, reason: null },
+      { action: "clear" as const, admitted: false, reason: "busy" },
+    ],
+  };
+  assert.deepEqual(goalActions(runState({}, { goal_controls: controls })), [
+    "pause",
+  ]);
+  assert.deepEqual(
+    goalActions(
+      runState({ goalChanging: "pause" }, { goal_controls: controls }),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    goalActions(
+      runState({ connection: "disconnected" }, { goal_controls: controls }),
+    ),
+    [],
+  );
+});
+
+test("a turn that completed while watched shows finished; otherwise the chat is idle", () => {
+  const requests = [
+    { id: "r1", status: "completed" as const, submission_key: null },
+  ];
+  assert.equal(
+    workspace({
+      run: runState(
+        { completion: { request_id: "r1", stop_reason: "end", error: null } },
+        { requests },
+      ),
+    }).pill.kind,
+    "finished",
+  );
+  assert.equal(
+    workspace({ run: runState({}, { requests }) }).pill.kind,
+    "idle",
+  );
+  assert.equal(
+    workspace({ run: runState({}, { requests }), finishedUnread: true }).status
+      .kind,
+    "done_unread",
+  );
+});
+
+test("subagents restored as running from history are not shown as running", () => {
+  const view = workspace({
+    children: [
+      childAttempt("a", { historical: true }),
+      childAttempt("b", { status: "deadline" }),
+    ],
+  });
+  assert.deepEqual(
+    view.subagents.map((agent) => agent.status),
+    ["unknown", "failed"],
+  );
+  assert.equal(view.status.kind, "idle");
+  assert.equal(view.subagents[0].startedAt, null);
+  assert.equal(view.subagents[0].permissions, null);
+});
+
+test("unknown usage and line counts stay unknown, never zero", () => {
+  assert.equal(toContextUsage(null), null);
+  assert.equal(
+    toContextUsage({
+      stale: false,
+      context_window: null,
+      prompt_tokens: null,
+      request_usage: null,
+    } as never),
+    null,
+  );
+  const usage = toContextUsage({
+    stale: false,
+    context_window: 1000,
+    prompt_tokens: { used_prompt_tokens: 900, provider_confirmed: true },
+  } as never);
+  assert.deepEqual(usage, {
+    used: 900,
+    window: 1000,
+    percent: 90,
+    estimated: false,
+    high: true,
+  });
+  const git = toGitSummary(
+    { checkout: "/p", branch: null, head: "0123456789", base: null, id: "w" },
+    null,
+  );
+  assert.deepEqual(git, {
+    branch: "01234567",
+    changedFiles: null,
+    additions: null,
+    deletions: null,
+    baseBranch: null,
+    worktree: true,
+  });
+});
+
+test("tasks are unknown while reading earlier history", () => {
+  const rows = [statusReport("Status updated (1 items):\n1. [>] Fix it")];
+  assert.equal(workspace({ run: runState({ rows }) }).todos?.items.length, 1);
+  assert.equal(
+    workspace({ run: runState({ rows, viewingEarlier: true }) }).todos,
+    null,
+  );
+});
+
+test("a file or agent opens in one tab; each New tab is its own", () => {
+  assert.equal(
+    panelTabId({ kind: "file", path: "a.ts", line: 4 }),
+    panelTabId({ kind: "file", path: "a.ts", line: null }),
+    "revealing a line reuses the file's tab",
+  );
+  assert.notEqual(
+    panelTabId({ kind: "agent", child: { handle: "h", attempt: 1 } }),
+    panelTabId({ kind: "agent", child: { handle: "h", attempt: 2 } }),
+  );
+  assert.notEqual(
+    panelTabId({ kind: "new", id: "1" }),
+    panelTabId({ kind: "new", id: "2" }),
+  );
+  assert.equal(
+    panelTabId({ kind: "changes" }),
+    panelTabId({ kind: "changes" }),
+  );
+});

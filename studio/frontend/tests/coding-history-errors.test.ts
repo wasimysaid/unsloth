@@ -187,7 +187,7 @@ test("main history ignores unrelated run errors and retains paging recovery afte
       "react-dom": { createPortal: () => null },
       "@/features/chat": { ContextUsageBar: "context-usage", useExternalProvidersStore: () => true },
       "./model-selection": modelSelection,
-      "./coding-panels-context": { CodingPanels: { current: { refreshGit: () => {} } } },
+      "./panel-controller": { useCodingPanel: () => ({ refreshGit: () => {} }) },
       "./coding-layout-context": { CodingLayoutHosts: { current: { contextUsage: null } } },
       "./context-usage": { codingContextUsage: () => ({}) },
       react: {
@@ -232,7 +232,8 @@ test("main history ignores unrelated run errors and retains paging recovery afte
         CommandFeedback: "command-feedback",
         ComposerFooter: "footer",
       },
-      "./goal-summary": { GoalSummary: "goal" },
+      "./dock-strips": { DockStrips: "dock-strips" },
+      "./status-card": { StatusCard: "status-card" },
       "./history-edge": edge,
       "./history-scroll": historyScroll,
       "./coding-model-selector": { CodingModelSelector: "model-picker" },
@@ -263,7 +264,7 @@ test("main history ignores unrelated run errors and retains paging recovery afte
   const render = () => {
     stateIndex = refIndex = 0;
     return surface.CodingSurface({
-      onChildView: () => {},
+      onRun: () => {},
       conversationId: "history",
       conversationGeneration: 1,
       runtimeStatus: null,
