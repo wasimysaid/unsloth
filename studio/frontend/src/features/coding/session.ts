@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import { toast } from "sonner";
 import type { PermissionMode } from "../chat/stores/chat-runtime-store";
 import { parseCodingCommand } from "./command-types.ts";
 import { type CodingInputDraft, createInputDraft } from "./input.ts";
@@ -258,6 +259,10 @@ export function createCodingSession(
         return result.code;
       throw new Error(result.message);
     }
+    if (result.unreferencedHead)
+      toast(
+        `The removed worktree's last commit, ${result.unreferencedHead.slice(0, 12)}, is on no branch. Keep it with git branch <name> ${result.unreferencedHead.slice(0, 12)}.`,
+      );
     if (state.active?.id === id) startNew(false);
     update({
       conversations: state.conversations.filter((item) => item.id !== id),

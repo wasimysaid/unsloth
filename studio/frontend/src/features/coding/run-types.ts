@@ -207,6 +207,8 @@ export interface PermissionsReply {
   terminal: PermissionMode | null;
   edits: "ask" | "allow" | null;
   allow_edits_until_goal_ends: boolean | null;
+  /** Sent once, when the plugin could not read or save this chat's permissions. */
+  notice?: string;
 }
 export interface NativeState {
   /** `updated_at`: RFC 3339 time of the newest saved entry, or null. */

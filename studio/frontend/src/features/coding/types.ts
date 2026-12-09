@@ -47,11 +47,14 @@ export interface CodingChatGit {
   worktree: boolean;
 }
 
-/** The Git plugin's refusal to remove a worktree; the chat is kept. */
 /** `ok` once the harness deleted the chat's history, or found it already gone.
  * Refusals: `uncommitted_changes` (its worktree), `busy` (open in another process). */
 export type CodingChatDeletion =
-  | { ok: true }
+  | {
+      ok: true;
+      /** The removed detached worktree's commit that no branch or tag holds. */
+      unreferencedHead?: string;
+    }
   | { ok: false; code: string; message: string };
 
 export interface CodingProjectDirectory {

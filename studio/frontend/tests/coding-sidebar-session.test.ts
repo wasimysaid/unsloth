@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { toast } from "sonner";
 import type * as Coding from "../src/features/coding/api.ts";
 import * as codingErrors from "../src/features/coding/errors.ts";
 import { consumeCodingEvents } from "../src/features/coding/events.ts";
@@ -358,10 +359,20 @@ test("deleting the open chat leaves a blank chat and drops it from the list; unc
     /The worktree is locked\./,
   );
 
-  fake.answerDeletion({ ok: true });
+  fake.answerDeletion({ ok: true, unreferencedHead: "0123456789abcdef0123" });
   assert.equal(
     await session.deleteChat("a", { removeWorktree: true, discard: true }),
     "deleted",
+  );
+  assert.ok(
+    toast
+      .getHistory()
+      .some(
+        (item) =>
+          "title" in item &&
+          String(item.title).includes("0123456789ab, is on no branch"),
+      ),
+    "the person learns the removed worktree left a commit on no branch",
   );
   await settle();
   assert.equal(session.getSnapshot().active, null);
