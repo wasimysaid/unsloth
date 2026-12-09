@@ -24,6 +24,8 @@ test("the branch control and panel share an in-flight comparison and a later ref
           files: [],
           base: "123",
           total: 0,
+          additions: 0,
+          deletions: 0,
           next_offset: null,
         }),
       };
@@ -61,6 +63,8 @@ test("a clipped patch is rejected and its rename and untracked selectors reach G
       status: "renamed",
       path: "next",
       old_path: "before",
+      additions: 0,
+      deletions: 0,
     }),
     /incomplete/,
   );
@@ -79,6 +83,8 @@ test("an unrelated worktree result cannot navigate the active conversation", asy
           head: "abc",
           branch: "mimir/another-task",
           base: "abc",
+          base_branch: "main",
+          linked_worktree: true,
         }),
       };
     },

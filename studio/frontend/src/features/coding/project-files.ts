@@ -345,3 +345,40 @@ export function createProjectFiles(root: string, api: ProjectFilesApi) {
   };
 }
 export type ProjectFiles = ReturnType<typeof createProjectFiles>;
+
+/** A tree of just these file paths: each file under its folders, folders first, by name. */
+export function changedTreeRows(
+  paths: readonly string[],
+): { entry: ProjectEntry; depth: number }[] {
+  type Folder = { folders: Map<string, Folder>; files: string[] };
+  const root: Folder = { folders: new Map(), files: [] };
+  for (const path of paths) {
+    const parts = path.split("/");
+    let folder = root;
+    for (const part of parts.slice(0, -1)) {
+      let next = folder.folders.get(part);
+      if (!next) {
+        next = { folders: new Map(), files: [] };
+        folder.folders.set(part, next);
+      }
+      folder = next;
+    }
+    folder.files.push(path);
+  }
+  const rows: { entry: ProjectEntry; depth: number }[] = [];
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  const visit = (folder: Folder, prefix: string, depth: number) => {
+    for (const name of [...folder.folders.keys()].sort(byName)) {
+      const path = prefix + name;
+      rows.push({ entry: { name, path, kind: "directory" }, depth });
+      visit(folder.folders.get(name) as Folder, `${path}/`, depth + 1);
+    }
+    for (const path of [...folder.files].sort(byName))
+      rows.push({
+        entry: { name: path.slice(prefix.length), path, kind: "file" },
+        depth,
+      });
+  };
+  visit(root, "", 0);
+  return rows;
+}

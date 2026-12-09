@@ -525,6 +525,35 @@ content remains explicitly labelled; section navigation cannot recover content
 that the native public profile did not supply. Expanding a report is a reading
 request, not a request to follow its growth. See #253 below.
 
+## Files and Changes in the side panel
+
+Both tabs read Git through the `git-workspace` plugin command. The panel host
+reads the checkout and the default comparison (`task` for a plugin worktree,
+else `uncommitted`) once per settled turn and hands that listing to every
+surface; only the other comparison is read by the Changes tab itself.
+
+Files keeps the project viewer with the tree on its right. A changed file gets
+a File/Diff toggle and a green gutter mark on the lines its diff adds; a deleted
+file shows only its diff. The tree's "Changed · n" scope lists just the changed
+files under their folders, with the status letter from `fileStatus`. Picking
+lines (the line numbers, Shift with the arrow keys, or a text drag) offers
+"Add to chat" (Cmd or Ctrl+L) and "Ask". Both append an `@path:44-46` reference to
+the composer draft; Ask leaves focus in the composer. Lines picked only on the
+removed side are written as removed lines. A file tab opened with a line pages
+to that line and centres it. The pulsing "being written" dot has no data yet:
+the run state carries no target path for a running edit.
+
+Changes shows "branch into base branch", the file count and `+/−` totals, one
+row per file and the unified diff of the open row, which takes the same line
+picking. The commit box offers only the actions `capabilities` admits:
+Commit, Commit and push, Commit and open PR, Amend last commit. The first is the
+primary button (Cmd or Ctrl+Enter), the rest sit in its menu, and a flow stops at
+the first refusal and shows the plugin's message. The write-from-diff button
+shows only while the conversation uses a Studio local model and no request is
+running; `POST /api/coding/conversations/{id}/commit-message` drafts a title
+and body from a bounded diff with that model, outside the conversation, and an
+`unavailable` reply hides the button until the model changes.
+
 ## Next-request model picker (#244)
 
 The composer bottom-right trigger (model name, muted effort) opens a compact

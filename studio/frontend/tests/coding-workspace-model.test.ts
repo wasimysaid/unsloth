@@ -157,9 +157,11 @@ test("a running request shows a working pill with running agents and task progre
         branch: "feat/x",
         head: "abc",
         base: null,
+        base_branch: null,
         id: null,
+        linked_worktree: false,
       },
-      2,
+      { total: 2, additions: 30, deletions: 4 },
     ),
   });
   assert.equal(view.status.kind, "running");
@@ -168,8 +170,8 @@ test("a running request shows a working pill with running agents and task progre
     branch: {
       name: "feat/x",
       changedFiles: 2,
-      additions: null,
-      deletions: null,
+      additions: 30,
+      deletions: 4,
     },
     runningAgents: 1,
     tasks: { done: 1, total: 3 },
@@ -452,15 +454,24 @@ test("unknown usage and line counts stay unknown, never zero", () => {
     high: true,
   });
   const git = toGitSummary(
-    { checkout: "/p", branch: null, head: "0123456789", base: null, id: "w" },
-    null,
+    {
+      checkout: "/p",
+      branch: null,
+      head: "0123456789",
+      base: null,
+      base_branch: "main",
+      id: "w",
+      linked_worktree: true,
+    },
+    // Git leaves totals uncounted past 200 untracked files.
+    { total: 240, additions: null, deletions: null },
   );
   assert.deepEqual(git, {
     branch: "01234567",
-    changedFiles: null,
+    changedFiles: 240,
     additions: null,
     deletions: null,
-    baseBranch: null,
+    baseBranch: "main",
     worktree: true,
   });
 });
