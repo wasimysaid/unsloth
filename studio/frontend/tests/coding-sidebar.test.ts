@@ -317,7 +317,7 @@ test("running and waiting subagents hang under their chat; finished ones fold in
     model: null,
     tokens: null,
     elapsedMs: 38_000,
-    permissions: null,
+    readOnly: false,
   });
   const activity: Record<string, ChatActivity> = {
     a: {

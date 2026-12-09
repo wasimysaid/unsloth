@@ -93,8 +93,8 @@ export interface Subagent {
   model: string | null;
   tokens: number | null;
   elapsedMs: number | null;
-  /** Permission profile label ("Read-only"); not on the wire yet. */
-  permissions: string | null;
+  /** The harness says its tools cannot change the workspace; false when it can or when unknown. */
+  readOnly: boolean;
 }
 
 const failedChild = new Set(["failed", "deadline", "interrupted"]);
@@ -125,7 +125,7 @@ export function toSubagent(child: ChildAttempt): Subagent {
     // Zero is what Mimir reports for a run it has not measured, such as one restored after a restart.
     tokens: presentation?.tokens || null,
     elapsedMs: presentation?.elapsed_ms || null,
-    permissions: null,
+    readOnly: child.can_modify_workspace === false,
   };
 }
 
@@ -215,7 +215,7 @@ export const summarySubagents = (summary: ConversationSummary): Subagent[] => {
       model: null,
       tokens: null,
       elapsedMs: null,
-      permissions: null,
+      readOnly: false,
     }),
   );
   return withWaits(tellApart(agents, agents), summary.waiting);

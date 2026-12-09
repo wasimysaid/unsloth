@@ -398,7 +398,8 @@ the status card's waiting rows, a compact sidebar row) read `agentTitle`
 The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 <chat>" with the chat's current name, Stop, more actions), chips for status
 (Waiting on you while one of its requests is pending) with running time, model,
-permissions and tokens (each hidden while unknown), the parent's task as a
+"Read-only" (only when the harness reports `can_modify_workspace: false`) and
+tokens (each hidden while unknown), the parent's task as a
 quote (the brief's Objective; "Show the whole brief" reveals the rest), the
 agent's own transcript in the main transcript's groups, a working line from its
 activity, its retained final report or error, and a small composer. Stop and the

@@ -91,7 +91,7 @@ function agent(
     model: null,
     tokens: null,
     elapsedMs: 38_000,
-    permissions: null,
+    readOnly: false,
   };
 }
 

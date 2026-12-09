@@ -37,6 +37,8 @@ export interface ChildAttempt extends ChildIdentity {
   /** The attempt's latest activity line from the harness; null until it reports one. */
   activity?: string | null;
   background?: boolean;
+  /** False when every tool it was given is read-only; null when the harness does not know. */
+  can_modify_workspace?: boolean | null;
   presentation?: ChildPresentation | null;
   oversized?: boolean;
   clipped?: boolean;

@@ -626,7 +626,21 @@ test("subagents restored as running from history are not shown as running", () =
     ["unknown", "failed"],
   );
   assert.equal(view.status.kind, "idle");
-  assert.equal(view.subagents[0].permissions, null);
+});
+
+test("a subagent reads as read-only only when the harness says it cannot change the workspace", () => {
+  const view = workspace({
+    children: [
+      childAttempt("a", { can_modify_workspace: false }),
+      childAttempt("b", { can_modify_workspace: true }),
+      childAttempt("c", { can_modify_workspace: null }),
+      childAttempt("d"),
+    ],
+  });
+  assert.deepEqual(
+    view.subagents.map((agent) => agent.readOnly),
+    [true, false, false, false],
+  );
 });
 
 test("unknown usage and line counts stay unknown, never zero", () => {
