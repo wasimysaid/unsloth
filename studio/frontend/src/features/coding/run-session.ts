@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import { createRequestId } from "../../lib/request-id.ts";
-import { createTerminalPermissions, isTerminalPermissionCommand, type TerminalPermissions } from "./terminal-permissions.ts";
-import type { PermissionMode } from "../chat/stores/chat-runtime-store";
+import { createTerminalPermissions, isPermissionCommand, type TerminalPermissions } from "./terminal-permissions.ts";
 import type { ChildAttempt, ChildIdentity } from "./child-types.ts";
 import { createChildView } from "./child-view.ts";
 import {
@@ -53,6 +52,7 @@ import type {
   NativeAnswer,
   NativeState,
   NativeUserRequest,
+  PermissionChange,
   ProjectOverlap,
   RunApi,
 } from "./run-types.ts";
@@ -1402,14 +1402,10 @@ export function createCodingRun(
       if (current === incarnation) update({ reconcilingCommand: false });
     }
   }
-  async function chooseTerminalMode(mode: PermissionMode) {
-    if (state.native?.active_request || !readyForCommand() || state.uncertainCommand || state.storageError)
-      return;
-    try {
-      await terminal.change(mode);
-    } catch (error) {
-      update({ commandError: errorText(error) });
-    }
+  async function changePermissions(change: PermissionChange) {
+    if (!readyForCommand() || state.uncertainCommand || state.storageError)
+      throw new Error("Resolve native command delivery before changing permissions.");
+    await terminal.change(change);
   }
   async function executeCommand(name: string, tail = "") {
     if (!readyForCommand() || state.uncertainCommand || state.storageError)
@@ -1423,7 +1419,7 @@ export function createCodingRun(
       });
       return;
     }
-    if (isTerminalPermissionCommand(name) && tail === "full") {
+    if (isPermissionCommand(name) && fullAccessRequested(tail)) {
       if (state.terminalPermissions?.kind === "ready") update({ confirmFullTerminalAccess: true });
       else update({ commandError: "Open terminal permissions in the composer to enable Full access." });
       return;
@@ -1453,7 +1449,7 @@ export function createCodingRun(
       if (lifetime !== attachment) return; // Detached views cannot resurrect a watcher.
       verifyCommandOutcome(result, operation);
       settleCommand(operation, result, null);
-      if (isTerminalPermissionCommand(name)) await terminal.refresh();
+      if (isPermissionCommand(name)) await terminal.refresh();
     } catch (reason) {
       if (lifetime !== attachment) return;
       const rejected =
@@ -1567,7 +1563,7 @@ export function createCodingRun(
   return {
     discoverCommands,
     refreshTerminalPermissions: terminal.refresh,
-    chooseTerminalMode,
+    changePermissions,
     closeFullTerminalAccess: () => update({ confirmFullTerminalAccess: false }),
     executeCommand,
     reconcileCommand,
@@ -2169,6 +2165,15 @@ export function codingCanContinue(state: CodingRunState | null): boolean {
 
 /** Why a new prompt cannot be admitted now; null when native admission may be tried.
  * One rule for the Send button, Enter, the adapter and `send` itself. */
+function fullAccessRequested(tail: string) {
+  try {
+    const change: unknown = JSON.parse(tail);
+    return typeof change === "object" && change !== null && "terminal" in change && change.terminal === "full";
+  } catch {
+    return false;
+  }
+}
+
 function terminalSendBlockedReason(state: CodingRunState) {
   if (state.terminalPermissions?.kind === "changing") return "Updating terminal permissions.";
   if (state.terminalPermissions?.kind === "unknown") return "Check terminal permissions before sending.";

@@ -193,6 +193,15 @@ export async function saveSummaryTarget(target: SummaryTarget): Promise<SummaryT
   return readSummaryTarget();
 }
 
+/** Stop asking about commands that start like this one in this project. The backend picks the prefix. */
+export async function alwaysAllowCommand(project: string, command: string): Promise<void> {
+  await codingRequest("/command-allowlist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project, command }),
+  });
+}
+
 export const codingModelApi: CodingModelApi = {
   async catalog(id, signal) {
     const response = await codingRequest(
@@ -288,15 +297,15 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
     );
     return await response.json();
   },
-  async terminalPermissions(id, mode) {
+  async permissions(id, change) {
     const response = await codingRequest(
-      `/conversations/${encodeURIComponent(id)}/terminal-permissions`,
-      mode === undefined
+      `/conversations/${encodeURIComponent(id)}/permissions`,
+      change === undefined
         ? { headers: generationHeaders }
         : {
             method: "PUT",
             headers: { ...generationHeaders, "Content-Type": "application/json" },
-            body: JSON.stringify({ mode }),
+            body: JSON.stringify(change),
           },
     );
     return await response.json();

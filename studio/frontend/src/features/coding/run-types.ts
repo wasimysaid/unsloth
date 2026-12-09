@@ -69,11 +69,21 @@ export interface NativeQuestion {
   allow_multiple: boolean;
   options: { label: string; description: string }[];
 }
+/** Studio's reading of a pending terminal command, added by the Studio backend. */
+export interface CommandPolicy {
+  /** Null when Studio cannot tell. */
+  effect: "read_only" | "runs_tests" | "writes" | "deletes" | null;
+  outside_project: boolean | null;
+  /** The command prefix "Always allow" would add; null when it is not offered. */
+  always_allow: string | null;
+}
 export interface ToolApprovalDetails {
   tool: string;
   cwd: string;
   reason: string;
   input: unknown;
+  /** Present for a terminal command. */
+  policy?: CommandPolicy;
 }
 export interface NativeUserRequest {
   /** Present only for a pending tool decision confirmed by the Mimir host. */
@@ -90,6 +100,18 @@ export interface AnswerTarget {
   subscription: string;
   request_id: string;
   user_request_id: string;
+}
+export interface PermissionChange {
+  terminal?: PermissionMode;
+  edits?: "ask" | "allow";
+  allow_edits_until_goal_ends?: boolean;
+}
+/** Every field is null when the Studio terminal plugin is unavailable. */
+export interface PermissionsReply {
+  conversation_id: string;
+  terminal: PermissionMode | null;
+  edits: "ask" | "allow" | null;
+  allow_edits_until_goal_ends: boolean | null;
 }
 export interface NativeState {
   info: CodingConversation;
@@ -221,10 +243,7 @@ export interface RunApi {
     target: AnswerTarget,
     answers: NativeAnswer[],
   ): Promise<AnswerTarget & { conversation_id: string; accepted: boolean }>;
-  terminalPermissions?(id: string, mode?: PermissionMode): Promise<{
-    conversation_id: string;
-    mode: PermissionMode | null;
-  }>;
+  permissions?(id: string, change?: PermissionChange): Promise<PermissionsReply>;
   commands?(id: string): Promise<CommandCatalog>;
   command?(
     id: string,

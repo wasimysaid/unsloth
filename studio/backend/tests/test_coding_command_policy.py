@@ -1,0 +1,275 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import httpx
+import pytest
+
+from core.coding_command_policy import allows, classify, set_allowed
+from .test_coding import coding_app  # Reuse the isolated authenticated app fixture.
+
+PROJECT = "/work/project"
+
+
+@pytest.mark.parametrize(("command", "effect", "outside", "always_allow"), [
+    ("git status", "read_only", False, "git status"),
+    ("git log --oneline -5", "read_only", False, "git log"),
+    ("ls -la src", "read_only", False, "ls"),
+    ("find . -name '*.py'", "read_only", False, "find"),
+    ("cat README.md | head -n 5", "read_only", False, None),
+    ("grep -rn TODO . 2>/dev/null", "read_only", False, None),
+    ("git status > /dev/null 2>&1", "read_only", False, None),
+    ("pytest -q tests/test_x.py", "runs_tests", False, "pytest"),
+    ("python -m pytest -x", "runs_tests", False, "python -m pytest"),
+    ("npm test", "runs_tests", False, "npm test"),
+    ("cargo test --workspace", "runs_tests", False, "cargo test"),
+    ("go test ./...", "runs_tests", False, "go test"),
+    ("cd sub && pytest", "runs_tests", False, None),
+    ("mkdir -p build/out", "writes", False, "mkdir"),
+    ("git commit -m 'Fix the parser'", "writes", False, "git commit"),
+    ("git commit -m 'Fix it; again'", "writes", False, None),
+    ("cp a /work/project/b", "writes", False, "cp"),
+    ("echo done > status.txt", "writes", False, None),
+    ("pytest > log.txt", "writes", False, None),
+    ("rm -rf build", "deletes", False, None),
+    ("/bin/rm notes.txt", "deletes", False, None),
+    ("git clean -fdx", "deletes", False, None),
+    ("git reset --hard HEAD~1", "deletes", False, None),
+    ("find . -name '*.pyc' -delete", "deletes", False, None),
+    ("find . -name '*.pyc' -exec rm {} \\;", "deletes", False, None),
+    ("xargs rm < files.txt", "deletes", False, None),
+    ("unknown-tool --flag && rm x", "deletes", False, None),
+    ("echo $(rm -rf x)", "deletes", None, None),
+    ('echo "`unlink x`"', "deletes", None, None),
+    ("ls >(rm x)", "deletes", None, None),
+    ("bash -c 'rm -rf build'", "deletes", False, None),
+    ("bash -lc 'rm -rf build'", "deletes", False, None),
+    ("eval 'rm -rf build'", "deletes", False, None),
+    ("git clean -fdx $DIR", "deletes", None, None),
+    ("FOO=1 rm x", "deletes", False, None),
+    ("sudo -u someone rm x", "deletes", False, None),
+    ("nice -n 5 xargs -n1 rm", "deletes", False, None),
+    ("if true; then rm x; fi", "deletes", False, None),
+    ("find . -name rm", "read_only", False, "find"),
+    ("find . -name '*.py' -exec grep -l unlink {} +", None, False, None),
+    ("timeout 5 grep rm notes.txt", None, False, None),
+    ("command -v rm", None, False, None),
+    ("make", None, False, None),
+    ("npm run build", None, False, None),
+    ("git status | sh", None, False, None),
+    ("git -c core.pager=cat status", None, False, None),
+    ("git diff --output=patch.diff", None, False, None),
+    ("git fetch --upload-pack=helper origin", None, False, None),
+    ("git rebase -x 'make test' main", None, False, None),
+    ("git switch -f main", None, False, None),
+    ("tree -o listing.txt", None, False, None),
+    ("find . -exec grep x {} +", None, False, None),
+    ("/usr/bin/env ls", None, False, None),
+    ("LD_PRELOAD=hook.so ls", None, False, None),
+    ("GIT_EXTERNAL_DIFF=rm git diff", None, False, None),
+    ("PYTHONPATH=src pytest", None, False, None),
+    ("cat $FILE", None, None, None),
+    ('cat "$HOME/notes"', None, None, None),
+    ("cat {..,x}/notes", None, None, None),
+    ("echo `ls`", None, None, None),
+    ("cat <<EOF\nhi\nEOF", None, None, None),
+    ("echo 'unterminated", None, None, None),
+    ("", None, None, None),
+    ("$(" * 5000 + ")" * 5000, None, None, None),
+    ("cat /etc/hosts", "read_only", True, None),
+    ("ls ~", "read_only", True, None),
+    ("ls ../other", "read_only", True, None),
+    ("cat src/../../secret", "read_only", True, None),
+    ("ls .*", "read_only", True, None),
+    ("cd /tmp && ls", "read_only", True, None),
+    ("cd && ls", "read_only", True, None),
+    ("cd - && ls", "read_only", True, None),
+    ("cat < /etc/passwd", "read_only", True, None),
+    ("ls -I../other", "read_only", True, None),
+    ("cp a /work/project-other/b", "writes", True, None),
+    ("cp -t/etc notes.txt", "writes", True, None),
+    ("echo hi > ~/.bashrc", "writes", True, None),
+    ("pytest --basetemp=/tmp/x", "runs_tests", True, None),
+    ("git -C /elsewhere status", None, True, None),
+    ("GIT_DIR=/elsewhere/.git git status", None, True, None),
+    ("ls > /dev/null", "read_only", False, None),
+    ("git diff --cached", "read_only", False, "git diff"),
+    ("cat .env", "read_only", False, "cat"),
+])
+def test_classifies_effect_paths_and_prefix(command, effect, outside, always_allow):
+    assert classify(command, PROJECT) == {
+        "effect": effect, "outside_project": outside, "always_allow": always_allow,
+    }
+
+
+@pytest.mark.parametrize("command", ["git status", "git status --short", "git  status -s"])
+def test_a_stored_prefix_admits_the_same_simple_command(command):
+    assert allows(command, PROJECT, ["pytest", "git status"])
+
+
+@pytest.mark.parametrize("command", [
+    "git status; rm -rf x",
+    "git status && rm x",
+    "git status || rm x",
+    "git status & rm x",
+    "git status | sh",
+    "git status $(rm -rf x)",
+    "git status `rm -rf x`",
+    "git status > ~/.bashrc",
+    "git status 2>&1",
+    "git status < /etc/passwd",
+    "git status\nrm x",
+    "git status\rrm x",
+    "git status \\\nrm x",
+    "git status #; rm x",
+    "FOO=1 git status",
+    "GIT_DIR=/elsewhere git status",
+    "env git status",
+    "git status --output=/etc/x",
+    "git status -C/etc",
+    "git status ../outside",
+    "git status .*",
+    "git status {..,x}",
+    "git status ~",
+    "git status $'\\n'rm x",
+    "git status\x0brm x",
+    "git\u00a0status",
+    "git -c x=y status",
+    "(git status)",
+    "{ git status; }",
+    "! git status",
+    "time git status",
+    "'git status'",
+    "git statusx",
+    "git stash",
+])
+def test_a_stored_prefix_never_admits_anything_else(command):
+    assert not allows(command, PROJECT, ["git status"])
+
+
+def test_a_stored_prefix_never_admits_deletion_or_an_empty_prefix():
+    assert not allows("rm x", PROJECT, ["rm"])
+    assert not allows("git status", PROJECT, [""])
+    assert allows("pytest -q", PROJECT, ["pytest"])
+    assert not allows("pytest --basetemp=/tmp", PROJECT, ["pytest"])
+
+
+@pytest.mark.asyncio
+async def test_always_allow_stores_the_prefix_the_policy_offers_under_the_real_project(coding_app, tmp_path):
+    app, headers = coding_app
+    project = tmp_path / "project"
+    project.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(project)
+    (tmp_path / "file").write_text("not a folder")
+    real = os.path.realpath(project)
+    path = "/api/coding/command-allowlist"
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        assert (await client.get(path, params = {"project": str(project)})).json() == {"project": real, "prefixes": []}
+        for command, prefixes in (
+            ("git status --short", ["git status"]),
+            ("pytest -q", ["git status", "pytest"]),
+            ("git status", ["git status", "pytest"]),
+        ):
+            added = await client.post(path, json = {"project": str(link), "command": command})
+            assert added.json() == {"project": real, "prefixes": prefixes}
+        for command in ("rm -rf build", "git status; rm -rf x", "cat /etc/passwd", "FOO=1 pytest"):
+            refused = await client.post(path, json = {"project": real, "command": command})
+            assert refused.status_code == 409
+            assert refused.json()["detail"] == "This command can't be always allowed."
+        for _ in range(2):
+            removed = await client.delete(path, params = {"project": real, "prefix": "git status"})
+            assert removed.json() == {"project": real, "prefixes": ["pytest"]}
+        assert (await client.get(path, params = {"project": str(link)})).json() == {"project": real, "prefixes": ["pytest"]}
+        for folder in ("project", str(tmp_path / "missing"), str(tmp_path / "file"), real + "\0"):
+            assert (await client.get(path, params = {"project": folder})).status_code == 422
+            assert (await client.post(path, json = {"project": folder, "command": "ls"})).status_code == 422
+        assert (await client.post(path, json = {"project": real, "command": "ls", "prefix": "rm"})).status_code == 422
+
+
+def _approval(tool, command_input, cwd = PROJECT):
+    return {"user_request": {"id": "ask", "questions": [], "approval": {
+        "tool": tool, "cwd": cwd, "reason": "Run this command in the project's Studio sandbox.", "input": command_input,
+    }}}
+
+
+@pytest.mark.asyncio
+async def test_a_shell_approval_in_the_view_carries_its_command_policy(coding_app):
+    app, headers = coding_app
+    states = [
+        _approval("shell", {"command": "rm -rf build"}),
+        _approval("shell", {"command": "git status"}),
+        _approval("shell", {"command": "cat notes.txt"}, cwd = "/work"),
+        _approval("edit_file", {"command": "git status"}),
+        _approval("shell", {"command": "git status", "timeout": 5}),
+        _approval("shell", {"command": None}),
+        _approval("shell", None),
+        _approval("shell", {"command": "git status"}, cwd = None),
+        {"user_request": {"id": "question", "questions": []}},
+        {"user_request": None},
+        None,
+    ]
+    events = [{"type": kind, "state": state} for kind, state in zip(["start", "state", "reset"] * 4, states)]
+    items = [{"subscription": "view", "position": n, "event": event} for n, event in enumerate(events)]
+    items.append({"subscription": "view", "position": len(items), "event": {"type": "closed"}})
+
+    class Runtime:
+        observation_epoch = "epoch"
+
+        async def configure_local_serving(self, request):
+            pass
+
+        async def subscribe(self, conversation, *, expected_generation = None):
+            queue = asyncio.Queue()
+            for item in items:
+                queue.put_nowait(json.loads(json.dumps(item)))
+            return "view", queue
+
+        async def unsubscribe(self, subscription):
+            pass
+
+    app.state.coding_runtime = Runtime()
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        response = await client.get("/api/coding/conversations/saved/events")
+    observed = [json.loads(line[6:])["event"] for line in response.text.splitlines() if line.startswith("data: ")]
+    policies = [((event.get("state") or {}).get("user_request") or {}).get("approval", {}).get("policy")
+                for event in observed[:-1]]
+    assert policies == [
+        {"effect": "deletes", "outside_project": False, "always_allow": None},
+        {"effect": "read_only", "outside_project": False, "always_allow": "git status"},
+        {"effect": "read_only", "outside_project": False, "always_allow": "cat"},
+        *[None] * 8,
+    ]
+    for sent, received in zip(events[3:], observed[3:-1]):
+        assert received == sent
+    assert observed[-1] == {"type": "closed"}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
+def test_ask_runs_an_always_allowed_command_only_when_auto_would(tmp_path):
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    for prefix in ("git status", "cat"):
+        set_allowed(os.path.realpath(checkout), prefix, True)
+    helper = Path(__file__).resolve().parents[1] / "coding_sandbox_terminal.py"
+    for mode, command, expected in (
+        ("ask", "git status --short", 0),
+        ("ask", "git log --oneline", 10),
+        ("ask", "cat .env", 10),
+        ("ask", "git status; rm -rf x", 10),
+        ("auto", "git log --oneline", 0),
+        ("auto", "cat .env", 10),
+    ):
+        result = subprocess.run(
+            [sys.executable, "-I", str(helper), mode, "check"],
+            cwd = checkout,
+            input = json.dumps({"command": command}),
+            capture_output = True,
+            text = True,
+            timeout = 30,
+        )
+        assert result.returncode == expected, (mode, command, result.stderr)

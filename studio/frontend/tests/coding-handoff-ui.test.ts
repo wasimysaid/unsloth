@@ -153,7 +153,7 @@ const common = {
 };
 const { PlanDecisionPrompt } = loadWithStubs<typeof PlanDecision>(
   new URL("../src/features/coding/plan-decision.tsx", import.meta.url),
-  { ...common, "./composer-decision": named("ComposerDecision") },
+  { ...common, "./ui": named("NumberedOptionCard") },
 );
 const { ReplyMenu } = loadWithStubs<typeof Dialog>(
   new URL("../src/features/coding/model-handoff-dialog.tsx", import.meta.url),
@@ -192,7 +192,7 @@ const state = (extra: Record<string, unknown> = {}) => ({
     { kind: "user", text: "Add a word counter." },
     { kind: "assistant", text: "Here is the plan." },
   ],
-  terminalPermissions: { kind: "ready", mode: "auto" },
+  terminalPermissions: { kind: "ready", permissions: { terminal: "auto", edits: "allow", allowEditsUntilGoalEnds: false } },
   native: {
     info: { id: "c1", cwd: "/work" },
     configuration: { provider: "studio-local", model: "qwen", mode: "plan" },
@@ -213,44 +213,52 @@ test("friendly names drop the quant and GGUF suffix; exact names keep both", () 
   );
 });
 
-test("plan decisions stay three, with a short Change selector beside fresh context", () => {
+test("plan decisions are three numbered options, with Change model beside fresh context", () => {
   const decided: unknown[] = [];
   const run = { decidePlan: async (...args: unknown[]) => void decided.push(args) };
   const view = mount(PlanDecisionPrompt, { state: state(), run });
   let tree = view.render();
-  const buttons = () =>
-    findAll(tree, (element) => typeof element.props["data-decision"] === "string");
+  type Option = { id: string; label: string; detail: string; trailing?: unknown };
+  const card = () => find(tree, (element) => Array.isArray(element.props.options));
+  const options = () => card().props.options as Option[];
+  const choose = (id: string) =>
+    (card().props.onChoose as (option: Option, via: string) => void)(
+      options().find((option) => option.id === id) as Option,
+      "digit",
+    );
   assert.deepEqual(
-    buttons().map((button) => button.props["aria-label"]),
-    ["Implement", "Implement with fresh context", "Save and stop"],
+    options().map(({ label, detail }) => [label, detail]),
+    [
+      ["Implement", "Build it here, in this chat"],
+      ["Implement with fresh context", "Plan only, context cleared"],
+      ["Save and stop", "Keep the plan to build later"],
+    ],
   );
-  const selector = find(tree, (element) => element.type === picker);
+  const selector = options()[1].trailing as StubElement;
+  assert.equal(selector.type, picker);
   assert.equal(selector.props.includeOrigin, true);
   assert.equal(selector.props.value, null);
-  assert.equal(text(selector.props.children).trim(), "Change");
+  assert.equal(text(selector.props.children).trim(), "Change model");
 
   // Default: the existing native decision.
-  (buttons()[1]?.props.onClick as () => void)();
+  choose("implement_fresh");
   assert.deepEqual(decided, [[plan, "implement_fresh"]]);
 
-  // Choosing a model only relabels; nothing runs until Implement.
+  // Choosing a model only relabels; nothing runs until it is chosen.
   (selector.props.onChange as (target: unknown) => void)(gguf);
   tree = view.rerender();
   assert.equal(calls.length, 0);
-  const fresh = buttons()[1];
-  assert.ok(fresh);
-  assert.equal(fresh.props["aria-label"], "Implement with Inkling-2-Mini");
-  assert.equal(fresh.props.title, "Inkling-2-Mini-GGUF · UD-Q4_K_M · Studio local");
-  assert.match(text(fresh.props.children), /Starts a new Build conversation from this plan\./);
-  assert.equal(buttons().length, 3);
-  const exact = find(tree, (element) => element.type === picker);
-  assert.equal(text(exact.props.children).trim(), "Change");
+  const fresh = options()[1];
+  assert.equal(fresh.label, "Implement with Inkling-2-Mini");
+  assert.equal(fresh.detail, "Starts a new chat from this plan");
+  assert.equal(options().length, 3);
+  const exact = options()[1].trailing as StubElement;
   assert.match(
     String((exact.props.children as StubElement).props.title),
     /UD-Q4_K_M · Studio local/,
   );
 
-  (fresh.props.onClick as () => void)();
+  choose("implement_fresh");
   assert.deepEqual(calls.pop(), [
     "implementPlanWithModel",
     state(),
@@ -259,8 +267,20 @@ test("plan decisions stay three, with a short Change selector beside fresh conte
   ]);
   assert.equal(decided.length, 1);
   // The others still decide natively.
-  (buttons()[0]?.props.onClick as () => void)();
+  choose("implement");
   assert.deepEqual(decided.at(-1), [plan, "implement"]);
+});
+
+test("a plan that cannot be decided now offers no options, only the reason", () => {
+  runSession.reasons.all = "Jump to latest to review the current plan before choosing an action.";
+  try {
+    const tree = mount(PlanDecisionPrompt, { state: state(), run: {} }).render();
+    const card = find(tree, (element) => Array.isArray(element.props.options));
+    assert.deepEqual(card.props.options, []);
+    assert.match(text(card.props.children), /Jump to latest/);
+  } finally {
+    runSession.reasons.all = null;
+  }
 });
 
 test("reply menu opens a read-first brief and hands off the reviewed text", async () => {

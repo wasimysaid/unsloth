@@ -530,7 +530,7 @@ function handoffSource() {
       requests: [],
     },
     rows: [],
-    terminalPermissions: { kind: "ready", mode: "ask" },
+    terminalPermissions: { kind: "ready", permissions: { terminal: "ask", edits: "allow", allowEditsUntilGoalEnds: false } },
   } as unknown as import("../src/features/coding/run-session.ts").CodingRunState;
 }
 
@@ -597,7 +597,7 @@ test("project handoff waits for confirmed permissions and supports an absent ter
   await session.openConversation("source");
   const source = handoffSource();
   const target = { provider: "external", model: "destination" };
-  for (const permissions of [undefined, { kind: "unknown" }, { kind: "changing", previous: "ask" }] as const) {
+  for (const permissions of [undefined, { kind: "unknown" }, { kind: "changing", previous: { terminal: "ask", edits: "allow", allowEditsUntilGoalEnds: false } }] as const) {
     source.terminalPermissions = permissions;
     assert.equal(await session.handoff(source, target, "reviewed"), false);
     assert.equal(session.getSnapshot().active?.id, "source");

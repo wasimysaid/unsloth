@@ -95,17 +95,17 @@ test("public entry uses one request with exact cut, generation and abort signal 
   ]);
 });
 
-test("terminal permission reads and writes use the session endpoint and its opening generation", async () => {
+test("permission reads and writes use the session endpoint and its opening generation", async () => {
   const conversation = "project/id";
-  const c = client(() => Response.json({ conversation_id: conversation, mode: "ask" }));
+  const c = client(() => Response.json({ conversation_id: conversation, terminal: "ask", edits: "ask", allow_edits_until_goal_ends: false }));
   const api = c.api.createCodingRunApi(7);
-  await api.terminalPermissions!(conversation);
-  await api.terminalPermissions!(conversation, "ask");
+  await api.permissions!(conversation);
+  await api.permissions!(conversation, { terminal: "ask", edits: "ask" });
   assert.deepEqual(c.requests.map(({ init }) => [init?.method ?? "GET", init?.body]), [
-    ["GET", undefined], ["PUT", JSON.stringify({ mode: "ask" })],
+    ["GET", undefined], ["PUT", JSON.stringify({ terminal: "ask", edits: "ask" })],
   ]);
   for (const { path, init, options } of c.requests) {
-    assert.equal(path, "/api/coding/conversations/project%2Fid/terminal-permissions");
+    assert.equal(path, "/api/coding/conversations/project%2Fid/permissions");
     assert.equal(new Headers(init?.headers).get("X-Mimir-Runtime-Generation"), "7");
     assert.deepEqual(options, { retryNetworkErrors: false });
   }
