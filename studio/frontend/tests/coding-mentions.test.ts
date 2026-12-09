@@ -23,6 +23,7 @@ import {
   type PendingImageStore,
   pendingSubmissionStorageKey,
 } from "../src/features/coding/pending-submission.ts";
+import { offeredCommands } from "../src/features/coding/command-types.ts";
 import { codingRunAdapter } from "../src/features/coding/run-runtime.ts";
 import { createCodingRun } from "../src/features/coding/run-session.ts";
 import type { RunApi } from "../src/features/coding/run-types.ts";
@@ -580,12 +581,12 @@ test("/ completes only the prompt's first token; @ and / never mix", () => {
   assert.equal(commandQuery("a/b", 3), null);
 });
 
-test("commands match names and aliases first; idle-only ones say why while busy", () => {
+test("commands match names and aliases first, and only the ones usable now are offered", () => {
   const commands = [
     {
-      name: "compact",
-      aliases: [],
-      description: "Compact context",
+      name: "compress",
+      aliases: ["compact"],
+      description: "Compress context",
       argument: null,
       availability: "idle-only",
     },
@@ -599,28 +600,60 @@ test("commands match names and aliases first; idle-only ones say why while busy"
     {
       name: "plan",
       aliases: [],
-      description: "Plan before building: compact first",
+      description: "Plan before building: compress first",
       argument: "task",
       availability: "any",
     },
   ];
   assert.deepEqual(
     commandItems(commands, "c", false).map((item) => item.name),
-    ["compact", "review", "plan"],
-    "prefix, then alias, then description matches",
+    ["review", "compress", "plan"],
+    "name or alias prefixes in the design's order, then description matches",
   );
   assert.deepEqual(commandItems(commands, "cr", false)[0], {
     id: "command:review",
     name: "review",
     label: "/review",
     description: "Review changes",
-    disabled: null,
   });
-  assert.equal(
-    commandItems(commands, "compact", true)[0].disabled,
-    "Available when idle",
+  assert.deepEqual(
+    commandItems(commands, "", true).map((item) => item.name),
+    ["plan", "review"],
+    "an idle-only command is not offered while the agent works",
   );
   assert.deepEqual(commandItems(commands, "zzz", false), []);
+});
+
+test("the harness's own commands lead in the design's order, then the rest as the registry lists them", () => {
+  const command = (name: string, aliases: string[] = []) => ({
+    name,
+    aliases,
+    description: name,
+    argument: null,
+    availability: "any" as const,
+  });
+  const registry = [
+    command("git-workspace"),
+    command("permissions"),
+    command("plan"),
+    command("goal"),
+    command("compress", ["compact"]),
+    command("init"),
+  ];
+  assert.deepEqual(
+    commandItems(offeredCommands(registry, "build"), "", false).map((item) => item.name),
+    ["goal", "plan", "compress", "git-workspace", "permissions", "init"],
+  );
+  assert.deepEqual(
+    offeredCommands(registry, "plan").map((item) => item.name).slice(-1),
+    ["build"],
+    "leaving plan mode is offered only while planning",
+  );
+  assert.deepEqual(
+    offeredCommands([...registry, command("build")], "plan").filter((item) => item.name === "build").length,
+    1,
+    "the registry's own build wins over the browser's",
+  );
 });
 
 test("the flat @ list puts prefix-matching agents and skills before files", () => {

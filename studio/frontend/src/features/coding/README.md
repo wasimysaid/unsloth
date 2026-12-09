@@ -124,7 +124,8 @@ There is no Build/Plan control. The native `/plan` command enters plan mode; the
 composer toolbar then shows a removable **Plan mode** chip (`plan-mode-chip.tsx`,
 `coding-plan-mode`) from `state.configuration.mode` of the ordered native view. Its
 × shows only while the mode can change, and sends `POST /mode {mode:"build"}`, as
-does `/build`, a browser command offered only when the native registry has none.
+does `/build`, a browser command offered only in Plan mode and only when the native
+registry has none.
 Nothing changes optimistically, accepts a plan or rewrites running work.
 
 A **mode-only** command keeps the existing event stream: after a definite
@@ -616,6 +617,10 @@ exercises this path with deterministic provider and reviewer replies.
 Typing `/` as the prompt's first token opens the effective native registry
 (contributed names and aliases, descriptions, availability) above the composer:
 an icon, `/name` and its description per row, the chosen row filled. Tab or Enter completes `/name `; a fully typed name runs on Enter.
+The design's commands (`/goal /plan /review /agents /explore /research /compact /model`,
+matched by name or alias) lead in that order; the rest follow in registry order, because
+the catalog does not say which plugin contributed a command. An idle-only command is not
+offered while the agent works.
 Unsupported/terminal-only attempts never become model prompts; prompt HTTP also
 refuses slash input; native busy/admission guards remain final. There is no
 Commands dialog and no diagnostics dialog.

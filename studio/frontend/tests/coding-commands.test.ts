@@ -121,14 +121,17 @@ function harness(storage = memorySubmissionStorage()) {
     imageStorage: () => images,
   });
   run.connect();
-  const start = async (active: string | null = null) => {
+  const start = async (
+    active: string | null = null,
+    mode: "build" | "plan" = "build",
+  ) => {
     const state: NativeState = {
       info: { id: "session", cwd: "/project" },
       configuration: {
         provider: "fixture",
         model: "fixture",
         reasoning: null,
-        mode: "build",
+        mode,
       },
       running_configuration: null,
       active_request: active,
@@ -310,7 +313,7 @@ function commandComposer(run: ReturnType<typeof createCodingRun>) {
 
 test("cold Enter preserves /plan while native command discovery is pending", async () => {
   const h = harness();
-  await h.start();
+  await h.start(null, "plan");
   let release!: () => void;
   const catalog = await h.api.commands!("session");
   const pending = new Promise<typeof catalog>((resolve) => {
@@ -398,7 +401,7 @@ test("Enter honors an exact command even when a longer prefix match is highlight
   await h.start();
   h.api.commands = async (id) => ({
     conversation_id: id,
-    commands: ["planner", "plan"].map((name) => ({
+    commands: ["initialize", "init"].map((name) => ({
       name,
       aliases: [],
       description: "Plan work",
@@ -409,13 +412,13 @@ test("Enter honors an exact command even when a longer prefix match is highlight
   await h.run.discoverCommands();
   try {
     const composer = commandComposer(h.run);
-    composer.type("/plan");
-    assert.deepEqual(composer.options(), ["/planner", "/plan", "/build"]);
+    composer.type("/init");
+    assert.deepEqual(composer.options(), ["/initialize", "/init"]);
     assert.deepEqual(await composer.press("Enter"), {
       prevented: false,
-      text: "/plan",
+      text: "/init",
     });
-    assert.deepEqual(h.invocations, [{ name: "plan", tail: "" }]);
+    assert.deepEqual(h.invocations, [{ name: "init", tail: "" }]);
   } finally {
     h.run.detach();
   }

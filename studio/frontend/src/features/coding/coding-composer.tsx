@@ -31,7 +31,7 @@ import {
   discoverCodingSkills,
   discoverCodingSubagents,
 } from "./api";
-import { LOCAL_COMMANDS, parseCodingCommand } from "./command-types";
+import { offeredCommands, parseCodingCommand } from "./command-types";
 import {
   type CodingFile,
   type CodingInputDraft,
@@ -125,7 +125,7 @@ const commandItem = (option: CommandOption): CompletionItem => ({
   icon: Command,
   label: option.label,
   detail: option.description,
-  disabled: option.disabled,
+  disabled: null,
 });
 
 export function CodingComposer({
@@ -319,16 +319,7 @@ export function CodingComposer({
   }, [conversationId, connected, fileQuery, refresh]);
   const mode = state?.native?.configuration.mode;
   const busy = Boolean(state?.native?.active_request || state?.stopping);
-  const commands = [
-    ...(state?.commands ?? []),
-    ...LOCAL_COMMANDS.filter(
-      (local) =>
-        !state?.commands?.some(
-          (native) =>
-            native.name === local.name || native.aliases.includes(local.name),
-        ),
-    ),
-  ];
+  const commands = offeredCommands(state?.commands ?? null, mode);
   // Only the result for the current query may be selected.
   const fileCatalog = {
     ...catalog,

@@ -86,7 +86,7 @@ export function parseCodingCommand(text: string) {
     : { name: input.slice(1, split + 1), tail: input.slice(split + 2).trim() };
 }
 
-/** Browser-side commands, offered only when the native registry lacks them. */
+/** Browser-side commands, run only when the native registry lacks them. */
 export const LOCAL_COMMANDS: readonly CodingCommand[] = [
   {
     name: "build",
@@ -96,3 +96,17 @@ export const LOCAL_COMMANDS: readonly CodingCommand[] = [
     availability: "any",
   },
 ];
+
+/** The registry's commands, then the browser's own where the registry lacks them and they apply:
+ * leaving plan mode only while planning. */
+export function offeredCommands(
+  native: readonly CodingCommand[] | null,
+  mode: string | undefined,
+): CodingCommand[] {
+  const known = (name: string) =>
+    native?.some((command) => command.name === name || command.aliases.includes(name));
+  return [
+    ...(native ?? []),
+    ...(mode === "plan" ? LOCAL_COMMANDS.filter((local) => !known(local.name)) : []),
+  ];
+}
