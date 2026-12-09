@@ -43,6 +43,7 @@ import {
   useBackgroundTerminals,
 } from "./status-background";
 import { agentIcon, agentLine, agentTitle } from "./subagent";
+import { useElapsed } from "./subagent-card";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
 import {
@@ -268,6 +269,29 @@ function BranchSegment({
   );
 }
 
+/** A running agent's time keeps counting between the harness's reports. */
+function AgentElapsed({
+  agent,
+  compact,
+}: { agent: Subagent; compact: boolean }) {
+  const elapsed = useElapsed(
+    agent.elapsedMs,
+    agent.status === "running" || agent.status === "waiting",
+  );
+  return elapsed === null ? null : (
+    <span
+      className={cn(
+        "shrink-0 text-muted-foreground",
+        compact
+          ? "text-[11.5px]"
+          : "text-[12px] group-hover/agent:hidden group-focus-visible/agent:hidden",
+      )}
+    >
+      {duration(elapsed)}
+    </span>
+  );
+}
+
 function AgentRows({
   agents,
   compact,
@@ -305,18 +329,7 @@ function AgentRows({
       >
         {agentLine(agent)}
       </span>
-      {agent.elapsedMs !== null && (
-        <span
-          className={cn(
-            "shrink-0 text-muted-foreground",
-            compact
-              ? "text-[11.5px]"
-              : "text-[12px] group-hover/agent:hidden group-focus-visible/agent:hidden",
-          )}
-        >
-          {duration(agent.elapsedMs)}
-        </span>
-      )}
+      <AgentElapsed agent={agent} compact={compact} />
       {!compact && (
         <span
           aria-hidden={true}

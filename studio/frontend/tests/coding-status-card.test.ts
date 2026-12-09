@@ -100,6 +100,7 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     "./panel-controller": panelStub,
     "./status-background": background,
     "./subagent": subagent,
+    "./subagent-card": { useElapsed: (reported: number | null) => reported },
     "./ui": {
       DiffCount: ({
         added,
