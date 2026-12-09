@@ -28,6 +28,7 @@ import { type NativePlan, samePlanContent } from "./plan-types.ts";
 import { type OpenQuestionForm, openForm } from "./question-flow.ts";
 import type { CodingRunState, QuestionAnswerForm } from "./run-session.ts";
 import type {
+  BackgroundTerminalEntry,
   GoalAction,
   NativeGoal,
   NativeUserRequest,
@@ -559,6 +560,44 @@ export function toTurnTiming(
       ? (response.output_tokens * 1000) / response.duration_ms
       : null,
   };
+}
+
+// Background commands
+
+export interface BackgroundTerminal {
+  launchId: string;
+  /** The command's first line. */
+  command: string;
+  /** When it started, on this browser's clock. */
+  startedAt: number | null;
+  /** The local address its output says it serves. */
+  url: string | null;
+}
+
+/** The commands still running, newest first as the harness lists them. */
+export function toBackgroundTerminals(
+  entries: readonly BackgroundTerminalEntry[],
+  receivedAt: number,
+): BackgroundTerminal[] {
+  return entries.flatMap((entry) =>
+    entry.status === "running"
+      ? [
+          {
+            launchId: entry.launch_id,
+            command:
+              entry.command
+                .split("\n")
+                .map((line) => line.trim())
+                .find(Boolean) ?? entry.command,
+            startedAt:
+              typeof entry.duration_ms === "number"
+                ? receivedAt - entry.duration_ms
+                : null,
+            url: typeof entry.url === "string" ? entry.url : null,
+          },
+        ]
+      : [],
+  );
 }
 
 // Tasks

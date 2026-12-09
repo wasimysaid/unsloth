@@ -488,6 +488,19 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
       { method: "POST", headers: { ...generationHeaders } },
     );
   },
+  async terminals(id) {
+    const response = await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/terminals`,
+      { headers: generationHeaders },
+    );
+    return await response.json();
+  },
+  async stopTerminal(id, launchId) {
+    await codingRequest(
+      `/conversations/${encodeURIComponent(id)}/terminals/${encodeURIComponent(launchId)}/stop`,
+      { method: "POST", headers: { ...generationHeaders } },
+    );
+  },
   async submit(id, submissionKey, text, extras, overlapConfirmed = false) {
     const response = await codingRequest(
       `/conversations/${encodeURIComponent(id)}/prompts`,

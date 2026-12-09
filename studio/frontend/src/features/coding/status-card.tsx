@@ -34,6 +34,12 @@ import { approvalWording } from "./approval";
 import { duration, shortAge, tokenCount } from "./format";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
+import {
+  BackgroundRows,
+  BackgroundSection,
+  type BackgroundView,
+  useBackgroundTerminals,
+} from "./status-background";
 import { agentIcon, agentLine } from "./subagent";
 import type { TodoItem, TodoSnapshot } from "./todos";
 import { DiffCount, PillButton, StatusIcon } from "./ui";
@@ -951,10 +957,12 @@ function SummaryRow({
 function FinishedCard({
   view,
   elapsedMs,
+  background,
   onCollapse,
 }: {
   view: CodingWorkspaceView;
   elapsedMs: number | null;
+  background: BackgroundView | null;
   onCollapse: () => void;
 }) {
   const panel = useCodingPanel();
@@ -1038,7 +1046,8 @@ function FinishedCard({
       {goal?.status === "verified" ||
       todos?.items.length ||
       finished.length ||
-      failed ? (
+      failed ||
+      background?.terminals.length ? (
         <div className="flex flex-col px-2 py-1">
           {goal?.status === "verified" && (
             <SummaryRow
@@ -1095,6 +1104,7 @@ function FinishedCard({
               )}
             </SummaryRow>
           ) : null}
+          {background && <BackgroundRows background={background} finished />}
         </div>
       ) : null}
     </>
@@ -1110,12 +1120,15 @@ export function StatusCardView({
   pinned,
   onPinnedChange,
   agentsPopover,
+  background = null,
 }: {
   view: CodingWorkspaceView;
   state: CodingRunState;
   run: CodingRun | null;
   pinned: boolean;
   onPinnedChange: (pinned: boolean) => void;
+  /** The chat's running background commands, read while the card is open. */
+  background?: BackgroundView | null;
   /** Opens the agents popover on mount, for fixtures. */
   agentsPopover?: boolean;
 }) {
@@ -1151,6 +1164,7 @@ export function StatusCardView({
       <FinishedCard
         view={view}
         elapsedMs={pill.elapsedMs}
+        background={background}
         onCollapse={collapse}
       />
     );
@@ -1160,6 +1174,7 @@ export function StatusCardView({
         <BranchSection git={view.git} onCollapse={collapse} />
         {view.todos?.items.length ? <TasksSection todos={view.todos} /> : null}
         {view.subagents.length > 0 && <AgentsSection agents={view.subagents} />}
+        {background && <BackgroundSection background={background} />}
         {view.context && (
           <ContextFooter
             context={view.context}
@@ -1201,6 +1216,11 @@ export function StatusCard({
   );
   const pinned = useStatusCardPrefs((prefs) => prefs.pinned);
   const setPinned = useStatusCardPrefs((prefs) => prefs.setPinned);
+  const background = useBackgroundTerminals(
+    run,
+    pinned,
+    Boolean(state.native?.active_request),
+  );
   const view = deriveWorkspace({
     conversationId,
     run: state,
@@ -1215,6 +1235,7 @@ export function StatusCard({
       run={run}
       pinned={pinned}
       onPinnedChange={setPinned}
+      background={background}
     />
   );
 }

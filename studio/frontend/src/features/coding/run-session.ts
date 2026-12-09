@@ -3,6 +3,7 @@
 
 import { createRequestId } from "../../lib/request-id.ts";
 import { createTerminalPermissions, isPermissionCommand, type TerminalPermissions } from "./terminal-permissions.ts";
+import { createBackgroundTerminals } from "./background-terminals.ts";
 import type { ChildAttempt, ChildIdentity } from "./child-types.ts";
 import { createChildView } from "./child-view.ts";
 import {
@@ -1587,6 +1588,7 @@ export function createCodingRun(
     dismissCommandOutcome: () =>
       update({ commandOutcome: null, commandError: null }),
     childView,
+    backgroundTerminals: createBackgroundTerminals(id, api),
     getSnapshot: () => state,
     subscribe: notifications.subscribe,
     connect,

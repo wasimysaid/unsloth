@@ -864,7 +864,18 @@ composer, which is the only place requests are answered. After a turn it folds i
 Review, Commit (both open Changes), goal, task and agent summaries. Values the
 harness does not report stay hidden. Selectors: `coding-status-pill` and
 `coding-status-card` (both with `data-status`), `coding-status-agent`,
-`coding-status-request`, `coding-context-usage`.
+`coding-status-request`, `coding-context-usage`, `coding-background-terminal`.
+
+Background lists the commands the model left running (`shell` runs that yielded),
+from `GET /api/coding/conversations/{id}/terminals`. The harness pushes nothing, so
+`background-terminals.ts` reads the list every 2 seconds only while the card is
+open and a run is active or a command still runs (`keepPolling`). Each row shows
+the command's first line, then the local address its output printed (the backend
+reads each running command's last 4 KiB, `core/coding_terminals.py`), else how long
+it has run. The globe opens that address in the panel's Browser tab. Stop
+(`POST .../terminals/{launch_id}/stop`) shows a spinner until the harness confirms
+the processes are gone, then the row leaves; a refusal raises a toast. Finished
+commands leave the list. After a turn the same rows read "still running".
 
 ## Navigation, landing and Stop authority (interaction refresh)
 

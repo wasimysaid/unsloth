@@ -78,6 +78,9 @@ def coding_app(monkeypatch, tmp_path):
     ("GET", "/conversations/known-id/children/agent-exact/attempts/1", None),
     ("POST", "/conversations/known-id/children/agent-exact/attempts/1/messages", {"text": "Check the fixture."}),
     ("POST", "/conversations/known-id/children/agent-exact/attempts/1/stop", None),
+    ("GET", "/conversations/known-id/terminals", None),
+    ("GET", "/conversations/known-id/terminals/launch-exact/tail", None),
+    ("POST", "/conversations/known-id/terminals/launch-exact/stop", None),
 ])
 async def test_every_surface_requires_existing_studio_auth(coding_app, method, path, body):
     app, _ = coding_app

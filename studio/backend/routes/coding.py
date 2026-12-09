@@ -24,6 +24,7 @@ from auth.authentication import get_current_credential
 from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
+from core.coding_terminals import served_url
 from models.model_load_config import ModelLoadConfig
 from utils.account_context import current_account_id
 from utils.paths import studio_root
@@ -1208,6 +1209,56 @@ async def stop_child(conversation_id: str, request: Request, handle: ChildHandle
     return await _control_child(request, "stop_child", {
         "conversation_id": conversation_id, "handle": handle, "attempt": attempt,
     }, generation)
+
+
+NativeId = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")]
+
+
+@router.get("/conversations/{conversation_id}/terminals")
+async def background_terminals(conversation_id: NativeId, request: Request, response: Response,
+                               generation: Generation):
+    """The model's background commands; a running one carries the local URL its output names, else null."""
+    response.headers["Cache-Control"] = "no-store"
+    listing = await _command(request, "terminals", {"conversation_id": conversation_id}, generation = generation)
+    terminals = listing.get("terminals") if isinstance(listing, dict) else None
+    if not isinstance(terminals, list) or not all(
+            isinstance(row, dict) and isinstance(row.get("launch_id"), str) for row in terminals):
+        raise HTTPException(502, "Coding sent a background command list Studio could not read.")
+
+    async def url(row: dict) -> str | None:
+        if row.get("status") != "running":
+            return None
+        try:
+            tail = await _command(request, "terminal_tail", {"conversation_id": conversation_id,
+                                                             "launch_id": row["launch_id"]}, generation = generation)
+        except HTTPException:
+            return None  # It ended between the two reads.
+        return served_url(tail.get("output") if isinstance(tail, dict) else None)
+
+    urls = await asyncio.gather(*(url(row) for row in terminals))
+    return {"conversation_id": conversation_id,
+            "terminals": [{**row, "url": served} for row, served in zip(terminals, urls, strict = True)]}
+
+
+@router.get("/conversations/{conversation_id}/terminals/{launch_id}/tail")
+async def background_terminal_tail(conversation_id: NativeId, launch_id: NativeId, request: Request,
+                                   response: Response, generation: Generation):
+    response.headers["Cache-Control"] = "no-store"
+    return await _command(request, "terminal_tail", {"conversation_id": conversation_id, "launch_id": launch_id},
+                          generation = generation)
+
+
+@router.post("/conversations/{conversation_id}/terminals/{launch_id}/stop")
+async def stop_background_terminal(conversation_id: NativeId, launch_id: NativeId, request: Request,
+                                   generation: Generation):
+    """Replies once the command's processes are gone; `stopped` is false when it had already ended."""
+    try:
+        return await _command(request, "stop_terminal", {"conversation_id": conversation_id, "launch_id": launch_id},
+                              generation = generation)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, "This command has already ended.", headers = exc.headers) from exc
+        raise
 
 
 def _attach_command_policy(event) -> None:

@@ -109,6 +109,15 @@ export interface NativeTodoList {
   next_step: string | null;
   clipped: boolean;
 }
+/** A background command the model started, with the local address its output names. */
+export interface BackgroundTerminalEntry {
+  launch_id: string;
+  command: string;
+  status: "running" | "completed" | "failed" | "terminated";
+  /** Grows while it runs. */
+  duration_ms: number | null;
+  url: string | null;
+}
 export interface NativeAnswer {
   question_id: string;
   selected_options: string[];
@@ -285,6 +294,9 @@ export interface RunApi {
   /** The person's message to exactly one attempt; refused once it can't act. */
   messageChild?(id: string, child: ChildIdentity, text: string): Promise<void>;
   stopChild?(id: string, child: ChildIdentity): Promise<void>;
+  terminals?(id: string): Promise<{ terminals: BackgroundTerminalEntry[] }>;
+  /** Resolves once its processes are gone. */
+  stopTerminal?(id: string, launchId: string): Promise<void>;
   submit(
     id: string,
     submissionKey: string,
