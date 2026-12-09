@@ -120,7 +120,7 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 ### Commands and Git
 
 - `GET /conversations/{id}/commands` lists the slash commands the conversation offers.
-- `POST /conversations/{id}/commands` (G) runs one command by `operation_id`, `name` and `tail`.
+- `POST /conversations/{id}/commands` (G) runs one command by `operation_id`, `name` and `tail`. A short name two plugins register is refused with 400 and Mimir's message naming the qualified forms (`ambiguous_command`). An `operation_id` Mimir already ran is never run again: the backend reads its receipt and answers with its result or error (504 while it is still running).
 - `GET /conversations/{id}/commands/{operation_id}` reads a command's receipt after an uncertain reply.
 - `POST /conversations/{id}/commit-message` drafts a commit message with the conversation's loaded local model, outside the conversation.
 
@@ -232,7 +232,7 @@ Every other case runs the command in the OS sandbox with the checkout as its roo
 
 ### Permissions
 
-`GET /conversations/{id}/permissions` and `PUT /conversations/{id}/permissions` call the `terminal_permissions` method of `studio.frontend`. The terminal plugin keeps these settings per session in its `permissions` command. `PUT` takes at least one of three fields:
+`GET /conversations/{id}/permissions` and `PUT /conversations/{id}/permissions` run the terminal plugin's command by its qualified name, `studio.sandbox-terminal:permissions`, through `studio.frontend`'s `command` method, so another plugin's `permissions` command cannot take it over. The plugin keeps a chat's choices across restarts until they are back at the defaults. `PUT` takes at least one of three fields:
 
 - `terminal` is `ask`, `auto`, `off` or `full`.
 - `edits` is `ask` or `allow`. With `ask`, every `edit_file` and `write_file` call raises a tool approval. The default is `allow`.

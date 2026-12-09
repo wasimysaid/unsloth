@@ -340,7 +340,8 @@ The permissions control in the composer footer, after the project and branch
 `GET/PUT /api/coding/conversations/{id}/permissions`
 (`{terminal, edits, allow_edits_until_goal_ends}`); it names Full access first,
 then "Ask before edits", else the terminal mode. The backend runs the terminal
-plugin's own `permissions` command (an empty tail reads, a JSON tail changes) and
+plugin's own command by its qualified name, `studio.sandbox-terminal:permissions`
+(an empty tail reads, a JSON tail changes), and
 reads back the JSON it displays; without the plugin a read is all `null` and a
 change is refused.
 
@@ -675,7 +676,9 @@ identity/name, **not arguments**. Reload/reopen retains uncertainty. A fresh ato
 view must reconstruct before the read-only command receipt lookup can resolve that
 exact outcome. An incomplete/missing receipt (including runtime loss) remains unknown
 and blocks another mutation; **Check again** only reads again. No command is
-replayed and receipt storage does not promise generic exactly-once execution.
+replayed: every run sends a fresh operation ID, and if Mimir still answers that an
+ID already ran, the backend returns that run's receipt instead. Receipt storage does
+not promise generic exactly-once execution.
 
 The footer ring uses native current-session prompt/turn observations; clicking it
 shows used / window / remaining tokens, labeled estimated or stale where native says

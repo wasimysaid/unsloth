@@ -291,7 +291,7 @@ async def delete_chat(app, headers, runtime, body):
     return response, listed
 
 
-RESET = ("permissions", {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False})
+RESET = ("studio.sandbox-terminal:permissions", {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False})
 
 
 @pytest.mark.asyncio

@@ -356,7 +356,8 @@ def _http_error(exc: CodingRuntimeError) -> HTTPException:
         return HTTPException(status_code = 409, detail = {
             "code": exc.code, "message": exc.message, "overlap": exc.overlap,
         })
-    status = {"invalid": 400, "invalid_answer": 400, "unsupported_command": 400, "not_found": 404, "denied": 403,
+    status = {"invalid": 400, "invalid_answer": 400, "unsupported_command": 400, "ambiguous_command": 400,
+              "not_found": 404, "denied": 403,
               "busy": 409, "conflict": 409, "stale_answer": 409, "trust_conflict": 409,
               "runtime_changed": 409, "stale_plan": 409, "stale_goal": 409,
               "unavailable": 503, "disconnected": 503, "uncertain": 504,
@@ -1121,7 +1122,8 @@ class PermissionsReading(BaseModel):
 
 _UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
 _DEFAULT_PERMISSIONS = {"terminal": "auto", "edits": "allow", "allow_edits_until_goal_ends": False}
-_PERMISSIONS_COMMAND = "permissions"
+# Qualified, so another plugin's `permissions` command can neither take it over nor make it ambiguous.
+_PERMISSIONS_COMMAND = "studio.sandbox-terminal:permissions"
 
 
 async def _terminal_permissions(request: Request, conversation_id: str, generation: int, change: dict) -> dict:
@@ -1195,7 +1197,25 @@ async def discover_commands(conversation_id: str, request: Request):
 @router.post("/conversations/{conversation_id}/commands")
 async def invoke_command(conversation_id: str, body: CommandInvocation, request: Request,
                          generation: Generation):
-    return await _command(request, "command", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
+    params = {"conversation_id": conversation_id, **body.model_dump()}
+    try:
+        runtime = await _runtime(request)
+        try:
+            return await runtime.command("command", params, expected_generation = generation)
+        except CodingRuntimeError as exc:
+            if exc.code != "conflict":
+                raise
+        # This operation ID already ran; its receipt says how, and nothing runs again.
+        receipt = await runtime.command("command_receipt", {"conversation_id": conversation_id,
+                                                            "operation_id": body.operation_id})
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
+    if receipt.get("status") == "completed" and isinstance(receipt.get("result"), dict):
+        return receipt["result"]
+    error = receipt.get("error")
+    if receipt.get("status") == "failed" and isinstance(error, dict):
+        raise _http_error(CodingRuntimeError(str(error.get("code")), str(error.get("message"))))
+    raise _http_error(CodingRuntimeError("uncertain", "This command is still running. Check its result before you run another."))
 
 
 class CommitMessageRequest(BaseModel):

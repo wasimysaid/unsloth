@@ -65,7 +65,7 @@ class NativeCodingBoundary:
         if method == "terminals":
             return {"conversation_id": CONVERSATION_ID, "terminals": [
                 {"launch_id": "matrix-launch", "command": SENTINEL, "status": "completed"}]}
-        if params.get("name") == "permissions":
+        if params.get("name") == "studio.sandbox-terminal:permissions":
             return {"conversation_id": CONVERSATION_ID, "operation_id": params["operation_id"], "outcome": "display",
                     "text": json.dumps({"terminal": "ask", "edits": "allow", "allow_edits_until_goal_ends": False})}
         # Authorization-only response, not a claim about native execution.
@@ -181,8 +181,8 @@ for method, suffix, operation, body, params, success in (
 _NO_SINGLE_CALL = "It makes {}, so the shared-native boundary cannot witness its subject; {} covers it."
 SKIPPED: dict[str, str] = {
     "routes.coding:DELETE:/conversations/{conversation_id}": _NO_SINGLE_CALL.format(
-        "two Mimir calls (state, then close) and drops the chat from the acting account's own list",
-        "test_coding_chats.py::test_deleting_a_chat_releases_it_and_drops_it_from_this_account_only"),
+        "several Mimir calls (state, the permissions reset, close, delete)",
+        "test_coding_chats.py::test_deleting_a_chat_resets_its_permissions_closes_it_and_deletes_its_history"),
     "routes.coding:PATCH:/conversations/{conversation_id}/meta": _NO_SINGLE_CALL.format(
         "no Mimir call and saves only the acting account's own list metadata",
         "test_coding_chats.py::test_each_account_sees_and_changes_only_its_own_meta"),
