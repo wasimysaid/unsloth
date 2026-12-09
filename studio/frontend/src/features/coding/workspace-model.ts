@@ -123,8 +123,9 @@ export function toSubagent(child: ChildAttempt): Subagent {
             : "done",
     activity: child.activity || null,
     model: child.model ?? presentation?.model ?? null,
-    tokens: presentation?.tokens ?? null,
-    elapsedMs: presentation?.elapsed_ms ?? null,
+    // Zero is what Mimir reports for a run it has not measured, such as one restored after a restart.
+    tokens: presentation?.tokens || null,
+    elapsedMs: presentation?.elapsed_ms || null,
     startedAt: null,
     permissions: null,
   };

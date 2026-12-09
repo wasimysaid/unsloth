@@ -156,3 +156,19 @@ test("subagents of one profile are told apart by the task the parent gave each, 
     "General purpose · Update the README",
   ]);
 });
+
+test("a subagent whose time and tokens were never measured shows neither, not zero", () => {
+  const restored = toSubagent(
+    childAttempt("a", {
+      status: "completed",
+      presentation: { agent_id: "a", attempt: 1, agent: "Explore", description: "Map the CLI", status: "completed", tokens: 0, elapsed_ms: 0 },
+    } as Parameters<typeof childAttempt>[1]),
+  );
+  assert.deepEqual([restored.elapsedMs, restored.tokens], [null, null]);
+  const measured = toSubagent(
+    childAttempt("b", {
+      presentation: { agent_id: "b", attempt: 1, agent: "Explore", description: "Map the CLI", status: "running", tokens: 1200, elapsed_ms: 4000 },
+    } as Parameters<typeof childAttempt>[1]),
+  );
+  assert.deepEqual([measured.elapsedMs, measured.tokens], [4000, 1200]);
+});
