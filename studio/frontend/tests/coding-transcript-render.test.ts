@@ -18,6 +18,7 @@ import {
   projectTranscript,
 } from "../src/features/coding/transcript-model.ts";
 import * as fileChanges from "../src/features/coding/file-changes.ts";
+import * as format from "../src/features/coding/format.ts";
 import type * as FileReport from "../src/features/coding/file-change-report.tsx";
 import * as planTypes from "../src/features/coding/plan-types.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
@@ -65,6 +66,7 @@ stubs["./entry-content-status"] = loadWithStubs(
   new URL("../src/features/coding/entry-content-status.tsx", import.meta.url),
   stubs,
 );
+stubs["./format"] = format;
 stubs["./subagent-card"] = loadWithStubs(
   new URL("../src/features/coding/subagent-card.tsx", import.meta.url),
   stubs,

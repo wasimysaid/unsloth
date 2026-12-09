@@ -30,6 +30,7 @@ import {
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { approvalWording } from "./approval";
+import { duration, tokenCount } from "./format";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
 import type { TodoItem, TodoSnapshot } from "./todos";
@@ -63,24 +64,6 @@ const useStatusCardPrefs = create<{
     },
   ),
 );
-
-// Formatting
-
-export function duration(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  return minutes < 10 && seconds % 60
-    ? `${minutes}m ${seconds % 60}s`
-    : `${minutes}m`;
-}
-
-function tokenCount(tokens: number): string {
-  if (tokens < 1000) return String(tokens);
-  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}k`;
-  return `${(tokens / 1_000_000).toFixed(1)}M`;
-}
 
 // What each pending request is, in the pill and the Waiting list.
 

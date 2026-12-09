@@ -18,6 +18,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { typedAddress } from "./browser-address";
 import { childDescription } from "./child-types";
+import { shortAge } from "./format";
 import type {
   PanelHost,
   PanelTarget,
@@ -89,12 +90,6 @@ const tiles: {
     available: (host) => Boolean(host.run),
   },
 ];
-
-const ago = (at: number) => {
-  const minutes = Math.floor((Date.now() - at) / 60_000);
-  if (minutes < 1) return "now";
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`;
-};
 
 function recentDetail({ tab }: RecentTab): string | null {
   if (tab.kind === "file")
@@ -315,7 +310,9 @@ function NewTab({ host }: { host: PanelHost }): ReactNode {
                   {detail}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {ago(item.openedAt)}
+                  {shortAge(Date.now() - item.openedAt, {
+                    nowBelowMinute: true,
+                  })}
                 </span>
               </button>
             );

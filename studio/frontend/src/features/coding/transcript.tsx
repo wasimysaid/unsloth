@@ -24,6 +24,7 @@ import { restoreAnswerFocus } from "./answer-focus";
 import { boundedContentKeyDown } from "./bounded-content";
 import type { ChildView } from "./child-view";
 import { EntryContentStatus } from "./entry-content-status";
+import { duration } from "./format";
 import { type NativePlan, samePlanContent } from "./plan-types";
 import { PlanCard } from "./plan-card";
 import { replyProse as prose } from "./reply-prose";
@@ -621,13 +622,6 @@ export function TranscriptBlocks({
   );
 }
 
-const elapsed = (ms: number) => {
-  const seconds = Math.floor(ms / 1000);
-  return seconds < 60
-    ? `${seconds}s`
-    : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-};
-
 /** The request is running; shown while nothing streams at the tail. */
 export function WorkingLine({ hidden }: { hidden: boolean }) {
   const [since] = useState(() => Date.now());
@@ -653,7 +647,7 @@ export function WorkingLine({ hidden }: { hidden: boolean }) {
       </span>
       <span className="coding-shimmer">Working…</span>
       <span className="text-[11px] text-muted-foreground/70">
-        {elapsed(Math.max(0, now - since))}
+        {duration(now - since)}
       </span>
     </div>
   );

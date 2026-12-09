@@ -376,14 +376,3 @@ export function sectionRows(section: SidebarSection): ListRow[] {
       : project.chats.flatMap((chat) => chatRows(chat, true))),
   ]);
 }
-
-/** A compact age: now, 38s, 2m, 1h, 3d. */
-export function shortAge(ms: number, { nowBelowMinute = false } = {}): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return nowBelowMinute ? "now" : `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}

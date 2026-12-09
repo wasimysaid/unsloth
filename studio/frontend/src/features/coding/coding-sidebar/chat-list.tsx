@@ -19,6 +19,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { shortAge } from "../format";
 import { DiffCount, StatusIcon, type StatusKind } from "../ui";
 import type { WaitReason } from "../workspace-model";
 import { type DeleteChat, DeleteChatDialog } from "./delete-chat-dialog";
@@ -32,7 +33,6 @@ import {
   type StatusGroup,
   type SubagentRow,
   sectionRows,
-  shortAge,
   subagentNeedText,
 } from "./model";
 
