@@ -203,7 +203,8 @@ test("semantic public answers and delegated attempts stay visible in their chron
     [tool("one"), answer, tool("two"), spawn, unnamed, message, saved],
     latestWindow(),
   );
-  // Launches never share a fold with ordinary tools; calls about an agent do.
+  // Launches never share a fold with ordinary tools; calls about an agent do,
+  // and so does a launch with no exact attempt, which has no agent to open.
   assert.deepEqual(
     blocks.map((block) => [
       block.kind,
@@ -214,8 +215,8 @@ test("semantic public answers and delegated attempts stay visible in their chron
       ["activity", false, 1],
       ["semantic", false, 0],
       ["activity", false, 1],
-      ["activity", true, 2],
-      ["activity", false, 1],
+      ["activity", true, 1],
+      ["activity", false, 2],
       ["child", false, 0],
     ],
   );
@@ -225,13 +226,6 @@ test("semantic public answers and delegated attempts stay visible in their chron
       ? launched.items[0].child
       : null,
     { handle: "child-handle", attempt: 1 },
-  );
-  assert.equal(
-    launched.kind === "activity" && launched.items[1].kind === "tool"
-      ? launched.items[1].child
-      : undefined,
-    null,
-    "no exact attempt identity, no inspector link",
   );
   assert.equal(
     blocks[5].kind === "child" && blocks[5].key,
