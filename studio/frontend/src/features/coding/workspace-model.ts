@@ -78,7 +78,6 @@ export interface Subagent {
   /** Stable across renders; `childKey` of the identity. */
   id: string;
   identity: ChildIdentity;
-  parentChatId: string;
   /** The agent type, for example "Explore". */
   name: string;
   task: string;
@@ -99,15 +98,11 @@ const failedChild = new Set(["failed", "deadline", "interrupted"]);
 const agentName = (profile: string) =>
   profile[0].toUpperCase() + profile.slice(1).replaceAll(/[-_]/g, " ");
 
-export function toSubagent(
-  parentChatId: string,
-  child: ChildAttempt,
-): Subagent {
+export function toSubagent(child: ChildAttempt): Subagent {
   const presentation = child.presentation ?? null;
   return {
     id: childKey(child),
     identity: { handle: child.handle, attempt: child.attempt },
-    parentChatId,
     name: agentName(presentation?.agent || child.profile || "Agent"),
     task: childDescription(child),
     status:
@@ -129,7 +124,6 @@ export function toSubagent(
 
 /** A subagent with a pending request waits on the user, whatever its attempt reports. */
 export function toSubagents(
-  parentChatId: string,
   children: readonly ChildAttempt[],
   requests: readonly NativeUserRequest[],
 ): Subagent[] {
@@ -139,7 +133,7 @@ export function toSubagents(
     ),
   );
   return children.map((child) => {
-    const agent = toSubagent(parentChatId, child);
+    const agent = toSubagent(child);
     return asking.has(agent.id) ? { ...agent, status: "waiting" } : agent;
   });
 }
@@ -275,7 +269,9 @@ export function toPlan(
   const document = parsePlan(plan.markdown);
   // Version numbers count from the first revision, so they need the whole history.
   const history =
-    state.older || state.viewingEarlier ? null : planHistory(state.rows, plan.id);
+    state.older || state.viewingEarlier
+      ? null
+      : planHistory(state.rows, plan.id);
   const current = history?.revisions
     .filter((revision) => samePlanContent(revision.plan, plan))
     .at(-1);
@@ -682,11 +678,7 @@ export function deriveWorkspace(
   const { run: state, git } = sources;
   const native = state.native;
   const goal = toGoal(native?.goal);
-  const subagents = toSubagents(
-    sources.conversationId,
-    sources.children,
-    native?.user_requests ?? [],
-  );
+  const subagents = toSubagents(sources.children, native?.user_requests ?? []);
   const runningAgents = subagents.filter(
     (agent) => agent.status === "running",
   ).length;

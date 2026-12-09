@@ -305,7 +305,6 @@ test("running and waiting subagents hang under their chat; finished ones fold in
   ) => ({
     id,
     identity: { handle: id, attempt: 1 },
-    parentChatId: "a",
     name: `Agent ${id}`,
     task: `Task ${id}`,
     status,

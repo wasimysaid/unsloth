@@ -75,6 +75,10 @@ export type ActivityItem =
     };
 export interface ActivitySummary {
   text: string;
+  /** A group of one command: its header names it and opens to its output. */
+  command: string | null;
+  /** Writes plan mode refused, shown after the text with a lock. */
+  heldBack: string | null;
   failed: number;
   running: number;
 }
@@ -228,12 +232,25 @@ export function summarizeActivity(
       bucket === "status" && n === 1 ? verb : `${verb} ${plural(n, count)}`,
     );
   }
-  if (held)
-    tools.push(`${plural(held, { one: "write", many: "writes" })} held back, plan mode is read-only`);
+  const heldText = held
+    ? `${plural(held, { one: "write", many: "writes" })} held back, plan mode is read-only`
+    : null;
+  const only = items.length === 1 ? items[0] : null;
+  const shell = only?.kind === "tool" ? only.row.tool : null;
+  if (shell?.display_kind === "shell" && shell.argument && !held)
+    return {
+      text: "Ran",
+      command: shell.argument.replace(/\s+/g, " ").trim(),
+      heldBack: null,
+      failed,
+      running,
+    };
   if (failed) tools.push(`${failed} failed`);
   if (tools.length) segments.push(capital(tools[0]), ...tools.slice(1));
   return {
-    text: segments.join(" · ") || "Activity",
+    text: segments.join(" · ") || (heldText ? "" : "Activity"),
+    command: null,
+    heldBack: heldText,
     failed,
     running,
   };

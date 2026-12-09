@@ -47,6 +47,10 @@ export function decisionOwnsInput(decision: ComposerDecision | null): boolean {
   return decision ? composerDecisions[decision.kind].ownsInput : false;
 }
 
+/** A plan under review takes the prompt as what to change. */
+export const composerPlaceholder = (decision: ComposerDecision | null) =>
+  decision?.kind === "plan" ? "Or say what to change…" : "Do anything…";
+
 export function ComposerDecisionHost<K extends DecisionKind>(
   props: Omit<DecisionProps<K>, "decision"> & {
     decision: Extract<ComposerDecision, { kind: K }>;

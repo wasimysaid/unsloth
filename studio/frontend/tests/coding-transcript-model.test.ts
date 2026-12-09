@@ -170,7 +170,8 @@ test("a write plan mode refused reads as held back, not as an edit or a failure"
   const items = [tool("r1", { kind: "file_read" }), tool("r2", { kind: "file_read" }), refused]
     .map((row) => ({ kind: "tool" as const, key: row.id, row, child: null }));
   const summary = summarizeActivity(items);
-  assert.equal(summary.text, "Read 2 files · 1 write held back, plan mode is read-only");
+  assert.equal(summary.text, "Read 2 files");
+  assert.equal(summary.heldBack, "1 write held back, plan mode is read-only");
   assert.equal(summary.failed, 0);
   // Any other failed edit is still a failure.
   const broken = tool("x", { kind: "file_change", status: "failed" });

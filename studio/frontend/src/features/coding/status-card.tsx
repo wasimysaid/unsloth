@@ -34,15 +34,15 @@ import { approvalWording } from "./approval";
 import { duration, shortAge, tokenCount } from "./format";
 import { useCodingPanel } from "./panel-controller";
 import type { CodingRun, CodingRunState } from "./run-session";
+import { agentIcon, agentLine } from "./subagent";
 import type { TodoItem, TodoSnapshot } from "./todos";
-import { DiffCount, PillButton, StatusIcon, type StatusKind } from "./ui";
+import { DiffCount, PillButton, StatusIcon } from "./ui";
 import {
   type CodingWorkspaceView,
   type ContextUsage,
   type GitSummary,
   type PillBranch,
   type Subagent,
-  type SubagentStatus,
   type TurnTiming,
   type WaitReason,
   deriveWorkspace,
@@ -148,14 +148,6 @@ function focusComposer() {
     )
     ?.focus({ preventScroll: true });
 }
-
-const subagentIcon: Record<SubagentStatus, StatusKind> = {
-  running: "running",
-  waiting: "waiting",
-  done: "done",
-  failed: "idle",
-  unknown: "idle",
-};
 
 // Shared bits
 
@@ -263,7 +255,7 @@ function AgentRows({
       )}
       onClick={() => panel.open({ kind: "agent", child: agent.identity })}
     >
-      <StatusIcon kind={subagentIcon[agent.status]} />
+      <StatusIcon kind={agentIcon[agent.status]} />
       <span
         className={cn(
           "shrink-0 font-semibold text-foreground",
@@ -278,9 +270,7 @@ function AgentRows({
           compact ? "text-[12px]" : "text-[12.5px]",
         )}
       >
-        {agent.status === "failed"
-          ? `Failed · ${agent.task}`
-          : (agent.activity ?? agent.task)}
+        {agentLine(agent)}
       </span>
       {agent.elapsedMs !== null && (
         <span

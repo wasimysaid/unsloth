@@ -14,6 +14,7 @@ import type {
 } from "../src/features/coding/run-session.ts";
 import type { NativeState } from "../src/features/coding/run-types.ts";
 import * as format from "../src/features/coding/format.ts";
+import * as subagent from "../src/features/coding/subagent.ts";
 import type * as StatusCardModule from "../src/features/coding/status-card.tsx";
 import * as workspaceModel from "../src/features/coding/workspace-model.ts";
 import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
@@ -45,6 +46,7 @@ const { StatusCardView } = loadWithStubs<typeof StatusCardModule>(
     "./approval": approvalModule,
     "./format": format,
     "./panel-controller": { useCodingPanel: () => ({ open() {} }) },
+    "./subagent": subagent,
     "./ui": {
       DiffCount: ({
         added,

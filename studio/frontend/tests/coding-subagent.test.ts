@@ -13,7 +13,7 @@ import { toSubagent } from "../src/features/coding/workspace-model.ts";
 import { childAttempt } from "./helpers/coding-fixtures.ts";
 
 const agent = (status: ChildStatus, extra = {}) =>
-  toSubagent("chat", childAttempt("agent-1", { status, ...extra }));
+  toSubagent(childAttempt("agent-1", { status, ...extra }));
 
 test("Stop and the message composer are offered only while the agent can act on them", () => {
   for (const status of ["queued", "running"] as const)

@@ -467,6 +467,44 @@ export function ToolReport({
   );
 }
 
+/** A lone command's output, boxed, as a group of one command opens to it. */
+export function CommandOutput({ row }: { row: CodingRow }) {
+  const tool = row.tool;
+  if (!tool) return null;
+  const output = tool.output.replace(/\s+$/, "");
+  return (
+    <div
+      className="mt-2 flex min-w-0 flex-col gap-1"
+      data-testid="coding-tool-row"
+      data-call-id={tool.call_id}
+      data-invocation-id={tool.invocation_id ?? undefined}
+      data-tool-status={tool.status}
+      data-reading-owner={tool.invocation_id ?? tool.call_id}
+    >
+      {output ? (
+        <pre
+          className="max-h-108 overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-[10px] border border-[#ebebea] bg-[#fbfbfa] px-3 py-2.5 font-mono text-[12px] leading-[19px] text-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-[#2a2a2a] dark:bg-[#141414] dark:text-[#d4d4d4]"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Bounded output needs keyboard scrolling.
+          tabIndex={0}
+          onKeyDown={boundedContentKeyDown}
+          aria-label="Tool output"
+        >
+          {output}
+        </pre>
+      ) : (
+        <p className="text-[12px] text-muted-foreground/70">
+          {tool.status === "running" ? "Running…" : "No output"}
+        </p>
+      )}
+      {tool.clipped && (
+        <p role="note" className="text-[11px] text-muted-foreground">
+          Output clipped
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Public reasoning text. Live thinking stays open; the transcript reader
  * follows its tail until the reader scrolls it up. */
 export function ReasoningReport({

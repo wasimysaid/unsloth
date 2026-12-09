@@ -253,7 +253,7 @@ test("an agent launch is its own inspectable card; calls about the agent stay ro
   assert.match(markup, /Refused: not accepting messages/);
 });
 
-test("tool rows show the verb with its argument, and groups are titled even for one call", () => {
+test("tool rows show the verb with its argument, and a group of one command is named by it", () => {
   const shell: CodingRow = {
     id: "shell",
     kind: "tool",
@@ -310,8 +310,20 @@ test("tool rows show the verb with its argument, and groups are titled even for 
       childView: null,
     }),
   );
-  assert.match(settled, /Ran 1 command/);
+  assert.match(settled, /Ran <span class="font-mono[^"]*">rg --files -g &#x27;\*\.md&#x27; \| head -100<\/span>/);
+  assert.doesNotMatch(settled, /Ran 1 command/);
   assert.doesNotMatch(settled, /data-testid="coding-tool-row"/, "settled groups fold");
+  const lone = renderToStaticMarkup(
+    React.createElement(transcript.TranscriptBlocks, {
+      blocks: projectTranscript(
+        [{ ...shell, tool: { ...shell.tool!, status: "running" } }],
+        latestWindow("request"),
+      ),
+      childView: null,
+    }),
+  );
+  assert.match(lone, /aria-label="Tool output"[^>]*>README.md<\/pre>/, "it opens to the command's output");
+  assert.doesNotMatch(lone, /data-reading-control="tool:/, "with no row of its own to open");
   const live = renderToStaticMarkup(
     React.createElement(transcript.TranscriptBlocks, {
       blocks: projectTranscript(

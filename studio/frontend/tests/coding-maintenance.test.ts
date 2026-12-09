@@ -109,7 +109,7 @@ const composer = loadWithStubs<typeof Composer>(
     "./mention-menu": mentionMenu,
     "@/hooks/use-composer-pill-fit": { useComposerPillFit: () => ({}) },
     ...followUpControls,
-    "./composer-decisions": { ComposerDecisionHost: () => null, decisionOwnsInput: () => false },
+    "./composer-decisions": { ComposerDecisionHost: () => null, composerPlaceholder: () => "Do anything…", decisionOwnsInput: () => false },
       "./composer-toolbar": { composerToolbarChips: [] },
       "./workspace-model": { composerDecision: () => null },
     "./pending-submission": pendingSubmission,
