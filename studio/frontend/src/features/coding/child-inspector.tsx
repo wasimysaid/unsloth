@@ -534,7 +534,11 @@ function SubagentView({
                       // Reply prose reads one step smaller in the narrower panel.
                       className="flex min-w-0 flex-col gap-2 [&_.leading-7]:leading-[22px] [&_.text-\[15px\]]:text-[14px]"
                     >
-                      <TranscriptBlocks blocks={part} run={null} />
+                      <TranscriptBlocks
+                        blocks={part}
+                        run={null}
+                        ending={{ subject: "agent", status }}
+                      />
                     </div>
                   );
                 const first = firstInput;

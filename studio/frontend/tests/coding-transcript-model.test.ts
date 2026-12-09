@@ -9,6 +9,7 @@ import {
   createTranscriptProjection,
   declined,
   declinedWords,
+  noticeText,
   projectTranscript,
   summarizeActivity,
   latestWindow,
@@ -915,4 +916,53 @@ test("a plan record with different text is a real revision in its own place", ()
   assert.ok(only[0].kind === "plan");
   assert.equal(only[0].plan.markdown, second, "the complete text is kept over a clipped record");
   assert.equal(only[0].plan.status, "accepted");
+});
+
+test("a run that ended early reads as the person's stop only when its status says so", () => {
+  // The plugin's one line for every run that ends in an error, a Stop included.
+  const ended = (request_id: string | null): CodingRow => ({
+    id: "live:42",
+    kind: "notice",
+    text: "Mimir reported a runtime interruption. Awaiting terminal cleanup.",
+    entry_id: null,
+    request_id,
+  });
+  const turn = (
+    requests: { id: string; status: string }[],
+    extra: Partial<Pick<CodingRunState, "completion" | "stopping">> = {},
+  ) => ({
+    subject: "turn" as const,
+    state: {
+      native: { requests } as unknown as CodingRunState["native"],
+      completion: null,
+      stopping: null,
+      ...extra,
+    },
+  });
+  const stopped = "You stopped this turn.";
+  const fault = "This turn stopped because of an error.";
+  const cancelled = [{ id: "r1", status: "cancelled" }];
+  const running = [{ id: "r1", status: "running" }];
+  const completion = { request_id: "r1", stop_reason: "cancelled", error: null };
+  assert.equal(noticeText(ended("r1"), turn(cancelled)), stopped);
+  assert.equal(noticeText(ended("r1"), turn(running, { completion })), stopped);
+  assert.equal(noticeText(ended("r1"), turn(running, { stopping: "r1" })), stopped);
+  assert.equal(noticeText(ended("r1"), turn([{ id: "r1", status: "failed" }])), fault);
+  assert.equal(noticeText(ended("r2"), turn(cancelled)), fault);
+  assert.equal(noticeText(ended(null), turn(cancelled, { stopping: "r1" })), fault);
+  assert.equal(noticeText(ended("r1"), { subject: "turn", state: null }), fault);
+
+  assert.equal(
+    noticeText(ended(null), { subject: "agent", status: "stopped" }),
+    "You stopped this agent.",
+  );
+  for (const status of ["failed", "deadline", "interrupted", "completed"] as const)
+    assert.equal(
+      noticeText(ended(null), { subject: "agent", status }),
+      "This agent stopped because of an error.",
+    );
+
+  const display: CodingRow = { ...ended(null), id: "display:7", text: "Compacted 12 messages." };
+  assert.equal(noticeText(display, { subject: "agent", status: "stopped" }), display.text);
+  assert.equal(noticeText({ ...display, text: "" }, { subject: "turn", state: null }), "Activity");
 });

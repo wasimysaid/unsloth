@@ -42,10 +42,12 @@ import {
   useDisclosure,
   useLatched,
 } from "./tool-report";
-import type {
-  ActivityItem,
-  PendingUserMessage,
-  TranscriptBlock,
+import {
+  type ActivityItem,
+  type PendingUserMessage,
+  type RunEnd,
+  type TranscriptBlock,
+  noticeText,
 } from "./transcript-model";
 
 // Focus intent only, not another answer/history store. A native answer row can
@@ -53,6 +55,31 @@ import type {
 export const AnswerFocus = createContext<{ current: string | null } | null>(
   null,
 );
+// Read only by notices, so a run's end does not re-render every memoized block.
+const RunEnding = createContext<RunEnd>({ subject: "turn", state: null });
+
+function NoticeBlock({
+  block,
+}: {
+  block: Extract<TranscriptBlock, { kind: "notice" }>;
+}) {
+  const text = noticeText(block.row, useContext(RunEnding));
+  return (
+    <div
+      className="flex min-w-0 gap-2 text-xs text-muted-foreground"
+      data-reading-key={block.key}
+      data-native-entry={block.row.id}
+    >
+      <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <Bounded text={text}>
+          <p className="whitespace-pre-wrap break-words">{text}</p>
+        </Bounded>
+        <Clipped row={block.row} />
+      </div>
+    </div>
+  );
+}
 
 const isLong = (text: string) =>
   text.length > 4000 || text.split("\n").length > 80;
@@ -561,23 +588,7 @@ const BlockView = memo(function BlockView({
     case "goal":
       return <GoalEventRow block={block} />;
     case "notice":
-      return (
-        <div
-          className="flex min-w-0 gap-2 text-xs text-muted-foreground"
-          data-reading-key={block.key}
-          data-native-entry={block.row.id}
-        >
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <Bounded text={block.row.text ?? ""}>
-              <p className="whitespace-pre-wrap break-words">
-                {block.row.text || "Activity"}
-              </p>
-            </Bounded>
-            <Clipped row={block.row} />
-          </div>
-        </div>
-      );
+      return <NoticeBlock block={block} />;
   }
 });
 
@@ -587,6 +598,7 @@ export function TranscriptBlocks({
   run,
   currentPlan,
   turnActions,
+  ending = { subject: "turn", state: null },
 }: {
   blocks: readonly TranscriptBlock[];
   /** The chat's run, for live subagents and their pending requests. */
@@ -594,6 +606,8 @@ export function TranscriptBlocks({
   currentPlan?: NativePlan | null;
   /** Actions under the latest finished reply or plan only. */
   turnActions?: React.ReactNode;
+  /** How the runs shown ended, for a notice a run leaves when it ends early. */
+  ending?: RunEnd;
 }) {
   // The native current plan reads in its proposal's slot. Its latest revision
   // block is that slot unless the native text differs (a revision not yet saved).
@@ -613,7 +627,7 @@ export function TranscriptBlocks({
   const actionsAt = (key: string) =>
     turnActions && key === latestTurn && !tailPlan ? turnActions : undefined;
   return (
-    <>
+    <RunEnding.Provider value={ending}>
       {blocks.map((block) => currentPlan && block.key === currentKey ? (
         <div key={block.key} className="min-w-0" data-reading-key={block.key}>
           <PlanCard
@@ -637,7 +651,7 @@ export function TranscriptBlocks({
           <PlanCard plan={tailPlan} version={null} current actions={turnActions} />
         </div>
       )}
-    </>
+    </RunEnding.Provider>
   );
 }
 

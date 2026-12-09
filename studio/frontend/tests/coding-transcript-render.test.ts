@@ -665,3 +665,24 @@ test("arrival motion is disabled under both reduced-motion settings", async () =
     assert.match(block, /animation: none/);
   }
 });
+
+test("a stopped subagent's ended-run notice says the person stopped it, in plain words", () => {
+  const row: CodingRow = {
+    id: "child:agent-1:1:live:9",
+    kind: "notice",
+    text: "Mimir reported a runtime interruption. Awaiting terminal cleanup.",
+    entry_id: null,
+    request_id: null,
+  };
+  const render = (status: "stopped" | "failed") =>
+    renderToStaticMarkup(
+      React.createElement(transcript.TranscriptBlocks, {
+        blocks: projectTranscript([row], latestWindow()),
+        run: null,
+        ending: { subject: "agent", status },
+      }),
+    );
+  assert.match(render("stopped"), />You stopped this agent\.</);
+  assert.match(render("failed"), />This agent stopped because of an error\.</);
+  assert.doesNotMatch(render("stopped") + render("failed"), /Mimir|runtime/);
+});
