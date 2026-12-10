@@ -352,6 +352,14 @@ export const statusSections: SmokeSection[] = [
     ),
   },
   {
+    id: "status-pill-no-branch",
+    title: "Pill · idle outside Git",
+    width: 420,
+    render: () => (
+      <Card state={runState({}, usage(126_000))} git={null} pinned={false} />
+    ),
+  },
+  {
     id: "status-pill-working",
     title: "Pill · working",
     width: 420,

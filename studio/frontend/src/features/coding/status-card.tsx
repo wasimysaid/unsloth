@@ -529,6 +529,22 @@ function StatusPill({
         );
       break;
   }
+  // Without a branch, tasks or agents, context use is what opens the card.
+  if (!segments.length && view.context)
+    segments.push(
+      <button
+        key="context"
+        type="button"
+        className={cn("flex h-full items-center gap-1.5 rounded-full", FOCUS)}
+        aria-label={`Context ${view.context.percent}% used. Show workspace details`}
+        onClick={onExpand}
+      >
+        <ContextRing percent={view.context.percent} high={view.context.high} />
+        <span className="text-muted-foreground">Context</span>
+        {view.context.estimated ? "~" : ""}
+        {view.context.percent}%
+      </button>,
+    );
   if (!segments.length) return null;
   const amber = pill.kind === "waiting" || pill.kind === "goal_blocked";
   return (
@@ -1242,13 +1258,6 @@ export function StatusCardView({
             owners={ownerNames(view)}
           />
         )}
-        {view.context && (
-          <ContextFooter
-            context={view.context}
-            compact={compact}
-            timing={pill.kind === "working" ? view.timing : null}
-          />
-        )}
       </>
     );
   return (
@@ -1262,6 +1271,15 @@ export function StatusCardView({
       )}
     >
       {body}
+      {view.context &&
+        pill.kind !== "waiting" &&
+        pill.kind !== "goal_blocked" && (
+          <ContextFooter
+            context={view.context}
+            compact={compact}
+            timing={pill.kind === "working" ? view.timing : null}
+          />
+        )}
     </section>
   );
 }
