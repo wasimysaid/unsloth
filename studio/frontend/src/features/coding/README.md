@@ -197,8 +197,11 @@ that plan mode refused reads as "n writes held back, plan mode is read-only", wi
 a lock, in the activity line instead of an edit and a failure. In the same way a call
 the person denied counts as "n denied" and a call a plugin refused without asking as
 "n refused", never as run or failed; its row is neutral and reads "You denied this"
-(with what they typed) or "Refused" (with the plugin's reason). The wire marks all of
-these failed, so `declined` in `transcript-model.ts` reads the result Mimir wrote. While the decision
+(with what they typed) or "Refused" (with the reason). A call a stop ended counts as
+"n stopped" and its row reads "Stopped". `toolEnd` in `transcript-model.ts` reads all
+of this from the call's typed `outcome`; a result saved before Mimir recorded outcomes
+ended as its status says. The one exception is the held-back write: Mimir types it
+`failed`, so only its result's words ("Plan mode is read-only") tell it apart. While the decision
 is shown the prompt reads "Or say what to change…".
 
 **The decision** is the numbered card in the composer (`plan-decision.tsx`):

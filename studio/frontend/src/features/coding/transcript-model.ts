@@ -8,7 +8,12 @@ import {
   samePlanContent,
 } from "./plan-types.ts";
 import { linkGoalEvents } from "./goal-events.ts";
-import type { CodingRow, NativeGoal, NativeGoalEvent } from "./run-types.ts";
+import type {
+  CodingRow,
+  NativeGoal,
+  NativeGoalEvent,
+  ToolOutcome,
+} from "./run-types.ts";
 import { pendingImageCount } from "./pending-submission.ts";
 
 /** The native window the rows belong to. Only the latest window has a live
@@ -220,38 +225,35 @@ export function activityBucket(kind: string | null | undefined): string {
       return "other";
   }
 }
-/** A call that never ran because it was refused: by plan mode, by the person, or by a
- * plugin without asking. The wire marks all three failed, so the result Mimir wrote tells them apart. */
-export type Declined = {
-  by: "plan_mode" | "you" | "plugin";
-  /** What the person typed, or the plugin's reason. */
+/** How a finished call ended. `held_back`: plan mode refused a write, which the
+ * harness reports as `failed`, so only its own words tell it apart. */
+export type ToolEnd = {
+  kind: ToolOutcome["kind"] | "held_back";
   reason: string | null;
 };
-const DECLINED: [prefix: string, by: Declined["by"], hasReason: boolean][] = [
-  ["Plan mode is read-only", "plan_mode", false],
-  ["The user denied this tool call and said: ", "you", true],
-  ["The user denied this tool call.", "you", false],
-  ["Tool execution denied: ", "plugin", true],
-  ["Shell launch refused: ", "plugin", true],
-];
-export function declined(tool: NonNullable<CodingRow["tool"]>): Declined | null {
-  if (tool.status !== "failed") return null;
-  const match = DECLINED.find(([prefix]) => tool.output.startsWith(prefix));
-  if (!match) return null;
-  const [prefix, by, hasReason] = match;
-  return {
-    by,
-    reason: (hasReason && tool.output.slice(prefix.length).trim()) || null,
-  };
+/** Null while running or saved without a result. A result saved before the
+ * harness recorded outcomes ended as its status says. */
+export function toolEnd(tool: NonNullable<CodingRow["tool"]>): ToolEnd | null {
+  const outcome = tool.outcome;
+  if (!outcome)
+    return tool.status === "completed" || tool.status === "failed"
+      ? { kind: tool.status, reason: null }
+      : null;
+  if (
+    outcome.kind === "failed" &&
+    tool.output.startsWith("Plan mode is read-only")
+  )
+    return { kind: "held_back", reason: null };
+  return outcome;
 }
-/** What a declined call's row says: a short label, and the sentence it opens to. */
-export function declinedWords({ by, reason }: Declined) {
-  if (by === "you")
+/** A call that never ran, as its row says it: a short label and the sentence it opens to. */
+export function declinedWords({ kind, reason }: ToolEnd) {
+  if (kind === "denied")
     return {
       label: "You denied this",
       sentence: reason ? `You denied this and said: ${reason}` : "You denied this.",
     };
-  if (by === "plugin")
+  if (kind === "refused")
     return {
       label: "Refused",
       sentence: reason ? `Refused without asking: ${reason}` : "Refused without asking.",
@@ -270,6 +272,7 @@ export function summarizeActivity(
   let held = 0;
   let denied = 0;
   let refused = 0;
+  let stopped = 0;
   const buckets = new Map<string, number>();
   const edited = new Set<string>();
   for (const item of items) {
@@ -280,18 +283,17 @@ export function summarizeActivity(
     }
     const tool = item.row.tool;
     if (!tool) continue;
-    const no = declined(tool);
-    if (no?.by === "plan_mode") {
+    const end = toolEnd(tool)?.kind;
+    if (end === "held_back") {
       held++;
       continue;
     }
     // A declined call never ran, so it counts only as declined.
-    if (no) {
-      if (no.by === "you") denied++;
-      else refused++;
-      continue;
-    }
-    if (tool.status === "failed") failed++;
+    if (end === "denied") denied++;
+    if (end === "refused") refused++;
+    if (end === "denied" || end === "refused") continue;
+    if (end === "failed") failed++;
+    if (end === "cancelled") stopped++;
     if (tool.status === "running") running++;
     const bucket = activityBucket(tool.display_kind);
     if (bucket === "file_change") {
@@ -326,7 +328,7 @@ export function summarizeActivity(
   const shell = only?.kind === "tool" ? only.row.tool : null;
   if (shell?.display_kind === "shell" && shell.argument && !held)
     return {
-      text: denied ? "You denied" : refused ? "Refused" : "Ran",
+      text: denied ? "You denied" : refused ? "Refused" : stopped ? "Stopped" : "Ran",
       command: shell.argument.replace(/\s+/g, " ").trim(),
       heldBack: null,
       failed,
@@ -334,6 +336,7 @@ export function summarizeActivity(
     };
   if (denied) tools.push(`${denied} denied`);
   if (refused) tools.push(`${refused} refused`);
+  if (stopped) tools.push(`${stopped} stopped`);
   if (failed) tools.push(`${failed} failed`);
   if (tools.length) segments.push(capital(tools[0]), ...tools.slice(1));
   return {

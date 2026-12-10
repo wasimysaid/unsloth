@@ -310,7 +310,14 @@ export interface CodingRow {
     historical?: boolean;
     /** The file a running write or edit writes, relative to the working directory; null otherwise. */
     target_path?: string | null;
+    /** Null while running or saved, and on results saved before the harness recorded it. */
+    outcome?: ToolOutcome | null;
   };
+}
+/** How a finished call ended. `reason`: what the person typed with a denial, or why it was refused. */
+export interface ToolOutcome {
+  kind: "completed" | "failed" | "denied" | "refused" | "cancelled";
+  reason: string | null;
 }
 export interface ContentReference {
   cut: JournalCut;

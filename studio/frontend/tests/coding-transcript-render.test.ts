@@ -388,6 +388,69 @@ test("tool rows show the verb with its argument, and a group of one command is n
   assert.match(live, /title="crates\/mimir-cli\/src\/main.rs"[^>]*>main.rs</);
 });
 
+test("a call's row says how it ended from its outcome, never from its output", () => {
+  const ended = (
+    id: string,
+    output: string,
+    outcome: NonNullable<CodingRow["tool"]>["outcome"],
+  ): CodingRow => ({
+    id,
+    kind: "tool",
+    request_id: "request",
+    tool: {
+      invocation_id: id,
+      call_id: `call-${id}`,
+      request_id: "request",
+      name: "shell",
+      title: "Run command",
+      argument: `step ${id}`,
+      status: "failed",
+      output,
+      outcome,
+      clipped: false,
+      quiet: false,
+      row_group: null,
+      display_kind: "shell",
+    },
+  });
+  const rows = [
+    ended("denied", "The user denied this tool call and said: keep the build folder", {
+      kind: "denied",
+      reason: "keep the build folder",
+    }),
+    ended("refused", "Tool execution denied: Writes outside the project are off.", {
+      kind: "refused",
+      reason: "Writes outside the project are off.",
+    }),
+    ended("stopped", "partial output", { kind: "cancelled", reason: null }),
+    ended("failed", "The user denied this tool call.", { kind: "failed", reason: null }),
+    ended("old", "Shell launch refused: no runner", null),
+  ];
+  const blocks = projectTranscript(rows, latestWindow());
+  const memory = new Map<string, boolean>([
+    [blocks[0].key, true],
+    ...rows.map((row): [string, boolean] => [`invocation:${row.id}`, true]),
+  ]);
+  const markup = renderToStaticMarkup(
+    React.createElement(
+      toolReport.DisclosureMemory,
+      { value: memory },
+      React.createElement(transcript.TranscriptBlocks, { blocks, run: null }),
+    ),
+  );
+  assert.match(markup, /Ran 3 commands · 1 denied · 1 refused · 1 stopped · 2 failed/);
+  assert.match(markup, />You denied this</);
+  assert.match(markup, />You denied this and said: keep the build folder</);
+  assert.match(markup, />Refused</);
+  assert.match(markup, />Refused without asking: Writes outside the project are off\.</);
+  assert.match(markup, />Stopped</);
+  assert.match(markup, /aria-label="Tool output"[^>]*>partial output</);
+  assert.match(markup, /aria-label="Tool output"[^>]*>The user denied this tool call\.</);
+  assert.match(markup, /aria-label="Tool output"[^>]*>Shell launch refused: no runner</);
+  assert.equal(markup.match(/>You denied this</g)?.length, 1);
+  assert.equal(markup.match(/>Refused</g)?.length, 1);
+});
+
 test("accepted input uses the user bubble without a loading banner or native identity", () => {
   const message = { key: "pending-user:request", text: "hi", imageCount: 1 };
   const markup = renderToStaticMarkup(React.createElement(transcript.PendingUserBlock, { message }));
