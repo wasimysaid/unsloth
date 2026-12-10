@@ -144,6 +144,8 @@ Both subagent controls fail with 409 when the attempt has finished, is writing i
 - A shell approval that launches a command (`action` absent or `run`) gets `approval.policy`, whatever else its `input` sets (`timeout_seconds`, `yield_time_ms`). The shell tool has no working-directory argument, so the outside-project check uses `approval.cwd`. Inspecting or terminating a retained session runs no command and gets no policy. See [Command policy](#command-policy).
 - A running request's `usage.execution` gets `elapsed_ms`, measured on the backend's clock.
 
+Mimir splits an event over 64 KiB into `fragment` parts. Studio joins the parts, adds its fields to the whole event, and sends it on in parts of at most 64 KiB again, so the browser joins them as it would Mimir's. Studio holds at most one view's backlog of parts. A sequence Mimir never sends, such as a missing part or another event between parts, ends the stream with `event: disconnected` and code `protocol`. A new stream starts without the parts of the one before.
+
 If Mimir stops, or the browser falls too far behind, the stream sends `event: disconnected` with `message`, `code` and `requires_reopen`. When `requires_reopen` is false, opening a new stream is enough. The stream sends a keepalive comment every 10 seconds and ends after a `closed` or `invalidated` event.
 
 ## Pending user requests

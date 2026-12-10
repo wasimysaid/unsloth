@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from auth.authentication import get_current_credential
 from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
-from core.coding_runtime import CodingRuntimeError, active_runtimes, runtime_for
+from core.coding_runtime import VIEW_BUFFER_BYTES, CodingRuntimeError, active_runtimes, runtime_for
 from core.coding_terminals import served_url
 from core.coding_worktree import worktree_project
 from loggers import get_logger
@@ -1465,6 +1465,44 @@ def _attach_turn_elapsed(event) -> None:
             execution["elapsed_ms"] = max(0, time.time_ns() // 1_000_000 - started)
 
 
+# The harness's part size (PROTOCOL.md, view transport), so no browser frame outgrows its own.
+_EVENT_PART = 64 * 1024
+
+
+def _add_fragment(parts: list[dict], item: dict) -> dict | None:
+    """Collects one part of an event the harness split and returns the whole item at
+    its last part. Raises ValueError for a sequence the harness never sends."""
+    event, first = item["event"], parts[0] if parts else item
+    data = event.get("data")
+    if (type(event.get("part")) is not int or event["part"] != len(parts) or not isinstance(data, str)
+            or (item.get("subscription"), item.get("position")) != (first.get("subscription"), first.get("position"))
+            or sum(len(part["event"]["data"]) for part in parts) + len(data) > VIEW_BUFFER_BYTES):
+        raise ValueError("broken event parts")
+    parts.append(item)
+    if event.get("last") is not True:
+        return None
+    whole = json.loads("".join(part["event"]["data"] for part in parts))
+    parts.clear()
+    if not isinstance(whole, dict) or not isinstance(whole.get("type"), str) or whole["type"] in (
+            "fragment", "closed", "invalidated"):
+        raise ValueError("unreadable rebuilt event")
+    return {**first, "event": whole}
+
+
+def _split(envelope: dict) -> list[dict]:
+    """A rebuilt event in parts again, as the harness sends one."""
+    data = json.dumps(envelope["event"], separators = (",", ":"))
+    if len(data) <= _EVENT_PART:
+        return [envelope]
+    return [{**envelope, "event": {"type": "fragment", "part": part, "last": start + _EVENT_PART >= len(data),
+                                   "data": data[start:start + _EVENT_PART]}}
+            for part, start in enumerate(range(0, len(data), _EVENT_PART))]
+
+
+def _disconnected(error: CodingRuntimeError) -> str:
+    return "event: disconnected\ndata: " + json.dumps({"message": error.message, "code": error.code, "requires_reopen": error.requires_reopen}) + "\n\n"
+
+
 @router.get("/conversations/{conversation_id}/events")
 async def conversation_events(conversation_id: str, request: Request,
                               generation: Generation):
@@ -1478,6 +1516,8 @@ async def conversation_events(conversation_id: str, request: Request,
     handoff = metas.get(conversation_id, coding_chats.DEFAULT_META)["plan_handoff"]
 
     async def events():
+        # An event the harness split, until its last part; a new view starts without one.
+        parts: list[dict] = []
         while not await request.is_disconnected():
             try:
                 item = await asyncio.wait_for(queue.get(), timeout = 10)
@@ -1485,14 +1525,28 @@ async def conversation_events(conversation_id: str, request: Request,
                 yield ": keepalive\n\n"
                 continue
             if isinstance(item, CodingRuntimeError):
-                yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code, "requires_reopen": item.requires_reopen}) + "\n\n"
+                yield _disconnected(item)
                 return
+            event = item.get("event")
+            split = isinstance(event, dict) and event.get("type") == "fragment"
+            try:
+                if split:
+                    item = _add_fragment(parts, item)
+                elif parts and event.get("type") not in ("closed", "invalidated"):
+                    raise ValueError("an event came between the parts of another")
+            except ValueError:
+                yield _disconnected(CodingRuntimeError(
+                    "protocol", "Studio received an update it couldn't read. Reconnect to load the chat again."))
+                return
+            if item is None:
+                continue
             _attach_command_policy(item.get("event"))
             _attach_turn_elapsed(item.get("event"))
             _attach_plan_handoff(item.get("event"), handoff)
             # Positions are only comparable within the epoch this view was opened in.
             envelope = {**item, "observation_epoch": observation_epoch}
-            yield "event: view\ndata: " + json.dumps(envelope, separators = (",", ":")) + "\n\n"
+            for frame in _split(envelope) if split else (envelope,):
+                yield "event: view\ndata: " + json.dumps(frame, separators = (",", ":")) + "\n\n"
             if item.get("event", {}).get("type") in ("closed", "invalidated"):
                 return
 
