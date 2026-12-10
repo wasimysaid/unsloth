@@ -1174,7 +1174,10 @@ under the `coding` key, which Chat's browser panel never lists, and forgets it
 when the tab closes or the route unmounts. In the desktop app it calls
 `holdNativePage`, so the same native page view Chat uses follows the tab's
 placeholder: it hides while the placeholder is hidden (another tab, a closed
-panel) and shows a snapshot while a menu or dialog covers it. In a web build
+panel) and shows a snapshot while a menu or dialog covers it. A new window the
+page opens there (a `target=_blank` link, a popup) arrives as another page under
+the `coding` key; `followNewWindows` closes it and loads its address in the shown
+page, so Back returns to the opener. In a web build
 the page goes through the backend fetch like Chat's, so local addresses do not
 load there. A local address opens only when a person asks for it (the address
 field, the go-to field, the status card), as typing it in Chat's browser does.
