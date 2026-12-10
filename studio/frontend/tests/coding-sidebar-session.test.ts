@@ -241,6 +241,25 @@ test("a reply that arrives after a newer one does not bring back what the newer 
   );
 });
 
+test("deleting the open worktree chat with its worktree starts new work in the repository; keeping the worktree starts it there", async () => {
+  for (const [removeWorktree, project] of [
+    [true, "/repo"],
+    [false, "/repo/.worktrees/task"],
+  ] as const) {
+    const fake = host([chat("a")]);
+    fake.api.openConversation = async (id) => ({
+      id,
+      cwd: "/repo/.worktrees/task",
+      project: "/repo",
+    });
+    const session = createCodingSession(fake.api, { memory: null });
+    await session.refreshConversations();
+    await session.openConversation("a");
+    await session.deleteChat("a", { removeWorktree, discard: false });
+    assert.equal(session.getSnapshot().project, project);
+  }
+});
+
 function client(response: (path: string, init?: RequestInit) => Response) {
   const requests: { path: string; init?: RequestInit }[] = [];
   const api = loadWithStubs<typeof Coding>(

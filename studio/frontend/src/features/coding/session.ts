@@ -236,12 +236,14 @@ export function createCodingSession(
     }
   }
 
-  function startNew(leavingSeen: boolean) {
+  // New work starts where the open conversation is.
+  function startNew(
+    leavingSeen: boolean,
+    project = state.active ? state.active.cwd : state.project,
+  ) {
     if (!supersede()) return false;
     if (leavingSeen && state.active)
       void changeMeta(state.active.id, { seen: true }, false);
-    // New work starts where the open conversation is.
-    const project = state.active ? state.active.cwd : state.project;
     remember(PROJECT_KEY, project);
     update({
       active: null,
@@ -277,7 +279,11 @@ export function createCodingSession(
       toast(
         `The removed worktree's last commit, ${result.unreferencedHead.slice(0, 12)}, is on no branch. Keep it with git branch <name> ${result.unreferencedHead.slice(0, 12)}.`,
       );
-    if (state.active?.id === id) startNew(false);
+    if (state.active?.id === id)
+      startNew(
+        false,
+        options.removeWorktree ? chatProject(state.active) : undefined,
+      );
     update({
       conversations: state.conversations.filter((item) => item.id !== id),
     });
