@@ -258,7 +258,8 @@ labels/descriptions, and single/multiple selection. The open question is asked
 inside the composer shell (`question-card.tsx`, `question-flow.ts`), one question
 per page on the numbered option card: the prompt and its numbered options (a
 picked option's number is filled; `aria-pressed` on multiple choice), with an
-`n of N` pager when there are several; the typed answer in the composer's own
+`n of N` pager when there are several (beside the title, as "Question n of N",
+when the corner pager steps through several pending requests); the typed answer in the composer's own
 input slot; Next / Submit answer where Send sits. The composer's toolbar, model
 picker and Stop stay where they are. The ordinary prompt and its draft stay
 mounted but hidden, so the draft is untouched by answering.
