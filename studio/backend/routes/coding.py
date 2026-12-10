@@ -1058,6 +1058,10 @@ async def create_conversation(body: ProjectSelection, request: Request):
     return _conversation_info(state["info"])
 
 
+# Each open event stream's conversation and queue, so a later plan handoff can reach it.
+_open_views: set[tuple[str, asyncio.Queue]] = set()
+
+
 async def _hand_off_plan(request: Request, source: ReviewedPlanSource, status: str, implementer: str) -> None:
     """The source chat's plan stops waiting for a decision: it is saved there and implemented in `implementer`."""
     revision = source.revision
@@ -1078,6 +1082,10 @@ async def _hand_off_plan(request: Request, source: ReviewedPlanSource, status: s
     handoff = {"plan_id": source.plan_id, "revision": revision, "conversation_id": implementer}
     await asyncio.to_thread(coding_chats.update, current_account_id(), source.conversation_id,
                             {"plan_handoff": handoff})
+    # A view of the source that is already open recaptures, and its new state names the implementing chat.
+    for conversation_id, queue in _open_views:
+        if conversation_id == source.conversation_id:
+            queue.put_nowait({"event": {"type": "invalidated"}})
 
 
 def _attach_plan_handoff(event, handoff: coding_chats.PlanHandoff | None) -> None:
@@ -1526,43 +1534,50 @@ async def conversation_events(conversation_id: str, request: Request,
         observation_epoch = runtime.observation_epoch
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
-    metas = await asyncio.to_thread(coding_chats.read, current_account_id())
-    handoff = metas.get(conversation_id, coding_chats.DEFAULT_META)["plan_handoff"]
+    account = current_account_id()
 
     async def events():
-        # An event the harness split, until its last part; a new view starts without one.
-        parts: list[dict] = []
-        while not await request.is_disconnected():
-            try:
-                item = await asyncio.wait_for(queue.get(), timeout = 10)
-            except TimeoutError:
-                yield ": keepalive\n\n"
-                continue
-            if isinstance(item, CodingRuntimeError):
-                yield _disconnected(item)
-                return
-            event = item.get("event")
-            split = isinstance(event, dict) and event.get("type") == "fragment"
-            try:
-                if split:
-                    item = _add_fragment(parts, item)
-                elif parts and event.get("type") not in ("closed", "invalidated"):
-                    raise ValueError("an event came between the parts of another")
-            except ValueError:
-                yield _disconnected(CodingRuntimeError(
-                    "protocol", "Studio received an update it couldn't read. Reconnect to load the chat again."))
-                return
-            if item is None:
-                continue
-            _attach_command_policy(item.get("event"))
-            _attach_turn_elapsed(item.get("event"))
-            _attach_plan_handoff(item.get("event"), handoff)
-            # Positions are only comparable within the epoch this view was opened in.
-            envelope = {**item, "observation_epoch": observation_epoch}
-            for frame in _split(envelope) if split else (envelope,):
-                yield "event: view\ndata: " + json.dumps(frame, separators = (",", ":")) + "\n\n"
-            if item.get("event", {}).get("type") in ("closed", "invalidated"):
-                return
+        view = (conversation_id, queue)
+        _open_views.add(view)
+        try:
+            # Read once this view can hear of a later handoff, so none is missed.
+            metas = await asyncio.to_thread(coding_chats.read, account)
+            handoff = metas.get(conversation_id, coding_chats.DEFAULT_META)["plan_handoff"]
+            # An event the harness split, until its last part; a new view starts without one.
+            parts: list[dict] = []
+            while not await request.is_disconnected():
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout = 10)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if isinstance(item, CodingRuntimeError):
+                    yield _disconnected(item)
+                    return
+                event = item.get("event")
+                split = isinstance(event, dict) and event.get("type") == "fragment"
+                try:
+                    if split:
+                        item = _add_fragment(parts, item)
+                    elif parts and event.get("type") not in ("closed", "invalidated"):
+                        raise ValueError("an event came between the parts of another")
+                except ValueError:
+                    yield _disconnected(CodingRuntimeError(
+                        "protocol", "Studio received an update it couldn't read. Reconnect to load the chat again."))
+                    return
+                if item is None:
+                    continue
+                _attach_command_policy(item.get("event"))
+                _attach_turn_elapsed(item.get("event"))
+                _attach_plan_handoff(item.get("event"), handoff)
+                # Positions are only comparable within the epoch this view was opened in.
+                envelope = {**item, "observation_epoch": observation_epoch}
+                for frame in _split(envelope) if split else (envelope,):
+                    yield "event: view\ndata: " + json.dumps(frame, separators = (",", ":")) + "\n\n"
+                if item.get("event", {}).get("type") in ("closed", "invalidated"):
+                    return
+        finally:
+            _open_views.discard(view)
 
     # Disconnect releases only this view; the conversation keeps running.
     return NativeViewResponse(events(), runtime, subscription)

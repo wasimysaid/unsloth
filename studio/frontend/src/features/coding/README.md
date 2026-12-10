@@ -534,7 +534,8 @@ checks the source runtime generation and plan revision before creating it. Once 
 fresh chat exists the backend decides `save_and_stop` on the source's plan (the only
 plan decision that ends the review without implementing there), so it no longer
 waits on the person, and records the handoff in the source chat's meta
-(`plan_handoff`). The source's events then carry `plan.implemented_in`: its plan
+(`plan_handoff`). A view of the source that is already open, in another tab for
+example, is sent `invalidated` and recaptures. The source's events then carry `plan.implemented_in`: its plan
 card reads "Implementing in another chat" with a button that opens that chat, the
 plan's status is `elsewhere`, and no decision or plan strip is offered for it. The
 fresh chat is named by the plan.
