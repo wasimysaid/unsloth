@@ -263,7 +263,7 @@ A restart asks Mimir to drain every hosted conversation, and Mimir refuses while
 
 ### Git workspace
 
-Studio reads Git for a project chat through the `git-workspace` command. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. Its draft button appears only while the conversation uses a Studio local model and no request runs.
+Studio reads Git for a project chat through the `git-workspace` command. The backend calls it by its qualified name, `dev.mimir.git-workspace:git-workspace`, so another plugin's command of the same name cannot take its place. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. Its draft button appears only while the conversation uses a Studio local model and no request runs.
 
 ### What Git runs on the host
 

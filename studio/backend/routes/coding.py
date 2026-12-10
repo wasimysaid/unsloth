@@ -764,10 +764,14 @@ async def change_chat_meta(conversation_id: str, body: ChatMetaChange):
     return await asyncio.to_thread(coding_chats.update, current_account_id(), conversation_id, changes)
 
 
+# Qualified, so another plugin's `git-workspace` command can neither take it over nor make it ambiguous.
+_GIT_WORKSPACE_COMMAND = "dev.mimir.git-workspace:git-workspace"
+
+
 async def _git_workspace(runtime, conversation_id: str, request: dict) -> dict:
     operation_id = str(uuid.uuid4())
     reply = await runtime.command("command", {"conversation_id": conversation_id, "operation_id": operation_id,
-                                              "name": "git-workspace", "tail": json.dumps(request)})
+                                              "name": _GIT_WORKSPACE_COMMAND, "tail": json.dumps(request)})
     if (reply.get("conversation_id"), reply.get("operation_id"), reply.get("outcome")) != (
             conversation_id, operation_id, "display") or reply.get("clipped"):
         raise ValueError("incomplete Git workspace result")
@@ -1286,7 +1290,7 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
     async def git(operation: dict) -> dict:
         reply = await _command(request, "command", {
             "conversation_id": conversation_id, "operation_id": uuid.uuid4().hex,
-            "name": "git-workspace", "tail": json.dumps(operation),
+            "name": _GIT_WORKSPACE_COMMAND, "tail": json.dumps(operation),
         })
         try:
             if reply["outcome"] != "display" or reply.get("clipped"):

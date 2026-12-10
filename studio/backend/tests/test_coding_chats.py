@@ -219,7 +219,7 @@ class GitChats(RuntimeDouble):
         self.tails = []
 
     async def command(self, method, params, *, expected_generation = None):
-        assert method == "command" and params["name"] == "git-workspace"
+        assert method == "command" and params["name"] == "dev.mimir.git-workspace:git-workspace"
         self.tails.append(json.loads(params["tail"]))
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
@@ -285,7 +285,7 @@ class DeletableChats(RuntimeDouble):
             return {"sessions": [{"id": conversation_id, "cwd": "/project", "title": "Native", "live": False}
                                  for conversation_id in ("first", "second")
                                  if not (self.gone and conversation_id == "first")], "next_cursor": None}
-        if method == "command" and params["name"] != "git-workspace":
+        if method == "command" and params["name"] != "dev.mimir.git-workspace:git-workspace":
             self.calls.append((params["name"], json.loads(params["tail"])))
             return {"conversation_id": params["conversation_id"], "operation_id": params["operation_id"],
                     "outcome": "display", "text": params["tail"]}

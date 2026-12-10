@@ -52,7 +52,7 @@ class NativeCodingBoundary:
     async def command(self, method, params, *, expected_generation = None):
         assert params["conversation_id"] == CONVERSATION_ID
         # Git reads are best effort and go without a generation.
-        fenced = method in GENERATION_METHODS and params.get("name") != "git-workspace"
+        fenced = method in GENERATION_METHODS and params.get("name") != "dev.mimir.git-workspace:git-workspace"
         assert expected_generation == (1 if fenced else None)
         self.subjects.append(current_account().username)
         self.operations.append(method)
