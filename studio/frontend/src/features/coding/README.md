@@ -384,7 +384,7 @@ Project changes create distinct conversations; reconnect retains native identity
 A request that starts agents shows one **Started n agents** card in its
 chronological slot (`subagent-card.tsx`). Each row has the status icon, the
 agent's name (its profile, for example "Explore"), its latest activity line
-(`ChildDTO.activity`, else its task; "Failed · task" after a failure), elapsed
+(`ChildDTO.activity`, else its task) or how it ended, elapsed
 time, and an open-in-panel affordance that reads **Open** on hover or focus. The
 whole row opens the agent in the side panel. A launch without an exact
 `(handle, attempt)` is an ordinary tool row with its output, and a lifecycle
@@ -393,6 +393,15 @@ tab lists the chat's attempts with the same rows (`panel-agents.tsx`). Both lay
 the chat's pending requests over the attempts (`usePendingRequests` and
 `toSubagents`), so an agent whose approval is pending reads as waiting in the
 card, the tab, the status card, the sidebar and its own view alike.
+
+How an attempt that did not complete ended comes from `ChildDTO.ended_by`, worded by
+one table in `subagent.ts`: "You stopped this agent", "Stopped by its parent agent",
+"Stopped along with the chat", "Stopped when its goal paused or ended", "Failed:
+<error>", "Ran out of time" and "Interrupted by a restart". The same table says
+whether it counts as stopped or failed in "1 finished · 1 stopped · 1 failed" (a
+restart counts as stopped). Saved `child` rows leave `ended_by` out, so the
+`children` entry's value stands, and a reopened chat reads the same. An attempt with
+no recorded end reads as its status says ("Failed · task" after a failure).
 
 One naming rule holds everywhere a subagent is named. The name is its profile
 formatted ("general-purpose" reads "General purpose"), never a raw id. When two or
@@ -410,9 +419,9 @@ The subagent view (`child-inspector.tsx`) has a header (name, "Subagent of
 tokens (each hidden while unknown), the parent's task as a
 quote (the brief's Objective; "Show the whole brief" reveals the rest), the
 agent's own transcript in the main transcript's groups, a working line from its
-activity, its retained final report or error, and a small composer. Stop and the
-composer show only while the attempt is queued or running and the view is
-connected (`canDirect` in `subagent.ts`). Stop reads **Stopping…** and the
+activity, how it ended (left out when its error below says so), its retained final
+report or error, and a small composer. Stop and the composer show only while the
+attempt is queued or running and the view is connected (`canDirect` in `subagent.ts`). Stop reads **Stopping…** and the
 composer leaves until a `child` item reports the end. A sent message reads
 **Message queued**: native accepted it, which is not delivery. More actions switches between
 attempts of one handle and opens the Agents tab. A new agent opens in the panel

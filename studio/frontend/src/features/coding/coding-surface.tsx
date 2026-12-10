@@ -618,7 +618,7 @@ export function CodingSurface({
                         blocks={blocks}
                         currentPlan={state?.viewingEarlier ? null : state?.native?.plan}
                         run={run ?? null}
-                        ending={{ subject: "turn", state }}
+                        ending={state ?? null}
                         turnActions={
                           state?.native && !state.viewingEarlier ? (
                             <ReplyMenu state={state} />

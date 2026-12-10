@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
-import type { ChildIdentity, ChildStatus } from "./child-types.ts";
+import type { ChildIdentity } from "./child-types.ts";
 import type { CodingRunState } from "./run-session.ts";
 import {
   mergePlanRecord,
@@ -157,40 +157,34 @@ export function toolChild(row: CodingRow): ChildIdentity | null {
  * message calls about an agent stay ordinary rows with their output. */
 export const agentLaunch = (row: CodingRow) => row.tool?.name === "agent";
 
-/** Whose runs a transcript shows, and the state that says how each ended. */
-export type RunEnd =
-  | {
-      subject: "turn";
-      state: Pick<CodingRunState, "native" | "completion" | "stopping"> | null;
-    }
-  | { subject: "agent"; status: ChildStatus };
+/** The chat's run state that says how a turn ended. */
+export type RunEnd = Pick<
+  CodingRunState,
+  "native" | "completion" | "stopping"
+> | null;
 
-/** A notice row's words. The plugin writes one fixed line whenever a run ends
- * in an error, and a person's Stop ends a run that way too, so the request's
- * or the agent's own status says which happened. */
-export function noticeText(row: CodingRow, end: RunEnd): string {
+/** A notice row's words. The plugin writes one fixed line whenever a turn ends
+ * in an error, and a person's Stop ends a turn that way too, so the request's
+ * own status says which happened. */
+export function noticeText(row: CodingRow, state: RunEnd): string {
   if (
     row.text !==
     "Mimir reported a runtime interruption. Awaiting terminal cleanup."
   )
     return row.text || "Activity";
   const request = row.request_id;
-  const state = end.subject === "turn" ? end.state : null;
-  const stopped =
-    end.subject === "agent"
-      ? end.status === "stopped"
-      : Boolean(
-          request &&
-            (state?.stopping === request ||
-              (state?.completion?.request_id === request &&
-                state.completion.stop_reason === "cancelled") ||
-              state?.native?.requests.some(
-                (item) => item.id === request && item.status === "cancelled",
-              )),
-        );
+  const stopped = Boolean(
+    request &&
+      (state?.stopping === request ||
+        (state?.completion?.request_id === request &&
+          state.completion.stop_reason === "cancelled") ||
+        state?.native?.requests.some(
+          (item) => item.id === request && item.status === "cancelled",
+        )),
+  );
   return stopped
-    ? `You stopped this ${end.subject}.`
-    : `This ${end.subject} stopped because of an error.`;
+    ? "You stopped this turn."
+    : "This turn stopped because of an error.";
 }
 
 const semantic = (row: CodingRow) =>

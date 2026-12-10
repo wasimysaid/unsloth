@@ -6,6 +6,7 @@
 
 import {
   type ChildAttempt,
+  type ChildEnd,
   type ChildIdentity,
   childDescription,
   childKey,
@@ -41,6 +42,7 @@ import type {
   NativeUserRequest,
   UserRequestSource,
 } from "./run-types.ts";
+import { endStatus } from "./subagent.ts";
 import { type TodoSnapshot, toTodoSnapshot, todoCounts } from "./todos.ts";
 
 /** Who raised a request: the chat's own agent or one of its subagents. */
@@ -100,6 +102,8 @@ export interface Subagent {
   elapsedMs: number | null;
   /** The harness says its tools cannot change the workspace; false when it can or when unknown. */
   readOnly: boolean;
+  /** Why it ended without completing; null while it runs, once it completed, or when unknown. */
+  end: ChildEnd | null;
 }
 
 const failedChild = new Set(["failed", "deadline", "interrupted"]);
@@ -109,6 +113,7 @@ const agentName = (profile: string) =>
 
 export function toSubagent(child: ChildAttempt): Subagent {
   const presentation = child.presentation ?? null;
+  const end = child.ended_by ?? null;
   return {
     id: childKey(child),
     identity: { handle: child.handle, attempt: child.attempt },
@@ -120,17 +125,20 @@ export function toSubagent(child: ChildAttempt): Subagent {
         ? child.historical
           ? "unknown"
           : "running"
-        : failedChild.has(child.status)
-          ? "failed"
-          : child.status === "stopped"
-            ? "stopped"
-            : "done",
+        : end
+          ? endStatus(end)
+          : failedChild.has(child.status)
+            ? "failed"
+            : child.status === "stopped"
+              ? "stopped"
+              : "done",
     activity: child.activity || null,
     model: child.model ?? presentation?.model ?? null,
     // Zero is what Mimir reports for a run it has not measured, such as one restored after a restart.
     tokens: presentation?.tokens || null,
     elapsedMs: presentation?.elapsed_ms || null,
     readOnly: child.can_modify_workspace === false,
+    end,
   };
 }
 
@@ -221,6 +229,7 @@ export const summarySubagents = (summary: ConversationSummary): Subagent[] => {
       tokens: null,
       elapsedMs: null,
       readOnly: false,
+      end: null,
     }),
   );
   return withWaits(tellApart(agents, agents), summary.waiting);

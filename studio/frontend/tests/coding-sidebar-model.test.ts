@@ -72,6 +72,7 @@ const subagent = (
   tokens: null,
   elapsedMs: 38_000,
   readOnly: false,
+  end: null,
 });
 
 const activity = (overrides: Partial<ChatActivity> = {}): ChatActivity => ({

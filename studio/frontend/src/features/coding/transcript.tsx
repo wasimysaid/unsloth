@@ -57,7 +57,7 @@ export const AnswerFocus = createContext<{ current: string | null } | null>(
   null,
 );
 // Read only by notices, so a run's end does not re-render every memoized block.
-const RunEnding = createContext<RunEnd>({ subject: "turn", state: null });
+const RunEnding = createContext<RunEnd>(null);
 
 function NoticeBlock({
   block,
@@ -618,7 +618,7 @@ export function TranscriptBlocks({
   run,
   currentPlan,
   turnActions,
-  ending = { subject: "turn", state: null },
+  ending = null,
 }: {
   blocks: readonly TranscriptBlock[];
   /** The chat's run, for live subagents and their pending requests. */
@@ -626,7 +626,7 @@ export function TranscriptBlocks({
   currentPlan?: NativePlan | null;
   /** Actions under the latest finished reply or plan only. */
   turnActions?: React.ReactNode;
-  /** How the runs shown ended, for a notice a run leaves when it ends early. */
+  /** How the turns shown ended, for a notice a turn leaves when it ends early. */
   ending?: RunEnd;
 }) {
   // The native current plan reads in its proposal's slot. Its latest revision

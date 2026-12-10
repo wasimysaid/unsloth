@@ -945,13 +945,10 @@ test("a run that ended early reads as the person's stop only when its status say
     requests: { id: string; status: string }[],
     extra: Partial<Pick<CodingRunState, "completion" | "stopping">> = {},
   ) => ({
-    subject: "turn" as const,
-    state: {
-      native: { requests } as unknown as CodingRunState["native"],
-      completion: null,
-      stopping: null,
-      ...extra,
-    },
+    native: { requests } as unknown as CodingRunState["native"],
+    completion: null,
+    stopping: null,
+    ...extra,
   });
   const stopped = "You stopped this turn.";
   const fault = "This turn stopped because of an error.";
@@ -964,19 +961,9 @@ test("a run that ended early reads as the person's stop only when its status say
   assert.equal(noticeText(ended("r1"), turn([{ id: "r1", status: "failed" }])), fault);
   assert.equal(noticeText(ended("r2"), turn(cancelled)), fault);
   assert.equal(noticeText(ended(null), turn(cancelled, { stopping: "r1" })), fault);
-  assert.equal(noticeText(ended("r1"), { subject: "turn", state: null }), fault);
-
-  assert.equal(
-    noticeText(ended(null), { subject: "agent", status: "stopped" }),
-    "You stopped this agent.",
-  );
-  for (const status of ["failed", "deadline", "interrupted", "completed"] as const)
-    assert.equal(
-      noticeText(ended(null), { subject: "agent", status }),
-      "This agent stopped because of an error.",
-    );
+  assert.equal(noticeText(ended("r1"), null), fault);
 
   const display: CodingRow = { ...ended(null), id: "display:7", text: "Compacted 12 messages." };
-  assert.equal(noticeText(display, { subject: "agent", status: "stopped" }), display.text);
-  assert.equal(noticeText({ ...display, text: "" }, { subject: "turn", state: null }), "Activity");
+  assert.equal(noticeText(display, turn(cancelled, { stopping: "r1" })), display.text);
+  assert.equal(noticeText({ ...display, text: "" }, null), "Activity");
 });
