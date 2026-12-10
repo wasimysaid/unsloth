@@ -335,8 +335,18 @@ async def test_deleting_a_chat_closes_it_and_deletes_its_history(chats_app):
         assert (await listed_meta(chats))["first"] == DEFAULT, "the deleted chat's saved metadata went with it"
 
     unopened = DeletableChats(hosted = False)
-    response, _ = await delete_chat(app, managed, unopened, {})
+    response, _ = await delete_chat(app, owner, unopened, {})
     assert response.status_code == 200 and unopened.calls == ["state", "delete"], "an unopened chat has nothing to close"
+
+
+@pytest.mark.asyncio
+async def test_only_the_installation_owner_can_delete_a_chat_or_its_worktree(chats_app):
+    app, _, managed = chats_app
+    for body in ({}, {"remove_worktree": True}, {"remove_worktree": True, "discard": True}):
+        runtime = DeletableChats(hosted = False)
+        response, listed = await delete_chat(app, managed, runtime, body)
+        assert response.status_code == 403 and response.json()["detail"] == "Only the installation owner can delete chats."
+        assert listed == ["first", "second"] and runtime.calls == [], "nothing reaches Mimir or Git"
 
 
 @pytest.mark.asyncio

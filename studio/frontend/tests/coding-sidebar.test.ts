@@ -374,6 +374,7 @@ test("a long history mounts a page of rows at a time", () => {
 });
 
 let state: Record<string, unknown>;
+let owner = true;
 const session = {
   subscribe: () => () => {},
   getSnapshot: () => state,
@@ -394,6 +395,7 @@ const { CodingSidebar } = loadWithStubs<typeof CodingSidebarModule>(
     "@/components/ui/sidebar": {
       useSidebar: () => ({ isMobile: false, setOpenMobile: noop }),
     },
+    "@/features/auth": { useIsAccountOwner: () => owner },
     "@/features/library/reveal": { useRevealLabel: () => null },
     "@/lib/copy-to-clipboard": { copyToClipboard: async () => true },
     "@/lib/toast": { toast: { success: noop, error: noop } },
@@ -469,6 +471,22 @@ test("the list says when it is empty, failed, or cannot open a chat yet", () => 
     }),
     /disabled=""/,
   );
+});
+
+test("only the installation owner is offered Delete, since chat history is shared", () => {
+  const chats = { conversations: [conversation("a", "/p")] };
+  assert.equal(menuOf(sidebar(chats), "a").at(-1), "Delete chat…");
+  owner = false;
+  try {
+    assert.deepEqual(menuOf(sidebar(chats), "a"), [
+      "Rename F2",
+      "Pin to top",
+      "Mark as unread",
+      "Archive",
+    ]);
+  } finally {
+    owner = true;
+  }
 });
 
 test("the first header offers Display options and a new conversation", () => {

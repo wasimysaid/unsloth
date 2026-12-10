@@ -828,6 +828,11 @@ async def delete_conversation(request: Request, body: ChatDeletion,
     process has open, and nothing tells whether another process has it open short of
     the delete itself. So the worktree removal, when asked, is the one step that cannot
     wait for the delete's answer; every refusal that can come first does."""
+    from auth.policy import full_access_permitted
+
+    # History is shared across accounts, and removal can discard uncommitted work.
+    if not full_access_permitted():
+        raise HTTPException(403, "Only the installation owner can delete chats.")
     unreferenced_head = None
     try:
         runtime = await _runtime(request)
