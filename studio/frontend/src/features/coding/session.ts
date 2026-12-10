@@ -262,7 +262,11 @@ export function createCodingSession(
     if (!result.ok) {
       if (result.code === "uncommitted_changes" || result.code === "busy")
         return result.code;
-      throw new Error(result.message);
+      const error = new Error(result.message);
+      // The chat stays but its worktree is gone, so another try deletes only the chat.
+      if (result.code === "worktree_removed")
+        throw Object.assign(error, { worktreeRemoved: true });
+      throw error;
     }
     if (result.unreferencedHead)
       toast(

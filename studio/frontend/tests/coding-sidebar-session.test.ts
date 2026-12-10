@@ -311,6 +311,24 @@ test("opening a project folder asks the host's file manager for that path", asyn
   });
 });
 
+test("a chat kept after its worktree was removed stays listed and says so in the server's words", async () => {
+  const fake = host([chat("a"), chat("b")]);
+  const session = createCodingSession(fake.api, { memory: null });
+  await session.refreshConversations();
+  const message =
+    "The worktree was removed. The chat could not be deleted. Delete it again.";
+  fake.answerDeletion({ ok: false, code: "worktree_removed", message });
+  await assert.rejects(
+    session.deleteChat("a", { removeWorktree: true, discard: false }),
+    (error: Error & { worktreeRemoved?: boolean }) =>
+      error.message === message && error.worktreeRemoved === true,
+  );
+  assert.deepEqual(
+    session.getSnapshot().conversations.map((row) => row.id),
+    ["a", "b"],
+  );
+});
+
 test("deleting the open chat leaves a blank chat and drops it from the list; uncommitted work and a chat open elsewhere wait for the user", async () => {
   const fake = host([chat("a"), chat("b")]);
   const session = createCodingSession(fake.api, { memory: null });

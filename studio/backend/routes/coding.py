@@ -819,6 +819,15 @@ async def _unless_missing(call):
         return None
 
 
+def _kept_chat(code: str, unreferenced_head) -> str:
+    """What the person reads when the worktree went but the chat stays."""
+    then = ("The chat is open in another window or app, so it was not deleted. Close it there, then delete the chat again."
+            if code == "busy" else "The chat could not be deleted. Delete it again.")
+    if isinstance(unreferenced_head, str):
+        then += f" The worktree's last commit, {unreferenced_head[:12]}, is on no branch. Keep it with git branch <name> {unreferenced_head[:12]}."
+    return "The worktree was removed. " + then
+
+
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(request: Request, body: ChatDeletion,
                               conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
@@ -834,12 +843,16 @@ async def delete_conversation(request: Request, body: ChatDeletion,
     if not full_access_permitted():
         raise HTTPException(403, "Only the installation owner can delete chats.")
     unreferenced_head = None
+    removed_worktree = False
+    # A chat this route opened only to reach Git is closed again on every exit.
+    opened = False
     try:
         runtime = await _runtime(request)
         state = await _unless_missing(runtime.command("state", {"conversation_id": conversation_id}))
         if body.remove_worktree and state is None:
             # Git is reached through the chat's own session.
             state = await _unless_missing(runtime.command("open", {"conversation_id": conversation_id}))
+            opened = state is not None
         if state is not None and _busy(state):
             raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
         if body.remove_worktree and state is not None:
@@ -855,20 +868,31 @@ async def delete_conversation(request: Request, body: ChatDeletion,
                 # The Git plugin's own refusal, for example uncommitted work; the chat stays.
                 return {"ok": False, "code": str(removed.get("code") or "failed"),
                         "message": str(removed.get("message") or "The worktree could not be removed.")}
+            removed_worktree = True
             # A detached worktree's last commit that no branch or tag holds any more.
             unreferenced_head = removed.get("unreferenced_head")
         if state is not None:
+            opened = False
             await runtime.command("close", {"conversation_id": conversation_id})
         try:
             # An already deleted chat answers not_found, which is the outcome asked for.
             await _unless_missing(runtime.command("delete", {"conversation_id": conversation_id}))
         except CodingRuntimeError as exc:
-            if exc.code != "busy":
+            if exc.code != "busy" or removed_worktree:
                 raise
             return {"ok": False, "code": "busy",
                     "message": "This chat is open in another window or app. Close it there, then delete it."}
     except CodingRuntimeError as exc:
-        raise _http_error(exc) from exc
+        if not removed_worktree:
+            raise _http_error(exc) from exc
+        return {"ok": False, "code": "worktree_removed", "message": _kept_chat(exc.code, unreferenced_head)}
+    finally:
+        if opened:
+            with anyio.CancelScope(shield = True):
+                try:
+                    await runtime.command("close", {"conversation_id": conversation_id})
+                except CodingRuntimeError:
+                    logger.warning("A Coding chat opened to remove its worktree was not confirmed closed")
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
     reply = {"ok": True}
     if isinstance(unreferenced_head, str):
