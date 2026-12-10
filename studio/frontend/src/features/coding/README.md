@@ -733,7 +733,8 @@ request, not a request to follow its growth. See #253 below.
 Both tabs read Git through the `git-workspace` plugin command. The panel host
 reads the checkout and the default comparison (`task` for a plugin worktree,
 else `uncommitted`) once per settled turn and hands that listing to every
-surface; only the other comparison is read by the Changes tab itself.
+surface; only the other comparison is read by the Changes tab itself. A listing
+is every page the plugin returns, so Files and Changes see the same complete set.
 
 Files keeps the project viewer with the tree on its right. A changed file gets
 a File/Diff toggle and a green gutter mark on the lines its diff adds; a deleted
