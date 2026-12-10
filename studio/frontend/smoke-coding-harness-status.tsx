@@ -506,7 +506,7 @@ export const statusSections: SmokeSection[] = [
             }),
           },
         )}
-        children={[agents[0], ...endedAgents.slice(1)]}
+        children={[longNamed, ...endedAgents.slice(1)]}
         pinned={true}
       />
     ),
