@@ -66,6 +66,27 @@ test("a numbered Delivery Plan list is a stage list too", () => {
   );
 });
 
+test("text above the first Delivery Plan stage stays with the steps", () => {
+  const intro = (markdown: string) =>
+    parsePlan(markdown).parts.find((part) => part.kind === "steps");
+  assert.deepEqual(
+    intro(
+      "# Ship\n## Delivery Plan\nRun these against staging only.\n### 1. Deploy\nGo.\n",
+    ),
+    { kind: "steps", intro: "Run these against staging only." },
+  );
+  assert.deepEqual(
+    intro(
+      "# Ship\n## Delivery\nRun these against staging only.\n\n1. Deploy\n2. Verify\n",
+    ),
+    { kind: "steps", intro: "Run these against staging only." },
+  );
+  assert.deepEqual(intro("# Ship\n## Delivery\n1. Deploy\n"), {
+    kind: "steps",
+    intro: "",
+  });
+});
+
 test("a step's label drops a trailing file chip only with the dash or colon that leads into it", () => {
   const plan = parsePlan(
     "# CLI\n## Delivery\n1. **Entry point** — `textkit/__main__.py`\n2. Tests: `tests/test_cli.py`\n3. Read `a.py` and `b.py` first\n4. Add unit tests in `tests/test_cli.py`\n5. `setup.py`",

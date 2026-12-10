@@ -465,6 +465,9 @@ function PlanBody({
         part.kind === "steps" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: parts are positional in one document.
           <PlanSection key={index} title="Steps">
+            {part.intro && (
+              <MarkdownPreview markdown={part.intro} className={sectionProse} />
+            )}
             <PlanSteps stages={document.stages ?? []} />
           </PlanSection>
         ) : (
