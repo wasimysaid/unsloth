@@ -66,7 +66,8 @@ export interface CommitMessage {
   body: string;
 }
 
-const COMMAND = "git-workspace";
+// Qualified, so another plugin registering the same short name cannot make it ambiguous.
+const COMMAND = "dev.mimir.git-workspace:git-workspace";
 function checkedWorkspace(workspace: GitWorkspace): GitWorkspace {
   if (
     !workspace ||

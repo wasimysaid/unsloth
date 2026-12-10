@@ -10,7 +10,7 @@ test("the branch control and panel share an in-flight comparison and a later ref
   const client = createGitWorkspaceClient("source", {
     async command(id, name, tail, operation_id) {
       calls++;
-      assert.equal(name, "git-workspace");
+      assert.equal(name, "dev.mimir.git-workspace:git-workspace");
       assert.deepEqual(JSON.parse(tail), {
         op: "changes",
         comparison: "task",
