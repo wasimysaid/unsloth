@@ -158,10 +158,16 @@ export function createCodingSession(
   };
 
   // Marks the host has not confirmed yet, per chat. They stay on top of a list
-  // read meanwhile; a reply replaces only its own fields while another is out.
+  // read meanwhile. Replies can arrive out of order, so a reply settles only
+  // the fields no later change to the chat has touched.
+  let changesSent = 0;
   const unconfirmed = new Map<
     string,
-    { count: number; intended: Partial<CodingChatMeta> }
+    {
+      count: number;
+      intended: Partial<CodingChatMeta>;
+      latest: Partial<Record<keyof CodingChatMeta, number>>;
+    }
   >();
   const withUnconfirmed = (item: CodingListedConversation) => {
     const intended = unconfirmed.get(item.id)?.intended;
@@ -198,28 +204,27 @@ export function createCodingSession(
     const keys = Object.keys(intended) as (keyof CodingChatMeta)[];
     const before = state.conversations.find((item) => item.id === id)?.meta;
     const prior = unconfirmed.get(id);
+    const sent = ++changesSent;
     unconfirmed.set(id, {
       count: (prior?.count ?? 0) + 1,
       intended: { ...prior?.intended, ...intended },
+      latest: {
+        ...prior?.latest,
+        ...Object.fromEntries(keys.map((key) => [key, sent])),
+      },
     });
+    const own = () =>
+      keys.filter((key) => unconfirmed.get(id)?.latest[key] === sent);
     patchMeta(id, () => intended);
     if (asked) update({ chatError: null });
     try {
       const saved = await api.changeChatMeta(id, change);
-      patchMeta(id, () =>
-        unconfirmed.get(id)?.count === 1 ? saved : pick(saved, keys),
-      );
+      patchMeta(id, () => pick(saved, own()));
     } catch (error) {
       const overlay = unconfirmed.get(id)?.intended ?? {};
-      for (const key of keys)
-        if (overlay[key] === intended[key]) delete overlay[key];
-      if (before)
-        patchMeta(id, (meta) =>
-          pick(
-            before,
-            keys.filter((key) => meta[key] === intended[key]),
-          ),
-        );
+      const undone = own();
+      for (const key of undone) delete overlay[key];
+      if (before) patchMeta(id, () => pick(before, undone));
       if (asked)
         update({
           chatError: `This chat could not be updated. ${errorText(error)}`,

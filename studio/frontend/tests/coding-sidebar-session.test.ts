@@ -212,6 +212,35 @@ test("a refused change does not undo a newer one to the same chat", async () => 
   assert.equal(metaOf(session, "a")?.title, "Second");
 });
 
+test("a reply that arrives after a newer one does not bring back what the newer change replaced", async () => {
+  const fake = host([chat("a")]);
+  const answer = fake.api.changeChatMeta;
+  const replies: (() => void)[] = [];
+  // The host saves each change in the order sent and answers in the order released.
+  fake.api.changeChatMeta = async (id, change) => {
+    const saved = await answer(id, change);
+    await new Promise<void>((resolve) => replies.push(resolve));
+    return saved;
+  };
+  const session = createCodingSession(fake.api, { memory: null });
+  await session.refreshConversations();
+
+  const pinning = session.changeChat("a", { pinned: true });
+  const renaming = session.changeChat("a", { title: "Renamed" });
+  const renamingAgain = session.changeChat("a", { title: "Renamed again" });
+  await settle();
+  replies[2]();
+  await renamingAgain;
+  replies[1]();
+  await renaming;
+  replies[0]();
+  await pinning;
+  assert.deepEqual(
+    { title: metaOf(session, "a")?.title, pinned: metaOf(session, "a")?.pinned },
+    { title: "Renamed again", pinned: true },
+  );
+});
+
 function client(response: (path: string, init?: RequestInit) => Response) {
   const requests: { path: string; init?: RequestInit }[] = [];
   const api = loadWithStubs<typeof Coding>(
