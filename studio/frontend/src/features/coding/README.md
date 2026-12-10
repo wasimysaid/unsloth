@@ -988,7 +988,8 @@ yielded), the main agent's and every subagent's the harness still holds, from
 command (`agent.handle`, named by the shared subagent rule); the design's rows have
 no owner slot. Studio shows no ended commands, so it reads no `termination_reason`. The harness pushes nothing, so
 `background-terminals.ts` reads the list every 2 seconds only while the card is
-open and a run is active or a command still runs (`keepPolling`). Finished
+open and a run is active or a command still runs (`keepPolling`). A failed read
+keeps the last list and is retried on the same beat. Finished
 commands leave the list. While the agent works each row shows the command's first
 line, then the local address its output printed (the backend reads each running
 command's last 4 KiB, `core/coding_terminals.py`) with a globe that opens it in the
