@@ -351,6 +351,15 @@ class PublicEntrySelection(BaseModel):
     entry_id: str = Field(min_length = 1, max_length = 128)
 
 
+# Mimir's words for these are diagnostics; to the person each means only "try again".
+_TRY_AGAIN = {
+    "closed": (409, "This chat closed before Studio could finish. Try again."),
+    "not_ready": (409, "This chat is not ready yet. Try again in a moment."),
+    # Mimir stopped the operation, as when it shuts down or the operation runs out of time.
+    "cancelled": (503, "Coding stopped before it could finish. Try again."),
+}
+
+
 def _http_error(exc: CodingRuntimeError) -> HTTPException:
     if exc.code == "overlap_required":
         return HTTPException(status_code = 409, detail = {
@@ -362,10 +371,11 @@ def _http_error(exc: CodingRuntimeError) -> HTTPException:
               "runtime_changed": 409, "stale_plan": 409, "stale_goal": 409,
               "unavailable": 503, "disconnected": 503, "uncertain": 504,
               "limit": 429, "failed": 502, "cleanup_failed": 502, "protocol": 502}.get(exc.code, 502)
+    status, detail = _TRY_AGAIN.get(exc.code, (status, exc.message))
     headers = {"Cache-Control": "no-store"}
     if exc.requires_reopen:
         headers["X-Mimir-Requires-Reopen"] = "true"
-    return HTTPException(status_code = status, detail = exc.message, headers = headers)
+    return HTTPException(status_code = status, detail = detail, headers = headers)
 
 
 async def _runtime(request: Request):

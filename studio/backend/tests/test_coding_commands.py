@@ -211,3 +211,23 @@ async def test_an_unreadable_permissions_reply_is_a_plain_gateway_error(coding_a
         response = await client.get("/api/coding/conversations/exact-id/permissions")
     assert response.status_code == 502
     assert response.json()["detail"] == "The terminal plugin reported permissions Studio could not read."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code,status,detail", [
+    ("closed", 409, "This chat closed before Studio could finish. Try again."),
+    ("not_ready", 409, "This chat is not ready yet. Try again in a moment."),
+    ("cancelled", 503, "Coding stopped before it could finish. Try again."),
+])
+async def test_a_closing_or_unready_chat_and_a_stopped_operation_say_to_try_again(coding_app, code, status, detail):
+    app, headers = coding_app
+
+    class Runtime(RuntimeDouble):
+        async def command(self, method, params, *, expected_generation = None):
+            raise CodingRuntimeError(code, "Native diagnostic text.", requires_reopen = code == "closed")
+
+    app.state.coding_runtime = Runtime()
+    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+        response = await client.get("/api/coding/conversations/saved/commands")
+    assert (response.status_code, response.json()["detail"]) == (status, detail)
+    assert (response.headers.get("X-Mimir-Requires-Reopen") == "true") == (code == "closed")

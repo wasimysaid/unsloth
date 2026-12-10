@@ -592,7 +592,7 @@ async def test_retired_same_generation_view_requires_deliberate_reopen_only_at_v
     try:
         async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
             response = await client.get("/api/coding/conversations/retired/events")
-        assert response.status_code == {"not_found": 404, "closed": 502, "busy": 409}[code]
+        assert response.status_code == {"not_found": 404, "closed": 409, "busy": 409}[code]
         assert (response.headers.get("X-Mimir-Requires-Reopen") == "true") is requires_reopen
         # Other missing resources are not evidence that the execution owner died.
         with pytest.raises(CodingRuntimeError) as lookup:
