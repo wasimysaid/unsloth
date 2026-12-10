@@ -564,9 +564,9 @@ export type ComposerDecision =
     }
   | { kind: "question"; form: OpenQuestionForm; queue: RequestQueue }
   | { kind: "plan"; plan: Plan }
-  /** `goal` is the one an edit replaces. */
-  | { kind: "goal_draft"; action: "start" }
-  | { kind: "goal_draft"; action: "edit"; goal: Goal };
+  /** `opening` is new each time the draft opens; `goal` is the one an edit replaces. */
+  | { kind: "goal_draft"; action: "start"; opening: object }
+  | { kind: "goal_draft"; action: "edit"; opening: object; goal: Goal };
 
 /** Pending requests own the composer even before their forms are answerable.
  * It shows the one the user paged to, else the oldest. */
@@ -606,10 +606,11 @@ export function composerDecision(
   const plan = toPlan(state);
   if (plan?.status === "ready") return { kind: "plan", plan };
   const draft = state.goalDraft;
-  if (draft?.action === "start") return { kind: "goal_draft", action: "start" };
+  if (draft?.action === "start")
+    return { kind: "goal_draft", action: "start", opening: draft };
   const goal = toGoal(state.native?.goal);
   if (draft?.action === "edit" && goal)
-    return { kind: "goal_draft", action: "edit", goal };
+    return { kind: "goal_draft", action: "edit", opening: draft, goal };
   return null;
 }
 
