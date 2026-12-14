@@ -15,8 +15,9 @@ jobs:
           persist-credentials: false
       - name: Install real managed CPython and remove only its executable
         run: |
-          python -m pip install uv==0.13.5 --target "$env:RUNNER_TEMP\tools"
-          $uv = "$env:RUNNER_TEMP\tools\Scripts\uv.exe"
+          python -m pip install uv==0.13.5 --force-reinstall
+          $uv = python -c "import uv; print(uv.find_uv_bin())"
+          Write-Host "Using $uv"
           & $uv --version
           $env:UV_PYTHON_INSTALL_DIR = "$env:RUNNER_TEMP\isolated\uv\python"
           "UV_PYTHON_INSTALL_DIR=$env:UV_PYTHON_INSTALL_DIR" >> $env:GITHUB_ENV
