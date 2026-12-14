@@ -1,0 +1,49 @@
+name: Real uv 0.13.5 Windows installer reproduction
+on: [push]
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install real managed CPython and remove only its executable
+        run: |
+          python -m pip install uv==0.13.5 --target "$env:RUNNER_TEMP\tools"
+          $uv = "$env:RUNNER_TEMP\tools\Scripts\uv.exe"
+          & $uv --version
+          $env:UV_PYTHON_INSTALL_DIR = "$env:RUNNER_TEMP\isolated\uv\python"
+          "UV_PYTHON_INSTALL_DIR=$env:UV_PYTHON_INSTALL_DIR" >> $env:GITHUB_ENV
+          $key = 'cpython-3.13-windows-x86_64-none'
+          & $uv python install --no-bin --no-registry $key
+          $exe = & $uv python find --system --managed-python $key
+          & $exe -c "import sys; print(sys.executable,sys.version)"
+          $target = Get-ChildItem $env:UV_PYTHON_INSTALL_DIR -Directory -Filter 'cpython-3.13.*-windows-x86_64-none' | Select-Object -First 1
+          $path = Join-Path $target.FullName 'python.exe'
+          if (Test-Path "$($target.FullName)\install") { $path = Join-Path $target.FullName 'install\python.exe' }
+          Write-Host "Removing $path"
+          Remove-Item -LiteralPath $path -ErrorAction Stop
+          & $uv python install --no-bin --no-registry $key
+          Write-Host "Repeat install exit $LASTEXITCODE"
+      - name: Run stock installer then PR 23473 on the same store
+        run: |
+          foreach ($rev in '77171f1111','446cf0e34') {
+            Write-Host "=== $rev ==="
+            $src = [IO.File]::ReadAllText("$pwd\$rev.ps1")
+            # Stop after the actual installer creates the venv, before torch and Studio packages.
+            $pos = $src.IndexOf('    # Drop what a PREVIOUS run left')
+            $probe = @'
+              & $VenvPython -c "import sys, ssl, sqlite3; print('venv working', sys.executable, sys.version, sys.base_prefix)"
+              exit $LASTEXITCODE
+          '@
+            Set-Content -Encoding UTF8 install.ps1 ($src.Insert($pos, $probe + [Environment]::NewLine))
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\install.ps1 --tauri
+            Write-Host "Installer $rev exit $LASTEXITCODE"
+          }
+          exit $LASTEXITCODE
