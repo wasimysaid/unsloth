@@ -8973,6 +8973,7 @@ export const id = {
       alwaysOn: "Selalu aktif",
       loadFirst: "Muat model terlebih dahulu",
       preserveThinking: "Pertahankan pemikiran",
+      codexFastHint: "Mode cepat menggunakan lebih banyak kuota langganan Anda",
       fastMode: "Mode cepat",
       effort: "Upaya",
     },

@@ -8673,6 +8673,7 @@ export const th = {
       alwaysOn: "เปิดตลอด",
       loadFirst: "โหลดโมเดลก่อน",
       preserveThinking: "เก็บการคิดไว้",
+      codexFastHint: "โหมดเร็วใช้โควตาในแพ็กเกจของคุณมากขึ้น",
       fastMode: "โหมดเร็ว",
       effort: "ระดับความพยายาม",
     },
