@@ -6,3 +6,6 @@ import { type ComponentType, createContext } from "react";
 export const NewTabSearchContext = createContext<ComponentType<{
   tabId: string;
 }> | null>(null);
+
+/** False in a panel with its own view launchers and no research (Coding's side panel). */
+export const NewTabLaunchersContext = createContext(true);

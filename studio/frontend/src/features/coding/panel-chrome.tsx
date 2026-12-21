@@ -138,14 +138,14 @@ export function CodingPanelToggle() {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
   };
-  const label = panel.shown ? "Hide side panel" : "Show side panel";
+  // While open, the panel's own strip carries this button, as Chat's browser does.
+  if (panel.shown) return null;
   return (
     <DropdownMenu open={menu} onOpenChange={setMenu} modal={false}>
       <DropdownMenuTrigger asChild={true}>
         <button
           type="button"
-          aria-label={label}
-          aria-pressed={Boolean(panel.shown)}
+          aria-label="Show side panel"
           data-coding-panel-toggle=""
           onPointerEnter={(event) => {
             if (event.pointerType === "mouse") later(true, HOVER_OPEN_MS);
@@ -161,10 +161,10 @@ export function CodingPanelToggle() {
             setMenu(false);
             panel.toggle();
           }}
-          className={cn(CHAT_MENU_TRIGGER, "relative aria-pressed:bg-nav-surface-hover")}
+          className={cn(CHAT_MENU_TRIGGER, "relative")}
         >
           <HugeiconsIcon icon={PanelRightIcon} strokeWidth={1.75} className="size-icon" />
-          {running && !panel.shown ? (
+          {running ? (
             <span
               aria-hidden={true}
               data-panel-running=""

@@ -1,39 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-import { isLoopbackUrl, resolveAddress } from "@/features/browser/address";
-import {
-  canGoBackIn,
-  canGoForwardIn,
-  goBackIn,
-  goForwardIn,
-} from "@/features/browser/browser-panel";
+import { isLoopbackUrl } from "@/features/browser/address";
+import { BrowserPanel } from "@/features/browser/browser-panel";
 import { grantLocalOrigin } from "@/features/browser/native-support";
-import {
-  hasNativeView,
-  holdNativePage,
-  nativeAction,
-  useNativeBrowser,
-} from "@/features/browser/native-view";
-import { useBrowserPrefsStore } from "@/features/browser/prefs-store";
+import { holdNativePage, useNativeBrowser } from "@/features/browser/native-view";
 import {
   type BrowserTab,
   currentEntry,
   useBrowserStore,
 } from "@/features/browser/store";
-import { TabView } from "@/features/browser/tab-view";
-import { openExternalLink } from "@/lib/open-link";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ExternalLink,
-  Globe,
-  RotateCw,
-} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PanelViewProps } from "./panel-controller";
-import { PanelEmpty } from "./panel-empty";
-import { IconButton } from "./ui";
 
 /** The browser store's key for Coding's page; Chat's panel never shows it. */
 const CODING_PAGE = "coding";
@@ -60,7 +38,10 @@ function openPage(url: string, onMade: (id: string) => void): void {
   }
   const id = store.openTabIn(CODING_PAGE, url, { background: true });
   if (!id) return;
-  const made = () => onMade(id);
+  const made = () => {
+    useBrowserStore.getState().activateTab(id);
+    onMade(id);
+  };
   if (local) void grantLocalOrigin(id, url).then(made, made);
   else made();
 }
@@ -83,73 +64,35 @@ export function followNewWindows(
   });
 }
 
-function AddressField({
-  address,
-  focus,
-  onSubmit,
-}: {
-  address: string | null;
-  focus: boolean;
-  onSubmit: (url: string) => void;
-}) {
-  const engine = useBrowserPrefsStore((state) => state.searchEngine);
-  const [draft, setDraft] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focus) input.current?.focus();
-  }, [focus]);
-  return (
-    <form
-      className="min-w-0 flex-1"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const url = draft === null ? null : resolveAddress(draft, engine);
-        if (!url) return;
-        setDraft(null);
-        input.current?.blur();
-        onSubmit(url);
-      }}
-    >
-      <input
-        ref={input}
-        aria-label="Page address"
-        placeholder="Enter a URL"
-        value={draft ?? address ?? ""}
-        onChange={(event) => setDraft(event.target.value)}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => setDraft(null)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || draft === null) return;
-          // Leaves the edit, not the panel.
-          event.stopPropagation();
-          setDraft(null);
-        }}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        className="h-7 w-full min-w-0 truncate rounded-full bg-[var(--panel-input-surface)] px-3 font-heading text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      />
-    </form>
-  );
-}
-
+/** The Chat panel's browser (address bar, menus, bookmarks, new tab page) on Coding's page,
+ * without its own tab row: Coding's side panel is the tab row. */
 export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
   const native = useNativeBrowser((state) => state.enabled);
   const [pageId, setPageId] = useState<string | null>(null);
   const page = useBrowserStore((state) =>
     state.tabs.find((candidate) => candidate.id === pageId),
   );
+  const shown = useBrowserStore(
+    (state) => state.chat === CODING_PAGE && state.activeTabId === pageId,
+  );
   // The address the tab's `url` already stands for: a new `url` is a request to go there.
   const asked = useRef<string | null>(null);
 
   useEffect(() => {
     // A page left from before a reload belongs to no tab now.
-    useBrowserStore.getState().forgetChat(CODING_PAGE);
+    const store = useBrowserStore.getState();
+    store.forgetChat(CODING_PAGE);
+    store.showChat(CODING_PAGE);
+    if (!tab.url) {
+      store.newTab();
+      setPageId(useBrowserStore.getState().activeTabId);
+    }
     return () => {
       asked.current = null;
       setPageId(null);
       useBrowserStore.getState().forgetChat(CODING_PAGE);
     };
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Once per mount; `url` changes are handled below.
   }, []);
 
   const go = (url: string) => {
@@ -163,6 +106,14 @@ export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
     else if (!tab.url && asked.current)
       host.panel.open({ kind: "browser", url: asked.current });
   }, [tab.url]);
+
+  // The browser shows the store's current chat and tab: Coding's page while this tab is on screen.
+  useEffect(() => {
+    if (!active || !pageId || shown) return;
+    const store = useBrowserStore.getState();
+    store.showChat(CODING_PAGE);
+    store.activateTab(pageId);
+  }, [active, pageId, shown]);
 
   useEffect(
     () => (native && pageId ? holdNativePage(pageId) : undefined),
@@ -182,77 +133,10 @@ export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
     host.panel.open({ kind: "browser", url: address });
   }, [active, address]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 px-1.5">
-        {page && (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <IconButton
-              label="Back"
-              disabled={!canGoBackIn(page)}
-              onClick={() => goBackIn(page)}
-              className="disabled:pointer-events-none disabled:opacity-40"
-            >
-              <ArrowLeft strokeWidth={1.75} aria-hidden={true} />
-            </IconButton>
-            <IconButton
-              label="Forward"
-              disabled={!canGoForwardIn(page)}
-              onClick={() => goForwardIn(page)}
-              className="disabled:pointer-events-none disabled:opacity-40"
-            >
-              <ArrowRight strokeWidth={1.75} aria-hidden={true} />
-            </IconButton>
-            <IconButton
-              label="Reload"
-              onClick={() =>
-                hasNativeView(page.id)
-                  ? nativeAction(page.id, "reload")
-                  : useBrowserStore.getState().reload(page.id)
-              }
-            >
-              <RotateCw strokeWidth={1.75} aria-hidden={true} />
-            </IconButton>
-          </div>
-        )}
-        <AddressField
-          address={address}
-          focus={active && !tab.url}
-          onSubmit={(url) => {
-            go(url);
-            host.panel.open({ kind: "browser", url });
-          }}
-        />
-        {address && (
-          <IconButton
-            label="Open in your browser"
-            onClick={() => openExternalLink(address)}
-          >
-            <ExternalLink strokeWidth={1.75} aria-hidden={true} />
-          </IconButton>
-        )}
-      </div>
-      <div
-        data-browser-page=""
-        className="relative flex min-h-0 flex-1 flex-col overflow-hidden border-t border-coding-rule bg-background"
-      >
-        {page?.loading && (
-          <div className="absolute inset-x-0 top-0 z-10 h-[2.5px] overflow-hidden">
-            <span
-              aria-hidden={true}
-              className="artifact-loading-line block h-full rounded-full motion-reduce:hidden"
-            />
-          </div>
-        )}
-        {page ? (
-          <TabView tab={page} active={true} />
-        ) : (
-          <PanelEmpty
-            icon={Globe}
-            title="Open a page"
-            detail="Enter its address above, for example a dev server's."
-          />
-        )}
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col" data-coding-browser="">
+      {shown ? (
+        <BrowserPanel active={active} embedded={true} allowFullView={false} />
+      ) : null}
     </div>
   );
 }

@@ -29,7 +29,7 @@ import { usePanelPrefs } from "./panel-prefs";
 import { useBrowserPrefsStore } from "./prefs-store";
 import { SiteFavicon } from "./site-favicon";
 import { useBrowserStore } from "./store";
-import { NewTabSearchContext } from "./new-tab-search";
+import { NewTabLaunchersContext, NewTabSearchContext } from "./new-tab-search";
 import { SurfaceLaunchers } from "./surface-tab";
 
 type Site = { title: string; url: string; icon?: string };
@@ -305,6 +305,7 @@ function PageButton({
 export function NewTabPage({ tabId }: { tabId: string }) {
   const t = useT();
   const Search = useContext(NewTabSearchContext);
+  const launchers = useContext(NewTabLaunchersContext);
   const locale = useLocale();
   const history = useBrowserHistoryStore((state) => state.history);
   const { navigate } = useBrowserStore.getState();
@@ -439,17 +440,19 @@ export function NewTabPage({ tabId }: { tabId: string }) {
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 pb-10 pt-[clamp(2rem,22vh,12rem)]">
         <div className="flex flex-col gap-8">
           {Search ? <Search tabId={tabId} /> : null}
-          <SurfaceLaunchers
-            tabId={tabId}
-            title={t("browser.surfaces.open")}
-            menuItems={<MoreMenuItems />}
-          />
+          {launchers ? (
+            <SurfaceLaunchers
+              tabId={tabId}
+              title={t("browser.surfaces.open")}
+              menuItems={<MoreMenuItems />}
+            />
+          ) : null}
         </div>
         {visited ? recentsSection : suggestedSection}
         {visited ? suggestedSection : null}
         <div className="flex flex-col gap-2">
           <BrowserUseToggle />
-          <OpenResearchToggle />
+          {launchers ? <OpenResearchToggle /> : null}
         </div>
       </div>
     </div>

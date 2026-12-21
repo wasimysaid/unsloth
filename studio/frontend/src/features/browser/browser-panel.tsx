@@ -196,7 +196,7 @@ import {
 } from "./store";
 import { sendFrameCommand, useFrameAvailable } from "./page-frame";
 import { type SurfaceId, useSurfaceViews } from "./surfaces";
-import { NewTabSearchContext } from "./new-tab-search";
+import { NewTabLaunchersContext, NewTabSearchContext } from "./new-tab-search";
 import { TabView } from "./tab-view";
 import { ZOOM_STEPS, canZoom, homeZoom, stepZoom, zoomTab } from "./zoom";
 import { useShallow } from "zustand/shallow";
@@ -2467,7 +2467,15 @@ export const BrowserPanel = memo(function BrowserPanel({
   floating = false,
   floatable = false,
   allowFullView = true,
-}: { active?: boolean; floating?: boolean; floatable?: boolean; allowFullView?: boolean }) {
+  embedded = false,
+}: {
+  active?: boolean;
+  floating?: boolean;
+  floatable?: boolean;
+  allowFullView?: boolean;
+  /** Inside another panel's tab (Coding's): no tab row and no view launchers, that panel has its own. */
+  embedded?: boolean;
+}) {
   const t = useT();
   const tabs = useBrowserStore(useShallow(chatTabs));
   const activeTabId = useBrowserStore((state) => state.activeTabId);
@@ -2597,7 +2605,7 @@ export const BrowserPanel = memo(function BrowserPanel({
         </AlertDialogContent>
       </AlertDialog>
       <FloatableContext.Provider value={floatable}>
-      {floating ? (
+      {embedded ? null : floating ? (
         <FloatingBar tab={activeTab} active={active} />
       ) : (
         <TabStrip tabs={tabs} activeTabId={activeTabId} active={active} floatable={floatable} allowFullView={allowFullView} />
@@ -2669,6 +2677,7 @@ export const BrowserPanel = memo(function BrowserPanel({
                   : undefined
             }
           >
+            <NewTabLaunchersContext.Provider value={!embedded}>
             <NewTabSearchContext.Provider value={NewTabSearch}>
               {tabs.map((tab) =>
                 live.has(tab.id) ? (
@@ -2680,6 +2689,7 @@ export const BrowserPanel = memo(function BrowserPanel({
                 ) : null,
               )}
             </NewTabSearchContext.Provider>
+            </NewTabLaunchersContext.Provider>
           </div>
           {activeTab &&
           activeEntry?.kind === "file" &&
