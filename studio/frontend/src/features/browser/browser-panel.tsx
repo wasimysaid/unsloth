@@ -550,7 +550,7 @@ function TabStrip({
             <IconButton
               label={t("browser.newTab")}
               onClick={newTab}
-              className={PANEL_STRIP_BUTTON}
+              className={cn(PANEL_STRIP_BUTTON, "me-1")}
             >
               <HugeiconsIcon
                 icon={PlusSignIcon}

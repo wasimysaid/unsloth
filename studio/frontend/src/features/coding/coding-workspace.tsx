@@ -10,6 +10,7 @@ import {
 import { claimRunSettingsDock } from "@/features/chat/stores/run-settings-dock";
 import { PanelRightIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { cn } from "@/lib/utils";
 import {
   WorkspacePane,
   useWorkspacePaneControls,
@@ -78,7 +79,7 @@ function PanelBarActions({ onNewTab }: { onNewTab: () => void }) {
       <PanelIconButton
         label="New tab"
         onClick={onNewTab}
-        className={PANEL_STRIP_BUTTON}
+        className={cn(PANEL_STRIP_BUTTON, "me-1")}
       >
         <HugeiconsIcon
           icon={PlusSignIcon}
