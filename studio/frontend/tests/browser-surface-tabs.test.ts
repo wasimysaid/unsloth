@@ -95,7 +95,7 @@ test("the header's corner button opens the side panel and run settings sit where
   assert.match(toggle, /onClick=\{\(\) => showPanel\(\)\}/);
   // The run settings panel's old pair: open with the aligned-right layout, close with the panel glyph.
   assert.match(toggle, /icon=\{panelOnLeft \? LayoutAlignLeftIcon : LayoutAlignRightIcon\}/);
-  assert.match(readSrc("features/browser/browser-panel.tsx"), /icon=\{chatOnRight \? PanelLeftIcon : PanelRightIcon\}/);
+  assert.match(readSrc("features/browser/browser-panel.tsx"), /closeIcon=\{chatOnRight \? PanelLeftIcon : PanelRightIcon\}/);
 });
 
 test("the panel keeps a way to the run settings", () => {
@@ -133,7 +133,7 @@ test("the panel button's menu offers tabs and views, and right-clicking + offers
   assert.match(toggle, /<SurfaceMenuItems \/>\s*<DropdownMenuItem onSelect=\{showBrowser\}>/);
   assert.match(toggle, /const page = \[\.\.\.chatTabs\(state\)\]\.reverse\(\)\.find\(\(tab\) => currentEntry\(tab\)\.kind === "web"\);/);
   const panel = readSrc("features/browser/browser-panel.tsx");
-  assert.match(panel, /<NewTabContextMenu>\s*<IconButton label=\{t\("browser\.newTab"\)\} onClick=\{newTab\}/);
+  assert.match(panel, /<NewTabContextMenu>\s*<IconButton\s+label=\{t\("browser\.newTab"\)\}\s+onClick=\{newTab\}/);
   assert.match(panel, /<SurfaceContextItem id="side" \/>\s*<ContextMenuItem onSelect=\{\(\) => useBrowserStore\.getState\(\)\.newTab\(\)\}>/);
 });
 
@@ -153,8 +153,8 @@ test("the panel's content fades in as its width opens, never after an empty colu
 test("the panel button keeps its place as the panel or run settings open", () => {
   const inset = "var(--thread-scrollbar-gutter,10px)+2px*var(--ui-space-scale,1)";
   assert.ok(readSrc("features/chat/chat-page.tsx").includes("pr-[calc(2px*var(--ui-space-scale,1)+var(--studio-chat-header-right-inset"));
-  assert.ok(readSrc("features/browser/browser-panel.tsx").includes(`pr-[calc(${inset}+var(--studio-chat-header-right-inset`));
-  assert.ok(readSrc("features/browser/browser-panel.tsx").includes("pt-[calc(2*var(--studio-chat-header-padding-top,11px)+var(--studio-chat-control-height,33px)-var(--studio-chat-header-height,48px))]"));
+  assert.ok(readSrc("components/panel-tabs.tsx").includes(`pr-[calc(${inset}+var(--studio-chat-header-right-inset`));
+  assert.ok(readSrc("components/panel-tabs.tsx").includes("pt-[calc(2*var(--studio-chat-header-padding-top,11px)+var(--studio-chat-control-height,33px)-var(--studio-chat-header-height,48px))]"));
   assert.ok(readSrc("features/chat/chat-settings-sheet.tsx").includes(`pr-[calc(${inset})]`));
 });
 
@@ -165,7 +165,7 @@ test("Plan lives in Activity, Research opens from its run, and empty views stay 
   const surfaces = readSrc("features/chat/workspace-surfaces.tsx");
   assert.match(surfaces, /return tools \|\| plan \|\| research \? ACTIVITY : null;/);
   assert.match(surfaces, /useShortcut\("openSidePanelPlan", openView\(ACTIVITY\), viewShortcut\(plan\)\);/);
-  assert.match(readSrc("features/browser/surface-tab.tsx"), /\{\(tile\) => \(tile\.open \? <Tile tile=\{tile\} \/> : null\)\}/);
+  assert.match(readSrc("features/browser/surface-tab.tsx"), /const visible = arranged\.filter\(\(tile\) => isShown\(tile\.id\) && tile\.open\);/);
   const summary = readSrc("features/chat/components/chat-summary.tsx");
   assert.match(summary, /<SourcesSection onJump=\{onJump\} onClose=\{onClose\} \/>\s*<ActivitySection onClose=\{onClose\} \/>/);
 });

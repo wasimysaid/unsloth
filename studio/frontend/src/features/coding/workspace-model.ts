@@ -877,6 +877,7 @@ export type PanelTab =
   | { kind: "agent"; child: ChildIdentity }
   | { kind: "agents" }
   | { kind: "plan" }
+  | { kind: "activity" }
   | { kind: "browser"; url: string | null }
   | { kind: "terminal" };
 export type PanelTabKind = PanelTab["kind"];

@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 import {
+  PANEL_STRIP_BUTTON,
+  PanelIconButton,
   PanelTabStrip,
+  PanelWindowControls,
   type PanelTab as StripTab,
 } from "@/components/panel-tabs";
+import { claimRunSettingsDock } from "@/features/chat/stores/run-settings-dock";
+import { PanelRightIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   WorkspacePane,
   useWorkspacePaneControls,
 } from "@/components/workspace-pane";
-import { Maximize2, Minimize2, Plus, X } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -28,12 +33,14 @@ import {
 } from "./git-workspace-api";
 import {
   CodingPanel,
+  CodingPanelHost,
   type CodingPanelController,
   type PanelHost,
   type PanelTarget,
   type PanelView,
   type RecentTab,
 } from "./panel-controller";
+import { PanelShortcuts } from "./panel-chrome";
 import { useCodingPanelPrefs } from "./panel-prefs";
 import { panelViews } from "./panel-views";
 import { type ReadState, createProjectFiles } from "./project-files";
@@ -64,52 +71,48 @@ const paneTestIds: Partial<Record<PanelTabKind, string>> = {
 const recentByConversation = new Map<string, RecentTab[]>();
 const MAX_RECENT = 8;
 
-const PANEL_BUTTON =
-  "grid size-[30px] shrink-0 place-items-center rounded-full text-[#555] transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_6%,transparent)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-muted-foreground";
-
 function PanelBarActions({ onNewTab }: { onNewTab: () => void }) {
   const controls = useWorkspacePaneControls();
   return (
     <>
-      <button
-        type="button"
-        aria-label="New panel tab"
-        title="New tab"
-        className={PANEL_BUTTON}
+      <PanelIconButton
+        label="New tab"
         onClick={onNewTab}
+        className={PANEL_STRIP_BUTTON}
       >
-        <Plus className="size-[15px]" strokeWidth={1.75} aria-hidden={true} />
-      </button>
-      <span className="flex-1" />
-      <button
-        type="button"
-        aria-label={controls.fullView ? "Shrink panel" : "Expand panel"}
-        className={PANEL_BUTTON}
-        onClick={controls.toggleFullView}
-      >
-        {controls.fullView ? (
-          <Minimize2
-            className="size-3.5"
-            strokeWidth={1.75}
-            aria-hidden={true}
-          />
-        ) : (
-          <Maximize2
-            className="size-3.5"
-            strokeWidth={1.75}
-            aria-hidden={true}
-          />
-        )}
-      </button>
-      <button
-        type="button"
-        aria-label="Close panel"
-        className={PANEL_BUTTON}
-        onClick={controls.close}
-      >
-        <X className="size-[15px]" strokeWidth={1.75} aria-hidden={true} />
-      </button>
+        <HugeiconsIcon
+          icon={PlusSignIcon}
+          strokeWidth={1.75}
+          className="size-icon"
+        />
+      </PanelIconButton>
+      <PanelWindowControls
+        fullView={controls.fullView}
+        fullViewLabel={controls.fullView ? "Shrink panel" : "Expand panel"}
+        onToggleFullView={controls.toggleFullView}
+        closeLabel="Close side panel"
+        closeIcon={PanelRightIcon}
+        onClose={controls.close}
+      />
     </>
+  );
+}
+
+/** Run settings open as a card over the conversation while the panel sits beside it, as in Chat. */
+function RunSettingsDockSlot({ docked }: { docked: boolean }) {
+  const controls = useWorkspacePaneControls();
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const dockable = docked && !controls.fullView;
+  useEffect(
+    () => (dockable && slot ? claimRunSettingsDock(slot) : undefined),
+    [dockable, slot],
+  );
+  return (
+    <div
+      ref={setSlot}
+      data-run-settings-dock=""
+      className="pointer-events-none absolute inset-x-3 top-[calc(var(--studio-chat-header-height,48px)+4px)] bottom-[calc(12px*var(--ui-space-scale,1))] z-40 flex justify-end empty:hidden"
+    />
   );
 }
 
@@ -464,14 +467,20 @@ export function CodingWorkspace({
     : null;
   return (
     <CodingPanel.Provider value={panel}>
+      <CodingPanelHost.Provider value={host}>
+      <PanelShortcuts host={host} />
       <WorkspacePane
         pane={pane}
         visible={visible && Boolean(shownTab)}
         focusFallback={'[aria-label="Coding prompt"]'}
         testId="coding-workspace"
       >
-        {children}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {children}
+          <RunSettingsDockSlot docked={visible && Boolean(shownTab)} />
+        </div>
       </WorkspacePane>
+      </CodingPanelHost.Provider>
     </CodingPanel.Provider>
   );
 }

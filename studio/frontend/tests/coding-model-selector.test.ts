@@ -42,6 +42,7 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
   let inventoryChanged: (() => void) | undefined;
   let enabled = true;
   let settingsHosts = false;
+  let runSettings: "unopened" | "open" | "closed" = "unopened";
   let managedConnection: string | undefined;
   let connectionsChanged: (() => void) | undefined;
   let download!: Parameters<typeof import("../src/features/model-picker/use-load-after-download.ts").useLoadAfterDownload>;
@@ -106,6 +107,12 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
         toasts.push(options.action ? { message, id: options.id, retry: options.action } : { message, id: options.id });
       } } },
       "lucide-react": { RefreshCw: "icon", CircleAlert: "alert-icon", X: "x-icon" },
+      "./run-settings-state": {
+        useCodingRunSettings: <T,>(select: (state: { settings: typeof runSettings; hosts: number; setOpen: (open: boolean) => void }) => T) =>
+          select({ settings: runSettings, hosts: 0, setOpen: (open) => { runSettings = open ? "open" : "closed"; } }),
+        useRunSettingsHost: () => {},
+      },
+      "@/features/chat/stores/run-settings-dock": { useRunSettingsDock: <T,>(select: (state: { slot: null }) => T) => select({ slot: null }) },
       "./coding-layout-context": { CodingLayoutHosts: { get initial() { return { settingsPanel: settingsHosts, settingsTrigger: settingsHosts, contextUsage: null }; } } },
       "./model-selection": selection,
       "./use-local-model": { useLocalModel: (_id: unknown, _loaded: unknown, reported: typeof feedback) => {

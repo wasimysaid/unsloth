@@ -21,7 +21,7 @@ import {
 } from "react";
 
 export const TOOLBAR_ICON_BUTTON =
-  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 export type PanelIconButtonProps = {
   label: string;
   shortcut?: string | null;
@@ -280,9 +280,11 @@ export function PanelTabStrip({
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId, tabs.length]);
   return (
+    // Above the desktop titlebar's drag strip (z-40), which would swallow tab clicks.
     <div
       data-tauri-drag-region={true}
-      className="browser-chrome relative z-40 flex h-[var(--studio-chat-header-height,48px)] min-w-0 shrink-0 items-center gap-1 pl-1.5 pr-[calc(0.5rem*var(--ui-space-scale,1)+var(--studio-chat-header-right-inset,var(--studio-window-control-inset,0px)))]"
+      // Centred on the chat header's controls, its last button where the header's panel button was.
+      className="browser-chrome relative z-40 flex h-[var(--studio-chat-header-height,48px)] min-w-0 shrink-0 items-center gap-1 border-b border-border/70 pl-1.5 pt-[calc(2*var(--studio-chat-header-padding-top,11px)+var(--studio-chat-control-height,33px)-var(--studio-chat-header-height,48px))] pr-[calc(var(--thread-scrollbar-gutter,10px)+2px*var(--ui-space-scale,1)+var(--studio-chat-header-right-inset,var(--studio-window-control-inset,0px)))]"
     >
       <div
         ref={listRef}
@@ -318,10 +320,11 @@ export function PanelTabStrip({
                 }
               }}
               className={cn(
-                "group/tab relative flex h-[calc(32px*var(--ui-space-scale,1))] min-w-[calc(88px*var(--ui-space-scale,1))] max-w-60 flex-1 basis-0 cursor-pointer touch-none select-none items-center gap-1 rounded-[10px] pl-2 pr-1.5 text-ui-13 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "group/tab relative flex h-[calc(32px*var(--ui-space-scale,1))] min-w-[calc(88px*var(--ui-space-scale,1))] max-w-60 flex-1 basis-0 cursor-pointer touch-none select-none items-center gap-1 rounded-full pl-2.5 pr-1.5 text-ui-13 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                // A light wash of the text colour over the page, as a browser's tab strip.
                 active
-                  ? "bg-[var(--card)] text-foreground dark:bg-accent"
-                  : "text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
+                  ? "bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] text-foreground dark:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
+                  : "text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(4%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
               )}
             >
               {tab.icon}
@@ -339,7 +342,7 @@ export function PanelTabStrip({
                   onClose(tab.id);
                 }}
                 className={cn(
-                  "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
+                  "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
                   !active &&
                     "hidden group-hover/tab:flex group-focus-visible/tab:flex focus-visible:flex",
                 )}
@@ -371,6 +374,7 @@ export function PanelWindowControls({
   fullViewShortcut,
   onToggleFullView,
   closeLabel,
+  closeIcon = Cancel01Icon,
   onClose,
 }: {
   allowFullView?: boolean;
@@ -379,6 +383,7 @@ export function PanelWindowControls({
   fullViewShortcut?: string | null;
   onToggleFullView: () => void;
   closeLabel: string;
+  closeIcon?: IconSvgElement;
   onClose: () => void;
 }) {
   return (
@@ -406,7 +411,7 @@ export function PanelWindowControls({
         className={PANEL_STRIP_BUTTON}
       >
         <HugeiconsIcon
-          icon={Cancel01Icon}
+          icon={closeIcon}
           strokeWidth={1.75}
           className="size-icon"
         />

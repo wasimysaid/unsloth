@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { ModelFacts } from "@/features/model-picker/components/model-info";
+import { useRunSettingsDock } from "@/features/chat/stores/run-settings-dock";
 import { useSettingsDialogStore } from "@/features/settings/stores/settings-dialog-store";
 import {
   ModelInfo,
@@ -36,6 +37,7 @@ import type {
   ModelSelectorChangeMeta,
 } from "@/features/model-picker";
 import { CodingLayoutHosts } from "./coding-layout-context";
+import { useCodingRunSettings, useRunSettingsHost } from "./run-settings-state";
 import { useLocalModel } from "./use-local-model";
 import {
   codingSelectionCatalog,
@@ -78,8 +80,11 @@ export function CodingModelSelector({
   side?: "top" | "bottom";
 }) {
   const [open, setOpen] = useState(false);
-  const [settings, setSettings] = useState<"unopened" | "open" | "closed">("unopened");
+  const settings = useCodingRunSettings((state) => state.settings);
+  const setSettingsOpen = useCodingRunSettings((state) => state.setOpen);
   const settingsOpen = settings === "open";
+  const dockSlot = useRunSettingsDock((state) => state.slot);
+  useRunSettingsHost();
   const hosts = useContext(CodingLayoutHosts);
   const [discoverModels, setDiscoverModels] = useState<ModelOption[]>([]);
   const [pendingDownload, setPendingDownload] =
@@ -592,14 +597,15 @@ export function CodingModelSelector({
     >
       {hosts.settingsTrigger && !settingsOpen &&
         createPortal(
-          <RunSettingsToggle onOpen={() => setSettings("open")} />,
+          <RunSettingsToggle onOpen={() => setSettingsOpen(true)} />,
           hosts.settingsTrigger,
         )}
       {hosts.settingsPanel && settings !== "unopened" &&
         createPortal(
           <RunSettingsPanel
             open={settingsOpen}
-            onOpenChange={(open) => setSettings(open ? "open" : "closed")}
+            onOpenChange={setSettingsOpen}
+            dockSlot={dockSlot}
           >
             <RunSettingsBody model={settingsModel}>
               {local.error ? (

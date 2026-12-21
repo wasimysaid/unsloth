@@ -22,7 +22,12 @@ import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { type ReactNode, useState } from "react";
-import { type OpenTileId, arrangeTiles, useOpenTilesStore } from "./open-tiles-store";
+import {
+  type OpenTileId,
+  type OpenTilesStore,
+  arrangeTiles,
+  useOpenTilesStore,
+} from "./open-tiles-store";
 import { useBrowserStore } from "./store";
 import {
   SURFACE_ORDER,
@@ -53,9 +58,14 @@ type TileBase = {
   shortcut?: ShortcutId;
 };
 
-type TileInfo = TileBase & {
+/** A launcher card, resolved: `open` is null while there's nothing for it, `hint` says why. */
+export type LauncherTile = {
+  id: string;
+  icon: IconSvgElement;
+  label: string;
   hint: string;
   open: (() => void) | null;
+  shortcut?: ShortcutId;
 };
 
 function useTileBases(): TileBase[] {
@@ -92,7 +102,7 @@ function ViewTarget({
   view,
   tabId,
   children,
-}: { base: TileBase; view: SurfaceView; tabId: string; children: (tile: TileInfo) => ReactNode }) {
+}: { base: TileBase; view: SurfaceView; tabId: string; children: (tile: LauncherTile) => ReactNode }) {
   const t = useT();
   const target = view.useTarget();
   return children({
@@ -102,9 +112,34 @@ function ViewTarget({
   });
 }
 
-function Resolved({ base, tabId, children }: { base: TileBase; tabId: string; children: (tile: TileInfo) => ReactNode }) {
+function Resolved({ base, tabId, children }: { base: TileBase; tabId: string; children: (tile: LauncherTile) => ReactNode }) {
   if (base.view) return <ViewTarget base={base} view={base.view} tabId={tabId}>{children}</ViewTarget>;
   return <>{children({ ...base, hint: base.hint ?? base.label, open: base.run ?? null })}</>;
+}
+
+/** Each view's availability is a hook: resolved one per level, so every render calls the same hooks. */
+function ResolveTiles({
+  bases,
+  tabId,
+  resolved = [],
+  children,
+}: {
+  bases: readonly TileBase[];
+  tabId: string;
+  resolved?: readonly LauncherTile[];
+  children: (tiles: readonly LauncherTile[]) => ReactNode;
+}) {
+  const [base, ...rest] = bases;
+  if (!base) return <>{children(resolved)}</>;
+  return (
+    <Resolved base={base} tabId={tabId}>
+      {(tile) => (
+        <ResolveTiles bases={rest} tabId={tabId} resolved={[...resolved, tile]}>
+          {children}
+        </ResolveTiles>
+      )}
+    </Resolved>
+  );
 }
 
 const TILE =
@@ -113,12 +148,13 @@ const TILE_LIVE =
   "cursor-pointer hover:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]";
 const TILE_GLYPH = "size-[calc(16px*var(--ui-space-scale,1))] shrink-0";
 
-function Tile({ tile }: { tile: TileInfo }) {
+function Tile({ tile }: { tile: LauncherTile }) {
   return (
     <button
       type="button"
       title={tile.hint}
       disabled={!tile.open}
+      data-open-tile={tile.id}
       onClick={() => tile.open?.()}
       className={cn(TILE, tile.open ? TILE_LIVE : "cursor-default opacity-50")}
     >
@@ -132,13 +168,15 @@ function EditTile({
   tile,
   shown,
   dragging,
+  store,
   onDragStart,
   onDrop,
   onDragEnd,
 }: {
-  tile: TileInfo;
+  tile: LauncherTile;
   shown: boolean;
   dragging: boolean;
+  store: OpenTilesStore;
   onDragStart: () => void;
   onDrop: () => void;
   onDragEnd: () => void;
@@ -169,7 +207,7 @@ function EditTile({
         onDrop();
       }}
       onDragEnd={onDragEnd}
-      onClick={() => useOpenTilesStore.getState().setShown(tile.id, !shown)}
+      onClick={() => store.getState().setShown(tile.id, !shown)}
       className={cn(TILE, TILE_LIVE, "cursor-grab", dragging && "opacity-40", over && !dragging && "ring-1 ring-primary/60")}
     >
       <span className="flex items-center justify-between">
@@ -188,11 +226,16 @@ function EditTile({
   );
 }
 
-function TileMenuRow({ tile, shown }: { tile: TileInfo; shown: boolean }) {
+function TileMenuRow({ tile, shown, store }: { tile: LauncherTile; shown: boolean; store: OpenTilesStore }) {
   const t = useT();
   const label = shown ? t("browser.surfaces.unpin") : t("browser.surfaces.pin");
   return (
-    <DropdownMenuItem disabled={false} onSelect={() => tile.open?.()} className={cn(!tile.open && "text-muted-foreground")}>
+    <DropdownMenuItem
+      disabled={false}
+      title={tile.open ? undefined : tile.hint}
+      onSelect={() => tile.open?.()}
+      className={cn(!tile.open && "text-muted-foreground")}
+    >
       <HugeiconsIcon icon={tile.icon} strokeWidth={1.75} className="size-icon" />
       <span className="min-w-0 flex-1 truncate">{tile.label}</span>
       {tile.shortcut ? <MenuShortcut id={tile.shortcut} /> : null}
@@ -205,7 +248,7 @@ function TileMenuRow({ tile, shown }: { tile: TileInfo; shown: boolean }) {
         onClick={(event) => {
           event.stopPropagation();
           event.preventDefault();
-          useOpenTilesStore.getState().setShown(tile.id, !shown);
+          store.getState().setShown(tile.id, !shown);
         }}
         onKeyDown={(event) => event.stopPropagation()}
         className={cn(
@@ -219,25 +262,31 @@ function TileMenuRow({ tile, shown }: { tile: TileInfo; shown: boolean }) {
   );
 }
 
-export function SurfaceLaunchers({
-  tabId,
+/** The "Open" cards: pinned tiles with something to show, the rest in the "..." menu. */
+export function TileLaunchers({
   title,
+  tiles,
+  store,
   menuItems,
-}: { tabId: string; title: string; menuItems?: ReactNode }) {
+}: {
+  title: string;
+  tiles: readonly LauncherTile[];
+  store: OpenTilesStore;
+  menuItems?: ReactNode;
+}) {
   const t = useT();
-  const tiles = useTileBases();
-  const order = useOpenTilesStore((state) => state.order);
-  const hidden = useOpenTilesStore((state) => state.hidden);
+  const order = store((state) => state.order);
+  const hidden = store((state) => state.hidden);
   const [editing, setEditing] = useState(false);
-  const [dragged, setDragged] = useState<OpenTileId | null>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
   if (tiles.length === 0) return null;
   const byId = new Map(tiles.map((tile) => [tile.id, tile]));
   const arranged = arrangeTiles(tiles.map((tile) => tile.id), order).flatMap((id) => {
     const tile = byId.get(id);
     return tile ? [tile] : [];
   });
-  const isShown = (id: OpenTileId) => !hidden.includes(id);
-  const visible = arranged.filter((tile) => isShown(tile.id));
+  const isShown = (id: string) => !hidden.includes(id);
+  const visible = arranged.filter((tile) => isShown(tile.id) && tile.open);
   return (
     <section className="flex flex-col gap-2.5" data-open-tiles={editing ? "editing" : ""}>
       <div className="flex h-8 items-center justify-between ps-1">
@@ -267,10 +316,8 @@ export function SurfaceLaunchers({
                 {t("browser.surfaces.customize")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              {arranged.map((base) => (
-                <Resolved key={base.id} base={base} tabId={tabId}>
-                  {(tile) => <TileMenuRow tile={tile} shown={isShown(tile.id)} />}
-                </Resolved>
+              {arranged.map((tile) => (
+                <TileMenuRow key={tile.id} tile={tile} shown={isShown(tile.id)} store={store} />
               ))}
               {menuItems ? (
                 <>
@@ -287,7 +334,7 @@ export function SurfaceLaunchers({
           className="grid grid-cols-2 gap-2 @md/browser:grid-cols-3"
           onDragOver={(event) => event.preventDefault()}
           onDrop={() => {
-            if (dragged) useOpenTilesStore.getState().move(dragged, null);
+            if (dragged) store.getState().move(dragged, null);
             setDragged(null);
           }}
         >
@@ -297,9 +344,10 @@ export function SurfaceLaunchers({
               tile={{ ...tile, hint: tile.label, open: null }}
               shown={isShown(tile.id)}
               dragging={dragged === tile.id}
+              store={store}
               onDragStart={() => setDragged(tile.id)}
               onDrop={() => {
-                if (dragged && dragged !== tile.id) useOpenTilesStore.getState().move(dragged, tile.id);
+                if (dragged && dragged !== tile.id) store.getState().move(dragged, tile.id);
                 setDragged(null);
               }}
               onDragEnd={() => setDragged(null)}
@@ -307,16 +355,35 @@ export function SurfaceLaunchers({
           ))}
         </div>
       ) : visible.length > 0 ? (
+        // A view with nothing for this chat stays out of the grid (still in the "..." menu).
         <div className="grid grid-cols-2 gap-2 @md/browser:grid-cols-3">
-          {visible.map((base) => (
-            <Resolved key={base.id} base={base} tabId={tabId}>
-              {/* A view with nothing for this chat stays out of the grid (still in the "..." menu). */}
-              {(tile) => (tile.open ? <Tile tile={tile} /> : null)}
-            </Resolved>
+          {visible.map((tile) => (
+            <Tile key={tile.id} tile={tile} />
           ))}
         </div>
       ) : null}
     </section>
+  );
+}
+
+export function SurfaceLaunchers({
+  tabId,
+  title,
+  menuItems,
+}: { tabId: string; title: string; menuItems?: ReactNode }) {
+  const bases = useTileBases();
+  if (bases.length === 0) return null;
+  return (
+    <ResolveTiles bases={bases} tabId={tabId}>
+      {(tiles) => (
+        <TileLaunchers
+          title={title}
+          tiles={tiles}
+          store={useOpenTilesStore as unknown as OpenTilesStore}
+          menuItems={menuItems}
+        />
+      )}
+    </ResolveTiles>
   );
 }
 
