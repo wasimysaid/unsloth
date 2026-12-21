@@ -350,7 +350,7 @@ export function PanelTabStrip({
                 <HugeiconsIcon
                   icon={Cancel01Icon}
                   strokeWidth={2}
-                  className="size-3.5"
+                  className="size-3"
                 />
               </button>
             </div>
