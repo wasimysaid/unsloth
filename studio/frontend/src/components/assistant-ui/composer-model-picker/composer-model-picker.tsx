@@ -175,6 +175,7 @@ import {
   useInterfaceScaleStore,
 } from "@/features/settings/stores/interface-scale-store";
 import { useShortcutLabel } from "@/features/settings/hooks/use-shortcut";
+import { useModelPickerSizeStore } from "@/features/settings/stores/model-picker-size-store";
 import { useSettingsDialogStore } from "@/features/settings/stores/settings-dialog-store";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useGpuInfo, useInferenceGpuInfo } from "@/hooks/use-gpu-info";
@@ -823,12 +824,17 @@ function opticalStyle(id: string | undefined): CSSProperties | undefined {
   return k ? { scale: String(k) } : undefined;
 }
 
-function providerLogo(providerType: string, name?: string): ReactNode {
+function providerLogo(
+  providerType: string,
+  name?: string,
+  providerId?: string,
+): ReactNode {
   return (
     <span className="flex shrink-0" style={opticalStyle(providerType)}>
       <ApiProviderLogo
         providerType={providerType}
         name={name}
+        providerId={providerId}
         className="size-[calc(15px*var(--ui-space-scale,1))]"
       />
     </span>
@@ -928,6 +934,16 @@ function hasRowMark(row?: RowMarkRow): boolean {
     : rowMaker(row) !== null || rowMarkName(row) !== undefined;
 }
 
+/** The maker's logo for a loaded model, else `fallback`. */
+export function LoadedModelMark({
+  modelId,
+  label,
+  fallback,
+}: { modelId: string; label: string; fallback: ReactNode }) {
+  const row: RowMarkRow = { kind: "loaded", id: modelId, label };
+  return hasRowMark(row) ? <RowMark row={row} /> : fallback;
+}
+
 export function RecordedModelMark({
   modelId,
   label,
@@ -938,7 +954,7 @@ export function RecordedModelMark({
     <RowMark
       row={
         isExternalModelId(modelId)
-          ? { kind: "external", providerType, providerName }
+          ? { kind: "external", id: modelId, providerType, providerName }
           : { kind: "loaded", id: modelId, label }
       }
     />
@@ -961,6 +977,7 @@ function RowMark({ row }: { row?: RowMarkRow }) {
         <ApiProviderLogo
           providerType={row.providerType}
           name={row.providerName}
+          providerId={parseExternalModelId(row.id)?.providerId}
           className={size}
         />
       </span>
@@ -3069,7 +3086,7 @@ export function ComposerModelPicker({
         brand: true,
         movable: true,
         logo: providerLogoPath(m.providerType),
-        icon: providerLogo(m.providerType, m.providerName),
+        icon: providerLogo(m.providerType, m.providerName, m.providerId),
       });
     }
     const logos = new Map<string, number>();
@@ -4122,6 +4139,7 @@ export function ComposerModelPicker({
   const [alignOffset, setAlignOffset] = useState(0);
   const [pickerZoomOutState, setPickerZoomOutState] = useState(1);
   const [pickerMinBase, setPickerMinBase] = useState(440);
+  const pickerSize = useModelPickerSizeStore((s) => s.size);
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const [dropOffset, setDropOffset] = useState(PICKER_GAP);
   const dropsDown = openSide === "bottom";
@@ -4207,7 +4225,12 @@ export function ComposerModelPicker({
         pickerAlignOffset(
           align,
           rect,
-          pickerWidth(window.innerWidth, scale, zoomOut),
+          pickerWidth(
+            window.innerWidth,
+            (scale * pickerSize.scale) / 100,
+            zoomOut,
+            pickerSize.width,
+          ),
           window.innerWidth,
         ),
       );
@@ -5476,7 +5499,27 @@ export function ComposerModelPicker({
       renderOffer(row)
     ) : quantsOpen || (partials.length > 0 && !row.favoriteQuant) ? (
       <Fragment key={`quants:${row.key}`}>
-        {quantsOpen ? renderDeviceQuants(row, onDisk) : null}
+        {quantsOpen ? (
+          // deps: everything renderDeviceQuants and its handlers read.
+          <MemoRow
+            deps={[
+              row,
+              onDisk,
+              chosen,
+              activeVariant,
+              quantBudget,
+              source,
+              pinned,
+              canEject,
+              servedId,
+              cachedGgufById,
+              cachedModelById,
+              inventory.refreshInventory,
+              t,
+            ]}
+            render={() => renderDeviceQuants(row, onDisk)}
+          />
+        ) : null}
         {quantsOpen || !manyQuants
           ? partials.length > 0
             ? renderPartialQuants(row, partials)
@@ -6293,6 +6336,15 @@ export function ComposerModelPicker({
           {
             "--picker-zoom-out": pickerZoomOutState,
             "--picker-min-base": `${pickerMinBase}px`,
+            ...(pickerSize.scale !== 100 && {
+              "--picker-element-scale": pickerSize.scale / 100,
+            }),
+            ...(pickerSize.width !== null && {
+              "--composer-picker-w": `min(calc(${pickerSize.width}px * var(--picker-zoom-out, 1)), calc(100vw - 32px))`,
+            }),
+            ...(pickerSize.height !== null && {
+              "--composer-picker-min-h": `min(calc(${pickerSize.height}px * var(--picker-zoom-out, 1)), var(--picker-floor, calc(100dvh - 16px)))`,
+            }),
           } as CSSProperties
         }
         data-tour="chat-model-selector-popover"
@@ -6300,6 +6352,7 @@ export function ComposerModelPicker({
           isExpanded && !hasFoot && !configTarget ? "" : undefined
         }
         data-run-settings={configTarget ? "" : undefined}
+        data-picker-scaled={pickerSize.scale === 100 ? undefined : ""}
         aria-label={
           configTarget
             ? t("composerModelPicker.row.runSettingsFor", { name: configTarget.displayName })
@@ -6314,6 +6367,7 @@ export function ComposerModelPicker({
             ? "h-(--composer-picker-min-h) max-h-[var(--picker-floor,calc(100dvh-16px))]"
             : "max-h-[var(--picker-floor,calc(100dvh-16px))]",
           configTarget &&
+            pickerSize.height === null &&
             "has-[[role=switch][aria-checked=true][data-advanced-settings-switch]]:h-[calc(640px*var(--ui-space-scale,1))]",
         )}
         onOpenAutoFocus={(event) => {

@@ -3269,6 +3269,7 @@ class InferenceOrchestrator:
         context_overflow: Optional[str] = None,
         context_policy: Optional[str] = None,
         compaction_headroom_ratio: Optional[float] = None,
+        compaction_percent: Optional[int] = None,
         max_tokens: Optional[int] = None,
         thread_id: Optional[str] = None,
         cancel_event = None,
@@ -3284,6 +3285,7 @@ class InferenceOrchestrator:
         request_branch: Optional[list] = None,
         live_branch: Optional[list] = None,
         force_reset: bool = False,
+        recovering_thought: Union[bool, str] = False,
         keeps_boundary: bool = False,
         images: Optional[list] = None,
         on_compacting: Optional[Callable[[], None]] = None,
@@ -3403,10 +3405,12 @@ class InferenceOrchestrator:
                 # A plain turn carries no catalogue to read; the route answered for it.
                 tools_withheld = tool_loop and _memory_tool_withheld(thread_id, tools),
             )
+            recap = {}
             sticky, sticky_is_checkpoint, sticky_manual = (
                 _sticky_compaction_details(
                     thread_id,
                     request_branch,
+                    recap = recap,
                     context_policy = context_policy,
                     can_reset = can_reset,
                     compaction_headroom_ratio = compaction_headroom_ratio,
@@ -3425,9 +3429,13 @@ class InferenceOrchestrator:
                 sticky_dropped = sticky,
                 sticky_is_checkpoint = sticky_is_checkpoint,
                 sticky_manual = sticky_manual,
+                **recap,
                 checkpoint_source = request_branch,
                 force_reset = force_reset,
-                **_compaction_fit_kwargs(context_policy, compaction_headroom_ratio),
+                recovering_thought = recovering_thought,
+                **_compaction_fit_kwargs(
+                    context_policy, compaction_headroom_ratio, compaction_percent
+                ),
             )
             fitted, truncation = _fit_with_instruction_pins(
                 conversation,
@@ -3865,7 +3873,9 @@ class InferenceOrchestrator:
         context_overflow: Optional[str] = None,
         context_policy: Optional[str] = None,
         compaction_headroom_ratio: Optional[float] = None,
+        compaction_percent: Optional[int] = None,
         compact_context: bool = False,
+        recovering_thought: Union[bool, str] = False,
         tool_choice = None,
         disable_parallel_tool_use: bool = False,
         mcp_match_exchange: Optional[dict] = None,
@@ -4019,6 +4029,7 @@ class InferenceOrchestrator:
                 context_overflow = context_overflow,
                 context_policy = context_policy,
                 compaction_headroom_ratio = compaction_headroom_ratio,
+                compaction_percent = compaction_percent,
                 max_tokens = max_new_tokens,
                 thread_id = thread_id,
                 cancel_event = cancel_event,
@@ -4030,6 +4041,7 @@ class InferenceOrchestrator:
                 anchor_ids = pinned,
                 replay_boundary = not _sticky_boundary_applied,
                 force_reset = compact_context and not _sticky_boundary_applied,
+                recovering_thought = recovering_thought,
                 recall_done = _conversation_recall_done,
                 request_branch = _request_branch,
                 live_branch = live_branch,

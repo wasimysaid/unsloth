@@ -112,6 +112,8 @@ export {
   pythonToolRunsInStudio,
   useChatActive,
   useInComparePane,
+  useInDetachedChat,
+  useChatShortcutsActive,
 } from "./runtime-provider";
 export { withAttachmentOriginal } from "./attachment-originals";
 export {
@@ -430,8 +432,10 @@ export {
   isDecisionConnection,
   isExternalModelId,
   parseExternalModelId,
+  servesMediaRequests,
 } from "./external-providers";
 export type { ExternalProviderConfig } from "./external-providers";
+export { connectionModelLabel, useClaudeAgentModelNames } from "./claude-agent";
 export {
   externalReasoningTakesEffort,
   getExternalReasoningCapabilities,
@@ -780,3 +784,12 @@ export { loadedGpuMemoryFields } from "./stores/chat-runtime-store";
 export { mlxOffloadStateFrom, mlxRuntimeStateFrom } from "./lib/mlx-runtime-state";
 
 export { ContextUsageBar } from "./components/context-usage-bar";
+export {
+  askUserChosen,
+  askUserDrafts,
+  askUserOptions,
+  askUserShown,
+  awaitsUserAnswer,
+  markAskUserLiteralReply,
+  takeAskUserLiteralReply,
+} from "./utils/ask-user";
