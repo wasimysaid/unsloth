@@ -4,7 +4,7 @@
 import { cn } from "@/lib/utils";
 import { DashboardSquare01Icon, GithubIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { isCustomProviderType } from "./external-providers";
 import { providerLogoPath } from "./provider-logo-path";
 import {
