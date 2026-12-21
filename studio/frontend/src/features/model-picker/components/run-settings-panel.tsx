@@ -63,16 +63,25 @@ function rememberPopoverWidth(width: number): void {
   } catch {}
 }
 
-export function RunSettingsToggle({ onOpen }: { onOpen: () => void }) {
+export function RunSettingsToggle({
+  onOpen,
+  pressed = false,
+}: {
+  onOpen: () => void;
+  /** Open as a card over the conversation: the button stays and closes it. */
+  pressed?: boolean;
+}) {
+  const label = pressed ? "Close run settings" : "Open run settings";
   return (
     <Tooltip>
       <TooltipPrimitive.Trigger asChild={true}>
         <button
           type="button"
           onClick={onOpen}
+          aria-pressed={pressed}
           data-run-settings-toggle=""
-          className="flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-full text-nav-fg transition-colors hover:bg-nav-surface-hover hover:text-black dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          aria-label="Open run settings"
+          className="flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-full text-nav-fg transition-colors hover:bg-nav-surface-hover hover:text-black aria-pressed:bg-nav-surface-hover aria-pressed:text-foreground dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          aria-label={label}
         >
           <HugeiconsIcon
             icon={FilterHorizontalCircleIcon}
@@ -82,7 +91,7 @@ export function RunSettingsToggle({ onOpen }: { onOpen: () => void }) {
         </button>
       </TooltipPrimitive.Trigger>
       <TooltipContent side="bottom" sideOffset={6} className="tooltip-compact">
-        Open run settings
+        {label}
       </TooltipContent>
     </Tooltip>
   );

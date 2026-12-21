@@ -248,7 +248,11 @@ function SummaryBody({ host, close }: { host: PanelHost; close: () => void }) {
   const usage = toContextUsage(state?.native?.usage);
   const configuration = state?.native?.configuration ?? null;
   const [model, quant] = useModelName(host.conversation?.id ?? null, configuration) ?? [
-    configuration?.model ? "Loading model…" : "No model",
+    configuration?.model
+      ? "Loading model…"
+      : host.run
+        ? "No model"
+        : "Chosen when the chat starts",
     null,
   ];
   const git = host.panel.git;
@@ -351,7 +355,7 @@ function SummaryBody({ host, close }: { host: PanelHost; close: () => void }) {
 export function CodingSummary() {
   const host = useCodingPanelHost();
   const [open, setOpen] = useState(false);
-  if (!host?.run) return null;
+  if (!host) return null;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild={true}>

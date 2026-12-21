@@ -595,9 +595,12 @@ export function CodingModelSelector({
       className="flex min-w-0 items-center gap-1"
       data-testid="coding-model-selector"
     >
-      {hosts.settingsTrigger && !settingsOpen &&
+      {hosts.settingsTrigger && (!settingsOpen || dockSlot) &&
         createPortal(
-          <RunSettingsToggle onOpen={() => setSettingsOpen(true)} />,
+          <RunSettingsToggle
+            pressed={settingsOpen}
+            onOpen={() => setSettingsOpen(!settingsOpen)}
+          />,
           hosts.settingsTrigger,
         )}
       {hosts.settingsPanel && settings !== "unopened" &&
