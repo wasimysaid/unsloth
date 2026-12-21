@@ -36,7 +36,7 @@ import {
   ListIcon,
   PanelRightIcon,
   PlusSignIcon,
-  RoboticIcon,
+  BotIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -315,7 +315,7 @@ function SummaryBody({ host, close }: { host: PanelHost; close: () => void }) {
         ) : null}
       </SummarySection>
       <SummarySection id="coding-environment" label="Environment">
-        <SummaryRow icon={summaryGlyph(RoboticIcon)} label={model} meta={quant ?? undefined} />
+        <SummaryRow icon={summaryGlyph(BotIcon)} label={model} meta={quant ?? undefined} />
         {configuration?.mode ? (
           <SummaryRow
             icon={summaryGlyph(CheckListIcon)}

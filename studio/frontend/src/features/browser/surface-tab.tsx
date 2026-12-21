@@ -268,11 +268,14 @@ export function TileLaunchers({
   tiles,
   store,
   menuItems,
+  keepShown = [],
 }: {
   title: string;
   tiles: readonly LauncherTile[];
   store: OpenTilesStore;
   menuItems?: ReactNode;
+  /** Pinned tiles that stay in the grid, greyed with their reason, while there's nothing for them. */
+  keepShown?: readonly string[];
 }) {
   const t = useT();
   const order = store((state) => state.order);
@@ -286,7 +289,9 @@ export function TileLaunchers({
     return tile ? [tile] : [];
   });
   const isShown = (id: string) => !hidden.includes(id);
-  const visible = arranged.filter((tile) => isShown(tile.id) && tile.open);
+  const visible = arranged.filter(
+    (tile) => isShown(tile.id) && (tile.open || keepShown.includes(tile.id)),
+  );
   return (
     <section className="flex flex-col gap-2.5" data-open-tiles={editing ? "editing" : ""}>
       <div className="flex h-8 items-center justify-between ps-1">

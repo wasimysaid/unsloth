@@ -8,16 +8,15 @@ import {
   createOpenTilesStore,
 } from "@/features/browser/open-tiles-store";
 import { type LauncherTile, TileLaunchers } from "@/features/browser/surface-tab";
-import { FilterHorizontalCircleIcon } from "@/lib/hugeicons-derived";
 import { cn } from "@/lib/utils";
 import {
   Activity01Icon,
-  AiBrowserIcon,
+  BotIcon,
   CheckListIcon,
   ComputerTerminal01Icon,
   FolderLibraryIcon,
   GitCompareIcon,
-  RoboticIcon,
+  InternetIcon,
 } from "@hugeicons/core-free-icons";
 import {
   Activity,
@@ -51,7 +50,6 @@ import type {
 } from "./panel-controller";
 import { useCodingPanelPrefs } from "./panel-prefs";
 import { projectFilesApi } from "./project-files-api";
-import { useCodingRunSettings } from "./run-settings-state";
 import { type PanelTabKind, todoList, toPlan } from "./workspace-model";
 
 const kindIcons: Record<PanelTabKind, LucideIcon> = {
@@ -67,7 +65,6 @@ const kindIcons: Record<PanelTabKind, LucideIcon> = {
 };
 
 type TileId =
-  | "runSettings"
   | "plan"
   | "activity"
   | "files"
@@ -77,19 +74,21 @@ type TileId =
   | "terminal";
 
 const TILE_ORDER: readonly TileId[] = [
-  "runSettings",
-  "plan",
-  "activity",
   "files",
   "changes",
   "agents",
   "browser",
   "terminal",
+  "plan",
+  "activity",
 ];
+
+/** On the grid even before the chat has anything for them, greyed with why. */
+const ALWAYS_SHOWN: readonly TileId[] = ["files", "changes", "agents"];
 
 /** Its own order and pins: Coding's views aren't Chat's. */
 export const useCodingOpenTiles = createOpenTilesStore<TileId>(
-  "unsloth_coding_panel_open_tiles",
+  "unsloth_coding_panel_open_tiles_v2",
   TILE_ORDER,
 );
 
@@ -102,8 +101,6 @@ export function useCodingTiles(host: PanelHost): LauncherTile[] {
     run?.subscribe ?? (() => () => {}),
     run?.getSnapshot ?? (() => null),
   );
-  const settingsHosts = useCodingRunSettings((settings) => settings.hosts);
-  const openSettings = useCodingRunSettings((settings) => settings.setOpen);
   const hasPlan = Boolean(state && (toPlan(state) || todoList(state)));
   const hasActivity =
     hasPlan ||
@@ -127,15 +124,7 @@ export function useCodingTiles(host: PanelHost): LauncherTile[] {
     hint: open ? detail : empty,
     shortcut,
   });
-  return [
-    tile(
-      "runSettings",
-      FilterHorizontalCircleIcon,
-      "Run settings",
-      settingsHosts > 0 ? () => openSettings(true) : null,
-      "Model and inference settings",
-      "Choose a model first",
-    ),
+  const tiles = [
     tile(
       "plan",
       CheckListIcon,
@@ -173,7 +162,7 @@ export function useCodingTiles(host: PanelHost): LauncherTile[] {
     ),
     tile(
       "agents",
-      RoboticIcon,
+      BotIcon,
       "Agents",
       opener({ kind: "agents" }, Boolean(host.children)),
       "Subagents and runs",
@@ -181,7 +170,7 @@ export function useCodingTiles(host: PanelHost): LauncherTile[] {
     ),
     tile(
       "browser",
-      AiBrowserIcon,
+      InternetIcon,
       "Browser",
       opener({ kind: "browser" }, true),
       "Pages, dev servers",
@@ -196,6 +185,7 @@ export function useCodingTiles(host: PanelHost): LauncherTile[] {
       "",
     ),
   ];
+  return TILE_ORDER.flatMap((id) => tiles.filter((item) => item.id === id));
 }
 
 const RECENT_PAGE = 4;
@@ -442,6 +432,7 @@ function NewTab({ host }: { host: PanelHost }): ReactNode {
             title="Open"
             tiles={tiles}
             store={useCodingOpenTiles as unknown as OpenTilesStore}
+            keepShown={ALWAYS_SHOWN}
           />
         </div>
         {host.recent.length > 0 && <Recents host={host} />}
