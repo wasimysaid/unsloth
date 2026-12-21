@@ -241,6 +241,30 @@ function useTabDrag(
   };
 }
 
+/** Which ends of a scrolled tab row have tabs past them, for its edge fades. */
+export function useTabOverflow(listRef: { current: HTMLElement | null }, deps: readonly unknown[]): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the tab count and active tab are triggers, read from the DOM
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const update = () => {
+      const start = list.scrollLeft > 1;
+      const end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+      const overflow = start && end ? "both" : start ? "start" : end ? "end" : "";
+      if (overflow) list.dataset.overflow = overflow;
+      else delete list.dataset.overflow;
+    };
+    update();
+    list.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    return () => {
+      list.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, deps);
+}
+
 // The chat header's button size, so the two rows match.
 export const PANEL_STRIP_BUTTON = "size-[calc(30px*var(--ui-space-scale,1))]";
 
@@ -274,6 +298,7 @@ export function PanelTabStrip({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const tabDrag = useTabDrag(listRef, tabs.length, onActivate, onMove);
+  useTabOverflow(listRef, [tabs.length, activeTabId]);
   useEffect(() => {
     listRef.current
       ?.querySelector('[role="tab"][aria-selected="true"]')
@@ -390,11 +415,6 @@ export function PanelWindowControls({
     <>
       {/* New tab follows the last tab, as in a browser; these keep to the row's end. */}
       <span aria-hidden={true} className="flex-1" />
-      <span
-        aria-hidden={true}
-        data-slot="browser-tab-divider"
-        className="mx-1 h-4 w-px shrink-0 bg-border"
-      />
       {allowFullView && <PanelIconButton
         label={fullViewLabel}
         shortcut={fullViewShortcut}
