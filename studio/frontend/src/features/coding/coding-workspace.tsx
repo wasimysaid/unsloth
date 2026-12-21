@@ -83,7 +83,7 @@ function PanelBarActions({ onNewTab }: { onNewTab: () => void }) {
         <HugeiconsIcon
           icon={PlusSignIcon}
           strokeWidth={1.75}
-          className="size-[calc(var(--icon-size)*1.25)]"
+          className="size-[calc(var(--icon-size)*1.1)]"
         />
       </PanelIconButton>
       <PanelWindowControls

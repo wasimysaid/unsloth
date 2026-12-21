@@ -424,7 +424,7 @@ export function PanelWindowControls({
         <HugeiconsIcon
           icon={fullView ? ExitFullViewIcon : EnterFullViewIcon}
           strokeWidth={1.75}
-          className="size-[calc(var(--icon-size)*1.2)]"
+          className="size-[calc(var(--icon-size)*0.95)]"
         />
       </PanelIconButton>}
       <PanelIconButton
