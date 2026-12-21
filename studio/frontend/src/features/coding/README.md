@@ -1,9 +1,9 @@
-# Coding native execution, recovery, questions, goals, reported changes, rich inputs and concurrency
+# Code native execution, recovery, questions, goals, reported changes, rich inputs and concurrency
 
 `/coding` is a page of Studio's shell: the same authenticated route gate, app
 sidebar and composer CSS as Chat, without importing ordinary chat execution, tool
 orchestration, model loading or transcript persistence. On this route the app
-sidebar's chat sections give way to the Coding chat list (`coding-sidebar/`). The
+sidebar's chat sections give way to the Code chat list (`coding-sidebar/`). The
 sidebar and the page are siblings in the shell, so they share one session
 (`shared-session.ts`) that lasts for the tab: leaving the route and coming back
 keeps the opened conversation.
@@ -607,7 +607,7 @@ evidence, so neither cancellation refusal nor transport failure can reconnect a
 detached surface. Mode-driven view reconstruction does not retire an outstanding
 Stop reply or strand its error reconciliation. No process restart or command replay
 is added. Nonprogressing/oversized older pages stay visibly incomplete and actionable.
-Coding-specific transport messages explicitly leave delivery/work unconfirmed rather
+Code-specific transport messages explicitly leave delivery/work unconfirmed rather
 than inferring host death or suggesting relaunch; native HTTP refusals and aborts
 retain their original errors.
 
@@ -943,7 +943,7 @@ status card floating at its top right; a bottom
 dock with question, approval and plan decisions, the current goal, the
 composer (attach, Plan mode chip, prompt, model chip, Send/Stop) and a footer
 (folder, branch, permissions, compaction). The runtime notice appears only when the Mimir
-process needs attention and offers **Restart Coding**. Stable selectors:
+process needs attention and offers **Restart Code**. Stable selectors:
 `coding-activity-group`, `coding-reasoning`, `coding-tool-row`, `coding-child-row`,
 `coding-mention-list`, `coding-composer-surface`, `coding-plan-mode`,
 `coding-run-status` (screen-reader only).
@@ -1114,7 +1114,7 @@ The harness answers `busy` only to the delete itself, and Git is reached only
 through the open chat, so a worktree removal asked for in the same delete has
 already happened by then; nothing else changes before the harness accepts. The first header carries
 **Display options** and **New conversation**; the list reads history again when
-the window regains focus. Clicking the **Coding** row while already on the route
+the window regains focus. Clicking the **Code** row while already on the route
 also starts a new conversation, which is the way in from the icon rail.
 
 ## Long-conversation reading (#253)

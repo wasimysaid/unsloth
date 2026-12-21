@@ -47,7 +47,7 @@
 	}
 }
 
-/* Coding transcript tints (cards, badges, rails): foreground washes that follow the contrast slider. */
+/* Code transcript tints (cards, badges, rails): foreground washes that follow the contrast slider. */
 @utility coding-wash-faint {
 	background-color: color-mix(in srgb, var(--foreground) calc(3% * var(--contrast-wash-gain, 1)), transparent);
 }
@@ -58,7 +58,7 @@
 	background-color: color-mix(in srgb, var(--foreground) calc(9% * var(--contrast-wash-gain, 1)), transparent);
 }
 
-/* Coding harness tokens, read only by features/coding. Dark values the design does not give hold 4.5:1 on #272727. */
+/* Code harness tokens, read only by features/coding. Dark values the design does not give hold 4.5:1 on #272727. */
 :root {
 	--coding-amber: #f59e0b;
 	--coding-amber-ring: rgb(245 158 11 / 0.18);
@@ -7746,7 +7746,7 @@ html[data-find-bar-open] [data-sonner-toaster][data-y-position="top"] {
 }
 
 
-/* Coding transcript: a live title shimmers; new activity rows ease in. */
+/* Code transcript: a live title shimmers; new activity rows ease in. */
 .coding-shimmer {
 	background-image: linear-gradient(
 		90deg,

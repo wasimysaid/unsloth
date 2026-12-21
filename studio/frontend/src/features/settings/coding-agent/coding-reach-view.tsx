@@ -37,7 +37,7 @@ export function SettingsPageHeader({
   );
 }
 
-/** How many reach Coding, in one quiet line; nothing until the list has loaded. */
+/** How many reach Code, in one quiet line; nothing until the list has loaded. */
 export function CodingReachLine({
   summary,
   ready,
@@ -63,7 +63,7 @@ export function CodingReachLine({
   );
 }
 
-/** Marks a row Coding cannot use though its switch may be on. */
+/** Marks a row Code cannot use though its switch may be on. */
 export function CodingLimitBadge({ label }: { label: string }): ReactElement {
   return (
     <span

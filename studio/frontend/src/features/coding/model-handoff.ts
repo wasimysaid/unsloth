@@ -19,7 +19,7 @@ export const MAX_HANDOFF_BYTES = 65_536;
 export function handoffContextError(context: string): string | null {
   if (!context.trim()) return "Write the context to share.";
   if (context.trimStart().startsWith("/"))
-    return "Begin the message with a description. Coding treats a leading slash as a command.";
+    return "Begin the message with a description. Code treats a leading slash as a command.";
   if (utf8.encode(context).length > MAX_HANDOFF_BYTES)
     return "Shorten the context to 64 KiB or less.";
   return null;

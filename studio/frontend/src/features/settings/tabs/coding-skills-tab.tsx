@@ -9,7 +9,7 @@ import { CodingReachLine, SettingsPageHeader } from "../coding-agent/coding-reac
 import { settingsLeaveGuardRef } from "../settings-leave-guard";
 
 /**
- * Studio's skill library as Coding sees it. Coding has no switch of its own, so each row's Chat
+ * Studio's skill library as Code sees it. Code has no switch of its own, so each row's Chat
  * switch says it all; an Invalid or Shadowed skill already says why nothing loads it.
  */
 export function CodingSkillsTab() {

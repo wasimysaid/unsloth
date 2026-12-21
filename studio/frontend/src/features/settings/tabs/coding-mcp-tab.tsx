@@ -29,8 +29,8 @@ const LIMIT_LABEL: Record<McpCodingLimit, TranslationKey> = {
 };
 
 /**
- * Studio's saved MCP connections as Coding sees them. A row's switch is the whole story unless
- * Coding cannot use the server at all; only those rows carry a mark, with the host's reason.
+ * Studio's saved MCP connections as Code sees them. A row's switch is the whole story unless
+ * Code cannot use the server at all; only those rows carry a mark, with the host's reason.
  */
 export function CodingMcpTab() {
   const t = useT();

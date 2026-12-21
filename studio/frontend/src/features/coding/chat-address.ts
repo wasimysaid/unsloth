@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-/** The address names the open chat as `/coding?chat=<id>`, so reload, Back and a pasted link reopen it. */
+/** The address names the open chat as `/code?chat=<id>`, so reload, Back and a pasted link reopen it. */
 export const CHAT_PARAM = "chat";
 
 export type AddressStep =

@@ -4,8 +4,8 @@
 import type { McpServerConfig, SkillRecord } from "@/features/chat";
 
 /**
- * Whether new Coding conversations get a Studio skill or MCP server. Coding has no switch of its
- * own: it follows the item's Chat setting, minus what the Coding runtime cannot use.
+ * Whether new Code conversations get a Studio skill or MCP server. Code has no switch of its
+ * own: it follows the item's Chat setting, minus what the Code runtime cannot use.
  */
 export type CodingReach =
   | { state: "available" }
@@ -52,7 +52,7 @@ export function mcpTransportLimit(transport: {
   return null;
 }
 
-/** A limit outranks the switch: turning a Chat-only server on would still not reach Coding. */
+/** A limit outranks the switch: turning a Chat-only server on would still not reach Code. */
 export function mcpCodingReach(
   server: Pick<McpServerConfig, "url" | "use_oauth" | "is_enabled" | "coding_limit">,
 ): CodingReach {

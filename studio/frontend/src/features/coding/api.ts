@@ -64,7 +64,7 @@ export async function codingRequest(
     }
     throw new CodingHttpError(
       response.status,
-      await readFastApiError(response, "Coding request failed"),
+      await readFastApiError(response, "Code request failed"),
       response.headers.get("X-Mimir-Requires-Reopen") === "true",
     );
   }

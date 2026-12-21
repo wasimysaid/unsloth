@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-// What the Coding workspace surfaces show, derived from native run state. A
+// What the Code workspace surfaces show, derived from native run state. A
 // datum the harness does not supply yet is `null`, never zero or a guess.
 
 import {

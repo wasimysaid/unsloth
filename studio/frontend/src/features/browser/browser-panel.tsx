@@ -2473,7 +2473,7 @@ export const BrowserPanel = memo(function BrowserPanel({
   floating?: boolean;
   floatable?: boolean;
   allowFullView?: boolean;
-  /** Inside another panel's tab (Coding's): no tab row and no view launchers, that panel has its own. */
+  /** Inside another panel's tab (Code's): no tab row and no view launchers, that panel has its own. */
   embedded?: boolean;
 }) {
   const t = useT();

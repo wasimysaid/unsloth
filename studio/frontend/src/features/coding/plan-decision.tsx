@@ -27,7 +27,7 @@ type PlanChoice = "implement" | "fresh_chat" | "keep_planning";
 function focusPrompt() {
   document
     .querySelector<HTMLTextAreaElement>(
-      '[data-testid="coding-composer-surface"] textarea[aria-label="Coding prompt"]',
+      '[data-testid="coding-composer-surface"] textarea[aria-label="Code prompt"]',
     )
     ?.focus();
 }

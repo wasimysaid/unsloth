@@ -1326,7 +1326,7 @@ export function AppProvider({ children }: AppProviderProps) {
         <TauriWrapper>{children}</TauriWrapper>
         <SttDownloadPrompt />
         <Toaster
-          position={pathname === "/coding" ? "bottom-right" : "top-right"}
+          position={pathname === "/code" ? "bottom-right" : "top-right"}
           visibleToasts={2}
           expand={true}
           closeButton={true}

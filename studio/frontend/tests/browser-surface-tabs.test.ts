@@ -165,7 +165,7 @@ test("Plan lives in Activity, Research opens from its run, and empty views stay 
   const surfaces = readSrc("features/chat/workspace-surfaces.tsx");
   assert.match(surfaces, /return tools \|\| plan \|\| research \? ACTIVITY : null;/);
   assert.match(surfaces, /useShortcut\("openSidePanelPlan", openView\(ACTIVITY\), viewShortcut\(plan\)\);/);
-  assert.match(readSrc("features/browser/surface-tab.tsx"), /const visible = arranged\.filter\(\(tile\) => isShown\(tile\.id\) && tile\.open\);/);
+  assert.match(readSrc("features/browser/surface-tab.tsx"), /const visible = arranged\.filter\(\s*\(tile\) => isShown\(tile\.id\) && \(tile\.open \|\| keepShown\.includes\(tile\.id\)\),\s*\);/);
   const summary = readSrc("features/chat/components/chat-summary.tsx");
   assert.match(summary, /<SourcesSection onJump=\{onJump\} onClose=\{onClose\} \/>\s*<ActivitySection onClose=\{onClose\} \/>/);
 });

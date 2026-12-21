@@ -54,7 +54,7 @@ function useChatInAddress(open: string | null, settling: boolean) {
     if (settling) return;
     const write = (id: string | null, replace: boolean) =>
       void navigate({
-        to: "/coding",
+        to: "/code",
         search: (id ? { [CHAT_PARAM]: id } : {}) as never,
         replace,
       });
@@ -213,7 +213,7 @@ export function CodingPage() {
             <main
               className="flex min-h-0 min-w-0 flex-1 flex-col"
               aria-busy={Boolean(state.pending)}
-              aria-label="Coding conversation"
+              aria-label="Code conversation"
             >
               {(state.openingUncertainty || state.openingError) && (
                 <div className="mx-auto w-full max-w-3xl shrink-0 space-y-1 px-3 pt-1 text-xs sm:px-6">

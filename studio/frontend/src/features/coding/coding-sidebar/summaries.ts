@@ -46,7 +46,7 @@ export async function watchChatSummaries(signal: AbortSignal) {
           );
         });
     } catch {
-      // Reconnects below; a stopped Coding runtime refuses until it is restarted.
+      // Reconnects below; a stopped Code runtime refuses until it is restarted.
     }
     publish({});
     if (signal.aborted) return;

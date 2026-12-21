@@ -583,7 +583,7 @@ export function CodingSurface({
                 style={{ overflowAnchor: "none" }}
                 data-testid="coding-transcript"
                 data-coding-transcript=""
-                aria-label="Coding transcript"
+                aria-label="Code transcript"
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: Main reading viewport needs keyboard scrolling and jump focus.
                 tabIndex={0}
                 aria-busy={
@@ -643,7 +643,7 @@ export function CodingSurface({
                     <div
                       ref={statusFocus}
                       role="region"
-                      aria-label="Coding request status"
+                      aria-label="Code request status"
                       tabIndex={-1}
                       className="flex flex-col gap-1 text-xs empty:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       data-testid="coding-event-status"

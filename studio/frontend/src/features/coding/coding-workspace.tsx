@@ -472,7 +472,7 @@ export function CodingWorkspace({
       <WorkspacePane
         pane={pane}
         visible={visible && Boolean(shownTab)}
-        focusFallback={'[aria-label="Coding prompt"]'}
+        focusFallback={'[aria-label="Code prompt"]'}
         testId="coding-workspace"
       >
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">

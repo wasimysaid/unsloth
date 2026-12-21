@@ -392,7 +392,7 @@ export function CodingModelSelector({
         })
       ) {
         throw new Error(
-          "This model is not available to Coding in this project.",
+          "This model is not available to Code in this project.",
         );
       }
       await apply({ provider: "studio-local", model: choice.id }, meta);

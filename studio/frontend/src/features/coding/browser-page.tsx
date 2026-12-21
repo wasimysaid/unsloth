@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { PanelViewProps } from "./panel-controller";
 
-/** The browser store's key for Coding's page; Chat's panel never shows it. */
+/** The browser store's key for Code's page; Chat's panel never shows it. */
 const CODING_PAGE = "coding";
 
 const codingPage = () =>
@@ -24,7 +24,7 @@ function pageAddress(page: BrowserTab | undefined): string | null {
   return entry?.kind === "web" ? (page?.displayUrl ?? entry.url) : null;
 }
 
-/** Opens `url` in Coding's page, making the page on first use. A local address
+/** Opens `url` in Code's page, making the page on first use. A local address
  * is granted first, as typing it in Chat's address bar does. */
 function openPage(url: string, onMade: (id: string) => void): void {
   const store = useBrowserStore.getState();
@@ -48,7 +48,7 @@ function openPage(url: string, onMade: (id: string) => void): void {
 
 /** While `pageId` is shown, a new window its page opens (a `target=_blank` link,
  * a popup) loads in it instead. The desktop browser makes such a window another
- * page under Coding's key, which this panel never shows. */
+ * page under Code's key, which this panel never shows. */
 export function followNewWindows(
   pageId: string,
   onMade: (id: string) => void,
@@ -64,8 +64,8 @@ export function followNewWindows(
   });
 }
 
-/** The Chat panel's browser (address bar, menus, bookmarks, new tab page) on Coding's page,
- * without its own tab row: Coding's side panel is the tab row. */
+/** The Chat panel's browser (address bar, menus, bookmarks, new tab page) on Code's page,
+ * without its own tab row: Code's side panel is the tab row. */
 export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
   const native = useNativeBrowser((state) => state.enabled);
   const [pageId, setPageId] = useState<string | null>(null);
@@ -107,7 +107,7 @@ export function BrowserPage({ tab, host, active }: PanelViewProps<"browser">) {
       host.panel.open({ kind: "browser", url: asked.current });
   }, [tab.url]);
 
-  // The browser shows the store's current chat and tab: Coding's page while this tab is on screen.
+  // The browser shows the store's current chat and tab: Code's page while this tab is on screen.
   useEffect(() => {
     if (!active || !pageId || shown) return;
     const store = useBrowserStore.getState();

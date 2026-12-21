@@ -8,11 +8,11 @@ import type { RuntimeMaintenance } from "./runtime-maintenance";
 const healthy = (status: string | undefined) =>
   !status || ["running", "not_started"].includes(status);
 const STATUS_WORDS: Record<string, string> = {
-  disconnected: "Coding lost its connection.",
-  maintenance_unconfirmed: "Studio couldn't confirm Coding restarted.",
-  restart_prepared: "Coding is about to restart.",
-  stopped: "Coding has stopped.",
-  cleanup_failed: "Coding didn't shut down cleanly.",
+  disconnected: "Code lost its connection.",
+  maintenance_unconfirmed: "Studio couldn't confirm Code restarted.",
+  restart_prepared: "Code is about to restart.",
+  stopped: "Code has stopped.",
+  cleanup_failed: "Code didn't shut down cleanly.",
 };
 
 /** Shown only when the Mimir process itself needs attention. Restart affects
@@ -35,15 +35,15 @@ export function RuntimeNotice({
     );
   const unclean =
     cleanup && !cleanup.confirmed
-      ? `Coding didn't shut down cleanly: ${cleanup.message}`
+      ? `Code didn't shut down cleanly: ${cleanup.message}`
       : null;
   const message =
     [runtime.error, unclean].filter(Boolean).join(" ") ||
     (runtime.restarting || status === "restarting"
-      ? "Restarting Coding…"
+      ? "Restarting Code…"
       : status === "stopping"
-        ? "Coding is stopping…"
-        : (STATUS_WORDS[status ?? ""] ?? "Coding is unavailable."));
+        ? "Code is stopping…"
+        : (STATUS_WORDS[status ?? ""] ?? "Code is unavailable."));
   return (
     <div
       className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-2 px-3 pt-1 text-xs sm:px-6"
@@ -73,11 +73,11 @@ export function RuntimeNotice({
           size="sm"
           className="h-7 shrink-0 rounded-full"
           data-testid="coding-runtime-restart"
-          title="Restarts Coding for every chat. It won't restart while a chat is working."
+          title="Restarts Code for every chat. It won't restart while a chat is working."
           disabled={busy}
           onClick={() => void maintenance.restart()}
         >
-          Restart Coding
+          Restart Code
         </Button>
       </div>
     </div>

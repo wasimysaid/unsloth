@@ -36,7 +36,7 @@ function showInPanel(chat: ChatRow, target: PanelTarget) {
     });
 }
 
-/** The Coding chat list in the app sidebar, with its own section headers. */
+/** The Code chat list in the app sidebar, with its own section headers. */
 export function CodingSidebar({ rowPadding }: { rowPadding: string }) {
   const state = useSyncExternalStore(
     codingSession.subscribe,

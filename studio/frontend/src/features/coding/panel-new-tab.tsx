@@ -86,7 +86,7 @@ const TILE_ORDER: readonly TileId[] = [
 /** On the grid even before the chat has anything for them, greyed with why. */
 const ALWAYS_SHOWN: readonly TileId[] = ["files", "changes", "agents"];
 
-/** Its own order and pins: Coding's views aren't Chat's. */
+/** Its own order and pins: Code's views aren't Chat's. */
 export const useCodingOpenTiles = createOpenTilesStore<TileId>(
   "unsloth_coding_panel_open_tiles_v2",
   TILE_ORDER,
