@@ -510,7 +510,7 @@ test("Coding renders inside the app shell, with the app sidebar", () => {
   assert.doesNotMatch(root, /RootRouteLayout|parked[=}]/);
   assert.match(
     root,
-    /const ownsItsShell = isChatLike \|\| pathname === "\/coding";/,
+    /const ownsItsShell = isChatLike \|\| pathname === "\/code";/,
   );
   assert.match(root, /<AppSidebar \/>/);
   const page = source("features/coding/coding-page.tsx");
@@ -521,8 +521,9 @@ test("Coding renders inside the app shell, with the app sidebar", () => {
   );
   assert.match(page, /from "\.\/shared-session"/);
   const appSidebar = source("components/app-sidebar.tsx");
-  assert.match(appSidebar, /const isCodingRoute = pathname === "\/coding";/);
-  assert.match(appSidebar, /label="Coding"\s+active=\{isCodingRoute\}/);
+  assert.match(appSidebar, /const isCodingRoute = pathname === "\/code";/);
+  // Chat and Code are one switch at the top, not a row.
+  assert.match(appSidebar, /<ModeSwitch\s+mode=\{isCodingRoute \? "code" : "chat"\}/);
   // On its route, Coding's chat list stands where the chat sections do.
   assert.match(
     appSidebar,

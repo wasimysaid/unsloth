@@ -29,6 +29,7 @@ export type PanelTarget =
   | { kind: "agent"; child: ChildIdentity }
   | { kind: "agents" }
   | { kind: "plan" }
+  | { kind: "activity" }
   | { kind: "browser"; url?: string | null }
   | { kind: "terminal" };
 
@@ -102,3 +103,7 @@ export interface PanelView<K extends PanelTabKind> {
   keepMounted?: boolean;
   Body: ComponentType<PanelViewProps<K>>;
 }
+
+/** What the panel's views read, for controls outside it: the header's launcher menu and summary. */
+export const CodingPanelHost = createContext<PanelHost | null>(null);
+export const useCodingPanelHost = () => useContext(CodingPanelHost);

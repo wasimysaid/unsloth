@@ -4,18 +4,41 @@
 import { Switch } from "@/components/ui/switch";
 import { useBrowserAgentStore } from "@/features/browser/agent/agent-store";
 import {
+  type OpenTilesStore,
+  createOpenTilesStore,
+} from "@/features/browser/open-tiles-store";
+import { type LauncherTile, TileLaunchers } from "@/features/browser/surface-tab";
+import { cn } from "@/lib/utils";
+import {
+  Activity01Icon,
+  BotIcon,
+  CheckListIcon,
+  ComputerTerminal01Icon,
+  FolderLibraryIcon,
+  GitCompareIcon,
+  InternetIcon,
+} from "@hugeicons/core-free-icons";
+import {
+  Activity,
   Bot,
+  ChevronDown,
+  ChevronUp,
   File,
   FileDiff,
-  Folder,
   Globe,
   LayoutGrid,
+  ListChecks,
   type LucideIcon,
   Map as MapIcon,
   Search,
   SquareTerminal,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { typedAddress } from "./browser-address";
 import { childDescription } from "./child-types";
 import { shortAge } from "./format";
@@ -27,7 +50,7 @@ import type {
 } from "./panel-controller";
 import { useCodingPanelPrefs } from "./panel-prefs";
 import { projectFilesApi } from "./project-files-api";
-import type { PanelTabKind } from "./workspace-model";
+import { type PanelTabKind, todoList, toPlan } from "./workspace-model";
 
 const kindIcons: Record<PanelTabKind, LucideIcon> = {
   new: LayoutGrid,
@@ -36,60 +59,136 @@ const kindIcons: Record<PanelTabKind, LucideIcon> = {
   agent: Bot,
   agents: Bot,
   plan: MapIcon,
+  activity: Activity,
   browser: Globe,
   terminal: SquareTerminal,
 };
 
-const tiles: {
-  target: PanelTarget;
-  title: string;
-  detail: string;
-  icon: LucideIcon;
-  available: (host: PanelHost) => boolean;
-}[] = [
-  {
-    target: { kind: "browser" },
-    title: "Browser",
-    detail: "Pages, dev servers",
-    icon: Globe,
-    available: () => true,
-  },
-  {
-    target: { kind: "file" },
-    title: "Files",
-    detail: "Browse and read",
-    icon: Folder,
-    available: (host) => Boolean(host.files),
-  },
-  {
-    target: { kind: "changes" },
-    title: "Changes",
-    detail: "Review and commit",
-    icon: FileDiff,
-    available: (host) => Boolean(host.git),
-  },
-  {
-    target: { kind: "terminal" },
-    title: "Terminal",
-    detail: "Project shell",
-    icon: SquareTerminal,
-    available: () => true,
-  },
-  {
-    target: { kind: "agents" },
-    title: "Agents",
-    detail: "Subagents and runs",
-    icon: Bot,
-    available: (host) => Boolean(host.children),
-  },
-  {
-    target: { kind: "plan" },
-    title: "Plan",
-    detail: "The current plan",
-    icon: MapIcon,
-    available: (host) => Boolean(host.run),
-  },
+type TileId =
+  | "plan"
+  | "activity"
+  | "files"
+  | "changes"
+  | "agents"
+  | "browser"
+  | "terminal";
+
+const TILE_ORDER: readonly TileId[] = [
+  "files",
+  "changes",
+  "agents",
+  "browser",
+  "terminal",
+  "plan",
+  "activity",
 ];
+
+/** On the grid even before the chat has anything for them, greyed with why. */
+const ALWAYS_SHOWN: readonly TileId[] = ["files", "changes", "agents"];
+
+/** Its own order and pins: Code's views aren't Chat's. */
+export const useCodingOpenTiles = createOpenTilesStore<TileId>(
+  "unsloth_coding_panel_open_tiles_v2",
+  TILE_ORDER,
+);
+
+const NO_ROWS = { rows: [], native: null } as const;
+
+/** Every view the panel can open, greyed with a reason while the chat has nothing for it. */
+export function useCodingTiles(host: PanelHost): LauncherTile[] {
+  const run = host.run;
+  const state = useSyncExternalStore(
+    run?.subscribe ?? (() => () => {}),
+    run?.getSnapshot ?? (() => null),
+  );
+  const hasPlan = Boolean(state && (toPlan(state) || todoList(state)));
+  const hasActivity =
+    hasPlan ||
+    (state ?? NO_ROWS).rows.some((row) => row.kind === "tool") ||
+    Boolean(host.children?.getSnapshot().attempts.length);
+  const opener = (target: PanelTarget, available: boolean) =>
+    available ? () => host.panel.open(target) : null;
+  const tile = (
+    id: TileId,
+    icon: LauncherTile["icon"],
+    label: string,
+    open: (() => void) | null,
+    detail: string,
+    empty: string,
+    shortcut?: LauncherTile["shortcut"],
+  ): LauncherTile => ({
+    id,
+    icon,
+    label,
+    open,
+    hint: open ? detail : empty,
+    shortcut,
+  });
+  const tiles = [
+    tile(
+      "plan",
+      CheckListIcon,
+      "Plan",
+      opener({ kind: "plan" }, hasPlan),
+      "The current plan",
+      "No plan in this chat yet",
+      "openSidePanelPlan",
+    ),
+    tile(
+      "activity",
+      Activity01Icon,
+      "Activity",
+      opener({ kind: "activity" }, Boolean(run) && hasActivity),
+      "Tool calls, subagents and progress",
+      "Nothing has run in this chat yet",
+      "openSidePanelActivity",
+    ),
+    tile(
+      "files",
+      FolderLibraryIcon,
+      "Files",
+      opener({ kind: "file" }, Boolean(host.files)),
+      "Browse and read",
+      "Open a project folder to browse its files",
+      "openSidePanelFiles",
+    ),
+    tile(
+      "changes",
+      GitCompareIcon,
+      "Changes",
+      opener({ kind: "changes" }, Boolean(host.git)),
+      "Review and commit",
+      "The project isn't a Git repository",
+    ),
+    tile(
+      "agents",
+      BotIcon,
+      "Agents",
+      opener({ kind: "agents" }, Boolean(host.children)),
+      "Subagents and runs",
+      "Start a conversation to run subagents",
+    ),
+    tile(
+      "browser",
+      InternetIcon,
+      "Browser",
+      opener({ kind: "browser" }, true),
+      "Pages, dev servers",
+      "",
+    ),
+    tile(
+      "terminal",
+      ComputerTerminal01Icon,
+      "Terminal",
+      opener({ kind: "terminal" }, true),
+      "Project shell",
+      "",
+    ),
+  ];
+  return TILE_ORDER.flatMap((id) => tiles.filter((item) => item.id === id));
+}
+
+const RECENT_PAGE = 4;
 
 function recentDetail({ tab }: RecentTab): string | null {
   if (tab.kind === "file")
@@ -99,10 +198,9 @@ function recentDetail({ tab }: RecentTab): string | null {
   return null;
 }
 
-const SECTION_LABEL =
-  "font-heading text-[13px] font-medium text-muted-foreground";
+const SECTION_LABEL = "text-ui-14 text-muted-foreground";
 const ROW =
-  "flex h-[38px] min-w-0 items-center gap-[11px] rounded-[10px] px-2 -mx-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-[calc(38px*var(--ui-space-scale,1))] min-w-0 items-center gap-[calc(11px*var(--ui-space-scale,1))] rounded-[10px] px-2 -mx-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function GoToField({ host }: { host: PanelHost }) {
   const [query, setQuery] = useState("");
@@ -170,16 +268,18 @@ function GoToField({ host }: { host: PanelHost }) {
   ];
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex h-10 items-center gap-2.5 rounded-full bg-[var(--panel-input-surface)] pr-3 pl-3.5">
+      <div className="flex h-[calc(52px*var(--ui-space-scale,1))] items-center gap-3 rounded-full bg-[color-mix(in_oklab,var(--foreground)_calc(5%*var(--contrast-wash-gain,1)),transparent)] pr-4 pl-5 focus-within:ring-1 focus-within:ring-ring">
         <Search
-          className="size-[15px] shrink-0 text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground"
           strokeWidth={1.75}
           aria-hidden={true}
         />
         <input
           aria-label="Open in panel"
           placeholder={
-            host.files ? "Open a file, URL or agent" : "Open a URL or agent"
+            host.files
+              ? "Search files or enter a URL"
+              : "Search agents or enter a URL"
           }
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -187,7 +287,7 @@ function GoToField({ host }: { host: PanelHost }) {
             if (event.key === "Enter" && matches[0])
               host.panel.open(matches[0].target);
           }}
-          className="min-w-0 flex-1 bg-transparent font-heading text-[13.5px] text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-ui-15 text-foreground outline-none placeholder:text-muted-foreground"
         />
       </div>
       {matches.length > 0 && (
@@ -239,6 +339,79 @@ function Toggle({
   );
 }
 
+function Recents({ host }: { host: PanelHost }) {
+  const [page, setPage] = useState(0);
+  const pages = Math.ceil(host.recent.length / RECENT_PAGE);
+  const shownPage = Math.min(page, Math.max(pages - 1, 0));
+  const shown = host.recent.slice(
+    shownPage * RECENT_PAGE,
+    (shownPage + 1) * RECENT_PAGE,
+  );
+  const pager =
+    "grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-35 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+  return (
+    <section className="flex flex-col gap-2.5" aria-label="Recent">
+      <div className="flex h-8 items-center justify-between ps-1">
+        <h2 className={SECTION_LABEL}>Recents</h2>
+        {pages > 1 && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Newer"
+              className={pager}
+              disabled={shownPage === 0}
+              onClick={() => setPage(shownPage - 1)}
+            >
+              <ChevronUp className="size-4" strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              aria-label="Older"
+              className={pager}
+              disabled={shownPage >= pages - 1}
+              onClick={() => setPage(shownPage + 1)}
+            >
+              <ChevronDown className="size-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        {shown.map((item) => {
+          const Icon = kindIcons[item.tab.kind];
+          const detail = recentDetail(item);
+          return (
+            <button
+              key={`${item.tab.kind}:${item.title}:${item.openedAt}`}
+              type="button"
+              title={detail ?? item.title}
+              className="flex min-w-0 cursor-pointer items-center gap-4 rounded-md px-3 py-3 text-start transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(4%*var(--contrast-wash-gain,1)),transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => host.panel.open(item.tab)}
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] text-muted-foreground">
+                <Icon className="size-5" strokeWidth={1.75} aria-hidden={true} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-ui-15 text-foreground">
+                  {item.title}
+                </span>
+                {detail && (
+                  <span className="block truncate text-ui-13 text-muted-foreground">
+                    {detail}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 text-ui-13 tabular-nums text-muted-foreground">
+                {shortAge(Date.now() - item.openedAt, { nowBelowMinute: true })}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function NewTab({ host }: { host: PanelHost }): ReactNode {
   const openAgents = useCodingPanelPrefs((prefs) => prefs.openAgentsOnStart);
   const setOpenAgents = useCodingPanelPrefs(
@@ -246,96 +419,43 @@ function NewTab({ host }: { host: PanelHost }): ReactNode {
   );
   const browserUse = useBrowserAgentStore((state) => state.enabled);
   const setBrowserUse = useBrowserAgentStore((state) => state.setEnabled);
+  const tiles = useCodingTiles(host);
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-[18px] pt-[18px] pb-5 font-heading"
+      className="@container/browser min-h-0 flex-1 overflow-y-auto"
       data-testid="coding-panel-new-tab"
     >
-      <GoToField host={host} />
-      <section className="flex flex-col gap-2" aria-label="Open">
-        <h3 className={SECTION_LABEL}>Open</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {tiles
-            .filter((tile) => tile.available(host))
-            .map(({ target, title, detail, icon: Icon }) => (
-              <button
-                key={title}
-                type="button"
-                onClick={() => host.panel.open(target)}
-                className="flex h-[62px] min-w-0 items-center gap-[11px] rounded-[14px] bg-[var(--panel-input-surface)] px-3 text-left transition-colors hover:bg-[var(--panel-input-surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-card text-nav-fg shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-                  <Icon
-                    className="size-4"
-                    strokeWidth={1.75}
-                    aria-hidden={true}
-                  />
-                </span>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-sm font-semibold text-foreground">
-                    {title}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {detail}
-                  </span>
-                </span>
-              </button>
-            ))}
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 pb-10 pt-[clamp(2rem,16vh,10rem)]">
+        <div className="flex flex-col gap-8">
+          <GoToField host={host} />
+          <TileLaunchers
+            title="Open"
+            tiles={tiles}
+            store={useCodingOpenTiles as unknown as OpenTilesStore}
+            keepShown={ALWAYS_SHOWN}
+          />
         </div>
-      </section>
-      {host.recent.length > 0 && (
-        <section className="flex flex-col gap-1" aria-label="Recent">
-          <h3 className={`${SECTION_LABEL} mb-1`}>Recent</h3>
-          {host.recent.map((item) => {
-            const Icon = kindIcons[item.tab.kind];
-            const detail = recentDetail(item);
-            return (
-              <button
-                key={`${item.tab.kind}:${item.title}:${item.openedAt}`}
-                type="button"
-                className={ROW}
-                onClick={() => host.panel.open(item.tab)}
-              >
-                <span className="grid w-4 shrink-0 place-items-center text-[#555] dark:text-muted-foreground">
-                  <Icon
-                    className="size-[15px]"
-                    strokeWidth={1.75}
-                    aria-hidden={true}
-                  />
-                </span>
-                <span className="shrink-0 truncate text-[13.5px] font-medium text-foreground">
-                  {item.title}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
-                  {detail}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {shortAge(Date.now() - item.openedAt, {
-                    nowBelowMinute: true,
-                  })}
-                </span>
-              </button>
-            );
-          })}
+        {host.recent.length > 0 && <Recents host={host} />}
+        <section
+          className={cn(
+            "flex flex-col rounded-[14px] bg-[color-mix(in_oklab,var(--foreground)_calc(5%*var(--contrast-wash-gain,1)),transparent)]",
+          )}
+          aria-label="Panel settings"
+        >
+          <Toggle
+            title="Open agents here when they start"
+            detail="Otherwise they stay in the chat"
+            checked={openAgents}
+            onChange={setOpenAgents}
+          />
+          <Toggle
+            title="Browser use"
+            detail="Let Chat models control the in-built browser"
+            checked={browserUse}
+            onChange={setBrowserUse}
+          />
         </section>
-      )}
-      <section
-        className="flex flex-col rounded-[14px] bg-[var(--panel-input-surface)]"
-        aria-label="Panel settings"
-      >
-        <Toggle
-          title="Open agents here when they start"
-          detail="Otherwise they stay in the chat"
-          checked={openAgents}
-          onChange={setOpenAgents}
-        />
-        <Toggle
-          title="Browser use"
-          detail="Let Chat models control the in-built browser"
-          checked={browserUse}
-          onChange={setBrowserUse}
-        />
-      </section>
+      </div>
     </div>
   );
 }

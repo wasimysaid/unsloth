@@ -6,7 +6,7 @@ import { Suspense, lazy } from "react";
 import { pageLabel } from "./browser-address";
 import type { PanelView } from "./panel-controller";
 
-// The browser's code loads with the first Browser tab, not with the Coding page.
+// The browser's code loads with the first Browser tab, not with the Code page.
 const BrowserPage = lazy(() =>
   import("./browser-page").then((module) => ({ default: module.BrowserPage })),
 );

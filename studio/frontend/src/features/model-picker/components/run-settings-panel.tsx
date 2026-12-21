@@ -29,37 +29,69 @@ import { useT } from "@/i18n";
 import { cornerInsets, watchChatSettingsInset } from "@/lib/toast-offset";
 import { ChevronDownStandardIcon } from "@/lib/chevron-icons";
 import { cn } from "@/lib/utils";
-import {
-  PanelRightIcon,
-  LayoutAlignRightIcon,
-  LinkSquare02Icon,
-} from "@hugeicons/core-free-icons";
+import { FilterHorizontalCircleIcon } from "@/lib/hugeicons-derived";
+import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
+import { createPortal } from "react-dom";
 
 const CHAT_SETTINGS_TOP =
   "var(--chat-settings-top, var(--studio-custom-titlebar-height, 0px))";
 const CHAT_SETTINGS_DOCKED_WIDTH_VAR = "--studio-chat-settings-docked-width";
+// Over the conversation while the side panel is open, as Chat's run settings are.
+const POPOVER_WIDTH = 420;
+const POPOVER_MIN = 300;
+const POPOVER_MAX = 640;
+const POPOVER_KEY = "unsloth_run_settings_popover_width";
 
-export function RunSettingsToggle({ onOpen }: { onOpen: () => void }) {
+function clampPopoverWidth(width: number): number {
+  return Math.round(Math.min(POPOVER_MAX, Math.max(POPOVER_MIN, width)));
+}
+
+function storedPopoverWidth(): number {
+  try {
+    const value = Number(window.localStorage.getItem(POPOVER_KEY));
+    return value > 0 ? clampPopoverWidth(value) : POPOVER_WIDTH;
+  } catch {
+    return POPOVER_WIDTH;
+  }
+}
+
+function rememberPopoverWidth(width: number): void {
+  try {
+    window.localStorage.setItem(POPOVER_KEY, String(width));
+  } catch {}
+}
+
+export function RunSettingsToggle({
+  onOpen,
+  pressed = false,
+}: {
+  onOpen: () => void;
+  /** Open as a card over the conversation: the button stays and closes it. */
+  pressed?: boolean;
+}) {
+  const label = pressed ? "Close run settings" : "Open run settings";
   return (
     <Tooltip>
       <TooltipPrimitive.Trigger asChild={true}>
         <button
           type="button"
           onClick={onOpen}
-          className="flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-[10px] text-nav-fg transition-colors hover:bg-nav-surface-hover hover:text-black dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          aria-label="Open run settings"
+          aria-pressed={pressed}
+          data-run-settings-toggle=""
+          className="flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-full text-nav-fg transition-colors hover:bg-nav-surface-hover hover:text-black aria-pressed:bg-nav-surface-hover aria-pressed:text-foreground dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          aria-label={label}
         >
           <HugeiconsIcon
-            icon={LayoutAlignRightIcon}
+            icon={FilterHorizontalCircleIcon}
             strokeWidth={1.75}
             className="size-icon"
           />
         </button>
       </TooltipPrimitive.Trigger>
       <TooltipContent side="bottom" sideOffset={6} className="tooltip-compact">
-        Open run settings
+        {label}
       </TooltipContent>
     </Tooltip>
   );
@@ -68,10 +100,13 @@ export function RunSettingsToggle({ onOpen }: { onOpen: () => void }) {
 export function RunSettingsPanel({
   open,
   onOpenChange,
+  dockSlot = null,
   children,
 }: {
   open: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** While set, a card over the conversation instead of a column beside it. */
+  dockSlot?: HTMLElement | null;
   children: ReactNode;
 }) {
   const asideRef = useRef<HTMLElement>(null);
@@ -86,18 +121,43 @@ export function RunSettingsPanel({
     setWidth: setSettingsWidth,
     resetWidth: resetSettingsWidth,
   } = useChatSettingsWidth();
+  const [popoverWidth, setPopoverWidth] = useState(storedPopoverWidth);
   useEffect(() => {
-    if (!open || isCompact) return;
+    if (!open || isCompact || !dockSlot) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target || asideRef.current?.contains(target)) return;
+      if (
+        target.closest(
+          "[data-run-settings-toggle], [data-radix-popper-content-wrapper], [role=dialog]",
+        )
+      )
+        return;
+      onOpenChange?.(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented)
+        onOpenChange?.(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open, isCompact, dockSlot, onOpenChange]);
+  useEffect(() => {
+    if (!open || isCompact || dockSlot) return;
     return watchChatSettingsInset(
       cornerInsets,
       asideRef.current,
       settingsWidth * settingsScale,
       uiSpaceScale,
     );
-  }, [open, isCompact, settingsWidth, settingsScale, uiSpaceScale]);
+  }, [open, isCompact, dockSlot, settingsWidth, settingsScale, uiSpaceScale]);
   useEffect(() => {
     const panel = asideRef.current;
-    if (!open || isCompact || !panel) return;
+    if (!open || isCompact || dockSlot || !panel) return;
     // On the strip, not <html>: an inherited root var restyles the thread every drag frame.
     let frame: HTMLElement | null = null;
     const apply = () => {
@@ -126,7 +186,7 @@ export function RunSettingsPanel({
       pinObserver.disconnect();
       frame?.style.removeProperty(CHAT_SETTINGS_DOCKED_WIDTH_VAR);
     };
-  }, [open, isCompact]);
+  }, [open, isCompact, dockSlot]);
   const {
     attach: attachSettingsScroll,
     onScroll: onSettingsScroll,
@@ -135,8 +195,15 @@ export function RunSettingsPanel({
   const settingsContent = (
     <div className="hint-on-hover flex h-full min-h-0 flex-col">
       {/* Header outside the scroll area so the scrollbar never shifts the close button. */}
-      <div className="flex h-[var(--studio-chat-header-height,48px)] shrink-0 items-start gap-2 bg-panel-surface pl-[calc(18px*var(--ui-space-scale,1))] pr-[calc(18px*var(--ui-space-scale,1))] pt-[var(--studio-chat-header-padding-top,11px)]">
-        {isCompact ? (
+      <div
+        className={cn(
+          "flex h-[var(--studio-chat-header-height,48px)] shrink-0 items-start gap-2 pl-[calc(18px*var(--ui-space-scale,1))] pr-[calc(18px*var(--ui-space-scale,1))] pt-[var(--studio-chat-header-padding-top,11px)]",
+          dockSlot
+            ? "bg-transparent !px-[calc(26px*var(--ui-space-scale,1))] !pt-[calc(14px*var(--ui-space-scale,1))]"
+            : "bg-panel-surface",
+        )}
+      >
+        {isCompact || dockSlot ? (
           <span className="flex h-[var(--studio-chat-control-height,34px)] flex-1 items-center text-ui-16 font-semibold tracking-[0em] dark:tracking-[0.015em] text-nav-fg">
             Run settings
           </span>
@@ -154,7 +221,7 @@ export function RunSettingsPanel({
                   aria-label="Close run settings"
                 >
                   <HugeiconsIcon
-                    icon={PanelRightIcon}
+                    icon={FilterHorizontalCircleIcon}
                     strokeWidth={1.75}
                     className="size-icon"
                   />
@@ -205,25 +272,63 @@ export function RunSettingsPanel({
     );
   }
 
-  return (
+  const aside = (
     <aside
       ref={asideRef}
       data-tour="chat-settings"
       data-slot="chat-settings-panel"
       inert={!open}
       className={cn(
-        "relative z-50 shrink-0 bg-panel-surface text-panel-surface-fg font-heading",
+        "relative z-50 shrink-0 font-heading",
         open ? "w-(--chat-settings-width)" : "w-0 overflow-hidden",
+        dockSlot
+          ? open &&
+              "unsloth-plus-menu pointer-events-auto max-w-full bg-popover text-popover-foreground !p-0"
+          : "bg-panel-surface text-panel-surface-fg",
       )}
       style={
         {
-          "--chat-settings-width": `${settingsWidth * settingsScale}px`,
-          height: `calc(100% - ${CHAT_SETTINGS_TOP})`,
-          marginTop: CHAT_SETTINGS_TOP,
+          "--chat-settings-width": `${(dockSlot ? popoverWidth : settingsWidth) * settingsScale}px`,
+          height: dockSlot ? "100%" : `calc(100% - ${CHAT_SETTINGS_TOP})`,
+          marginTop: dockSlot ? 0 : CHAT_SETTINGS_TOP,
         } as CSSProperties
       }
     >
-      {open ? (
+      {open && dockSlot ? (
+        <PanelResizeHandle
+          edge="left"
+          open={open}
+          width={popoverWidth}
+          stored={popoverWidth}
+          min={POPOVER_MIN}
+          max={POPOVER_MAX}
+          scale={settingsScale}
+          clamp={clampPopoverWidth}
+          setWidth={(width) => {
+            setPopoverWidth(width);
+            rememberPopoverWidth(width);
+          }}
+          resetWidth={() => {
+            setPopoverWidth(POPOVER_WIDTH);
+            rememberPopoverWidth(POPOVER_WIDTH);
+          }}
+          onToggle={() => onOpenChange?.(false)}
+          target={() => asideRef.current}
+          cssVar="--chat-settings-width"
+          measure={() =>
+            (asideRef.current?.getBoundingClientRect().width ?? 0) /
+            settingsScale
+          }
+          label={t("shell.aria.resizeRunSettings")}
+          toggleLabel={t("shell.aria.openRunSettings")}
+          collapseHint={t("shell.resize.collapse")}
+          expandHint={t("shell.resize.expand")}
+          dragHint={t("shell.resize.drag")}
+          dataSlot="run-settings-popover-resize"
+          className="top-[calc(18px*var(--ui-space-scale,1))] bottom-[calc(18px*var(--ui-space-scale,1))]"
+        />
+      ) : null}
+      {open && !dockSlot ? (
         <PanelResizeHandle
           edge="left"
           open={open}
@@ -254,13 +359,15 @@ export function RunSettingsPanel({
         data-chat-settings-content=""
         className={cn(
           "h-full w-full overflow-hidden",
-          open && "border-l border-panel-edge",
+          open && !dockSlot && "border-l border-panel-edge",
+          dockSlot && "rounded-[inherit]",
         )}
       >
         {settingsContent}
       </div>
     </aside>
   );
+  return dockSlot ? createPortal(aside, dockSlot) : aside;
 }
 
 const COLLAPSIBLE_STATE_KEY = "unsloth_chat_collapsible_state";

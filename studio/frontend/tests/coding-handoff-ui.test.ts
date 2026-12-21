@@ -293,7 +293,7 @@ test("plan decisions: implement here, implement in a fresh chat on any model, or
   assert.equal(calls.length, 0);
   assert.equal(decided.length, 1);
   assert.deepEqual(focused, [
-    '[data-testid="coding-composer-surface"] textarea[aria-label="Coding prompt"]',
+    '[data-testid="coding-composer-surface"] textarea[aria-label="Code prompt"]',
   ]);
 });
 

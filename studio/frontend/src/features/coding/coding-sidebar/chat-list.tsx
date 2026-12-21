@@ -652,7 +652,7 @@ function ProjectRowView({
   );
 }
 
-/** Every section of the Coding chat list with its header; `actions` go on the first header. */
+/** Every section of the Code chat list with its header; `actions` go on the first header. */
 export function ChatList({
   sections,
   density,

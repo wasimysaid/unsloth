@@ -35,7 +35,7 @@ export interface McpServerConfig {
   oauth_callback_host?: McpOauthCallbackHost | null;
   image_input_mappings?: McpImageInputMapping[];
   image_mappings_active?: boolean;
-  /** Why new Coding conversations cannot call this server; null when they can. */
+  /** Why new Code conversations cannot call this server; null when they can. */
   coding_limit?: "local-command" | "oauth" | "studio-internal" | null;
 
   connector_id?: string | null;

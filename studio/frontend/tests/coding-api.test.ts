@@ -359,7 +359,7 @@ test("native auth/validation/availability errors remain errors, not successful o
   const c = client(() => new Response("gateway failed", { status: 502 }));
   await assert.rejects(
     c.api.codingApi.openConversation("saved"),
-    /Coding request failed \(502\)/,
+    /Code request failed \(502\)/,
   );
 });
 

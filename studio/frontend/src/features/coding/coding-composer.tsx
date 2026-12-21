@@ -573,7 +573,7 @@ export function CodingComposer({
   return (
     <ComposerPrimitive.Root
       className="aui-composer-root relative flex w-full min-w-0 flex-col"
-      aria-label="Coding composer"
+      aria-label="Code composer"
       onSubmit={(event) => {
         // An open question never submits the prompt form (Enter or a button).
         if (blocked || landing || ownsInput) event.preventDefault();
@@ -744,7 +744,7 @@ export function CodingComposer({
             <ComposerPrimitive.Input
               ref={input}
               className="aui-composer-input unsloth-composer-input disabled:cursor-not-allowed"
-              aria-label="Coding prompt"
+              aria-label="Code prompt"
               role={menu ? "combobox" : undefined}
               aria-autocomplete={menu ? "list" : undefined}
               aria-haspopup={menu ? "listbox" : undefined}

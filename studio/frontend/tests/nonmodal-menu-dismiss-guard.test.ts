@@ -27,6 +27,11 @@ const UNGUARDED = new Map<string, string>([
       "button opens a tab rather than the menu, so no press ever opens it.",
   ],
   [
+    "features/coding/panel-chrome.tsx <DropdownMenu>",
+    "Coding's side panel button: like the chat header's, its menu opens on POINTER ENTER and " +
+      "closes 200ms after the pointer leaves, and a press toggles the panel, never the menu.",
+  ],
+  [
     "components/assistant-ui/thread.tsx <DropdownMenu>",
     "the composer's + panel: the click that closes it also lands where it was aimed.",
   ],

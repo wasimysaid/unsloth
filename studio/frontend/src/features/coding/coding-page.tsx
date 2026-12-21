@@ -5,7 +5,7 @@ import { useAppShellReadySignal } from "@/components/app-readiness";
 import { useSidebar } from "@/components/ui/sidebar";
 import { isTauri } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
-import { LoaderCircle, PanelRight } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -24,7 +24,11 @@ import { CodingModelSelector } from "./coding-model-selector";
 import { CodingLayoutHosts } from "./coding-layout-context";
 import { ProjectFolderDialog } from "./project-folder-dialog";
 import { projectName } from "./project-name";
-import { useCodingPanel } from "./panel-controller";
+import {
+  CodingContextUsage,
+  CodingPanelToggle,
+  CodingSummary,
+} from "./panel-chrome";
 import { ProjectPicker, recentProjects } from "./project-picker";
 import type { CodingRun } from "./run-session";
 import { chatName, chatProject } from "./session";
@@ -35,21 +39,6 @@ import {
   codingSession as session,
   inspectFreshRuntime,
 } from "./shared-session";
-
-function PanelToggle() {
-  const panel = useCodingPanel();
-  return (
-    <button
-      type="button"
-      aria-label={panel.shown ? "Hide side panel" : "Show side panel"}
-      aria-pressed={Boolean(panel.shown)}
-      className="grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-accent aria-pressed:text-foreground"
-      onClick={panel.toggle}
-    >
-      <PanelRight className="size-4" strokeWidth={1.75} aria-hidden />
-    </button>
-  );
-}
 
 /** Keeps `?chat=` and the open chat in step: an address that moves opens its chat, a chat that moves is written into the address. */
 function useChatInAddress(open: string | null, settling: boolean) {
@@ -65,7 +54,7 @@ function useChatInAddress(open: string | null, settling: boolean) {
     if (settling) return;
     const write = (id: string | null, replace: boolean) =>
       void navigate({
-        to: "/coding",
+        to: "/code",
         search: (id ? { [CHAT_PARAM]: id } : {}) as never,
         replace,
       });
@@ -211,18 +200,20 @@ export function CodingPage() {
                 />
               )}
               <div className="ml-auto flex min-w-0 items-center gap-1.5 self-stretch">
+                <CodingContextUsage run={run} />
+                <CodingSummary />
                 <div
                   ref={setSettingsTriggerHost}
                   className="flex shrink-0 items-center"
                 />
-                <PanelToggle />
+                <CodingPanelToggle />
               </div>
             </header>
             <RuntimeNotice maintenance={maintenance} runtime={runtime} />
             <main
               className="flex min-h-0 min-w-0 flex-1 flex-col"
               aria-busy={Boolean(state.pending)}
-              aria-label="Coding conversation"
+              aria-label="Code conversation"
             >
               {(state.openingUncertainty || state.openingError) && (
                 <div className="mx-auto w-full max-w-3xl shrink-0 space-y-1 px-3 pt-1 text-xs sm:px-6">

@@ -27,6 +27,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
@@ -98,6 +100,8 @@ import {
   InternetIcon,
   MinusSignIcon,
   MoreHorizontalIcon,
+  LayoutAlignLeftIcon,
+  LayoutAlignRightIcon,
   PanelLeftIcon,
   PanelRightIcon,
   PictureInPictureOnIcon,
@@ -122,6 +126,7 @@ import {
   memo,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -144,12 +149,15 @@ import { DownloadsButton } from "./downloads-button";
 import { BROWSER_FIND_TARGET, registerBrowserFind } from "./find";
 import { ClearBrowsingDataDialog } from "./clear-data-dialog";
 import { SiteFavicon } from "./site-favicon";
+import { useBrowserHistoryStore } from "./history-store";
 import { AnnotateLayer, WebAnnotateLayer } from "./annotate-layer";
 import { BookmarkStar, BookmarksBar } from "./bookmarks";
-import { useBookmarkFor } from "./bookmarks-store";
+import { useBookmarkFor, useBrowserBookmarksStore } from "./bookmarks-store";
+import { type AddressSuggestion, addressSuggestions, splitMatches } from "./address-suggestions";
 import { browserTabType, fileBarKind, mediaKind } from "./file-kind";
 import { canCopyVideoFrame, copyVideoFrame, tabVideo } from "./video-registry";
 import { CONTEXT_MENU } from "./link-context-menu";
+import { SurfaceContextItem } from "./surface-tab";
 import { FLOATING_SCALE_VAR } from "./floating-events";
 import { announceGrab, nudgeFloating, startFloatingGesture } from "./floating-preview";
 import { closeOrFloatBrowser } from "./close-browser";
@@ -187,6 +195,8 @@ import {
   useBrowserStore,
 } from "./store";
 import { sendFrameCommand, useFrameAvailable } from "./page-frame";
+import { type SurfaceId, useSurfaceViews } from "./surfaces";
+import { NewTabLaunchersContext, NewTabSearchContext } from "./new-tab-search";
 import { TabView } from "./tab-view";
 import { ZOOM_STEPS, canZoom, homeZoom, stepZoom, zoomTab } from "./zoom";
 import { useShallow } from "zustand/shallow";
@@ -251,9 +261,9 @@ const TOOLBAR_BUTTON =
   "size-8 text-foreground disabled:hover:text-foreground disabled:opacity-30";
 
 const NAV_BUTTON =
-  "size-7 rounded-[9px] text-foreground disabled:hover:text-foreground disabled:opacity-30";
+  "size-7 rounded-full text-foreground disabled:hover:text-foreground disabled:opacity-30";
 const NAV_ICON = "size-4";
-const ANNOTATE_BUTTON = "size-7 shrink-0 rounded-[9px] p-0 text-foreground";
+const ANNOTATE_BUTTON = "size-7 shrink-0 rounded-full p-0 text-foreground";
 // Half a pixel right and down: the frame's whole top-left corner and the pointer aimed back at it
 // read as up and left of centre, though the strokes are centred.
 // Under the row's 16px: its dashed square fills the box, so at full size it reads larger.
@@ -316,6 +326,7 @@ function TabIcon({ tab }: { tab: BrowserTab }) {
   if (tab.loading) return <Spinner className="size-4 shrink-0" />;
   if (entry.kind === "file")
     return <KindIcon name={entry.name} contentType={entry.contentType} />;
+  if (entry.kind === "surface") return <SurfaceTabIcon surface={entry.surface} />;
   if (entry.kind === "internal") {
     const icon = INTERNAL_PAGE_ICONS[entry.page];
     return (
@@ -352,15 +363,43 @@ function TabIcon({ tab }: { tab: BrowserTab }) {
   );
 }
 
+function SurfaceTabIcon({ surface }: { surface: SurfaceId }) {
+  const icon = useSurfaceViews((state) => state.views[surface]?.icon);
+  return <HugeiconsIcon icon={icon ?? InternetIcon} strokeWidth={1.75} className="mx-px size-3.5 shrink-0" />;
+}
+
 function useTabTitle() {
   const t = useT();
+  const views = useSurfaceViews((state) => state.views);
   return (tab: BrowserTab, entry: BrowserEntry) => {
     if (tab.customTitle) return tab.customTitle;
     if (tab.title) return tab.title;
     if (entry.kind === "newtab") return t("browser.newTab");
     if (entry.kind === "internal") return t(`browser.pages.${entry.page}`);
+    if (entry.kind === "surface") return t(views[entry.surface]?.title ?? "browser.newTab");
     return entry.kind === "web" ? hostOf(entry.url) : entry.name;
   };
+}
+
+function NewTabContextMenu({ children }: { children: ReactNode }) {
+  const t = useT();
+  const newTabShortcut = useShortcutLabel("newBrowserTab");
+  return (
+    <ContextMenu>
+      {/* A box-less span: IconButton passes no handlers on, and the right-click bubbles to here. */}
+      <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
+      <ContextMenuContent className="unsloth-plus-menu sidebar-row-menu sidebar-menu w-52" data-new-tab-menu="" data-pill-menu="">
+        <SurfaceContextItem id="side" />
+        <ContextMenuItem onSelect={() => useBrowserStore.getState().newTab()}>
+          <HugeiconsIcon icon={InternetIcon} strokeWidth={1.75} className="size-icon" />
+          {t("browser.title")}
+          {newTabShortcut ? <ContextMenuShortcut className="text-ui-11">{newTabShortcut}</ContextMenuShortcut> : null}
+        </ContextMenuItem>
+        <SurfaceContextItem id="activity" />
+        <SurfaceContextItem id="files" />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
 }
 
 function TabContextMenu({ tab, children }: { tab: BrowserTab; children: ReactElement }) {
@@ -437,6 +476,7 @@ function TabStrip({
   const tabTitle = useTabTitle();
   const fullView = useBrowserStore((state) => state.fullView);
   const renamingTabId = useBrowserStore((state) => state.renamingTabId);
+  const chatOnRight = useBrowserPrefsStore((state) => state.chatSide === "right");
   const { activateTab, closeTab, newTab, closePanel, setFullView } =
     useBrowserStore.getState();
   const fullViewShortcut = useShortcutLabel("toggleBrowserFullView");
@@ -506,17 +546,19 @@ function TabStrip({
       })}
       actions={
         <>
-          <IconButton
-            label={t("browser.newTab")}
-            onClick={newTab}
-            className={PANEL_STRIP_BUTTON}
-          >
-            <HugeiconsIcon
-              icon={PlusSignIcon}
-              strokeWidth={1.75}
-              className="size-icon"
-            />
-          </IconButton>
+          <NewTabContextMenu>
+            <IconButton
+              label={t("browser.newTab")}
+              onClick={newTab}
+              className={cn(PANEL_STRIP_BUTTON, "me-1")}
+            >
+              <HugeiconsIcon
+                icon={PlusSignIcon}
+                strokeWidth={1.75}
+                className="size-[calc(var(--icon-size)*1.1)]"
+              />
+            </IconButton>
+          </NewTabContextMenu>
           <PanelWindowControls
             allowFullView={allowFullView}
             fullView={fullView}
@@ -525,7 +567,8 @@ function TabStrip({
             )}
             fullViewShortcut={fullViewShortcut}
             onToggleFullView={() => setFullView(!fullView)}
-            closeLabel={t("browser.close")}
+            closeLabel={t("browser.surfaces.closePanel")}
+            closeIcon={chatOnRight ? PanelLeftIcon : PanelRightIcon}
             onClose={floatable ? closeOrFloatBrowser : closePanel}
           />
         </>
@@ -540,11 +583,13 @@ function AddressBar({
   tab,
   leading,
   actions,
+  hero = false,
 }: {
   tab: BrowserTab | undefined;
   /** Shown in place of the site button. */
   leading?: ReactNode;
   actions?: ReactNode;
+  hero?: boolean;
 }) {
   const t = useT();
   const engine = useBrowserPrefsStore((state) => state.searchEngine);
@@ -571,29 +616,78 @@ function AddressBar({
     // Each request once: the bar remounts per tab, and refocusing would leave it editing.
     if (focusSequence === handledFocusSequence) return;
     const input = inputRef.current;
-    if (!input) return;
+    if (!input || (!hero && tab && currentEntry(tab).kind === "newtab")) return;
+    // Blank tabs stay mounted behind the active one; only the shown bar may take the request.
+    if (hero && tab && useBrowserStore.getState().activeTabId !== tab.id) return;
     handledFocusSequence = focusSequence;
     input.focus();
     input.select();
   }, [focusSequence]);
 
+  const go = (url: string) => {
+    if (!tab) return;
+    if (useNativeBrowser.getState().enabled && isPrivateLanUrl(url) && !localOriginGranted(tab.id, url)) {
+      setPendingLanUrl(url);
+    } else openTypedUrl(url);
+    setEditing(false);
+    inputRef.current?.blur();
+  };
+  const [picked, setPicked] = useState(-1);
+  // Read when the text changes, not subscribed: history writes on every page load.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the typed text is the trigger
+  const suggestions = useMemo(() => {
+    if (!hero || !editing) return [];
+    const state = useBrowserStore.getState();
+    const tabs = chatTabs(state).flatMap((candidate) => {
+      const entry = currentEntry(candidate);
+      if (candidate.id === tab?.id || entry.kind !== "web") return [];
+      const url = candidate.displayUrl ?? entry.url;
+      return [{ id: candidate.id, title: candidate.customTitle ?? (candidate.title || url), url, icon: candidate.favicon }];
+    });
+    return addressSuggestions(value, {
+      tabs,
+      bookmarks: useBrowserBookmarksStore.getState().bookmarks,
+      history: useBrowserHistoryStore.getState().history,
+      engine,
+    });
+  }, [hero, editing, value, engine]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new list starts unpicked
+  useEffect(() => setPicked(-1), [suggestions]);
+  const runSuggestion = (suggestion: AddressSuggestion) => {
+    if (suggestion.kind === "tab") {
+      setEditing(false);
+      inputRef.current?.blur();
+      useBrowserStore.getState().activateTab(suggestion.tabId);
+      return;
+    }
+    go(suggestion.url);
+  };
+
   return (
     <form
-      className="min-w-0 flex-1"
+      className={hero ? "relative w-full" : "min-w-0 flex-1"}
       onSubmit={(event) => {
         event.preventDefault();
+        const chosen = suggestions[picked];
+        if (chosen) {
+          runSuggestion(chosen);
+          return;
+        }
         const url = resolveAddress(value, engine);
-        if (!url || !tab) return;
-        if (useNativeBrowser.getState().enabled && isPrivateLanUrl(url) && !localOriginGranted(tab.id, url)) {
-          setPendingLanUrl(url);
-        } else openTypedUrl(url);
-        setEditing(false);
-        inputRef.current?.blur();
+        if (url) go(url);
       }}
     >
-      <div className={cn("flex h-8 items-center gap-0.5 rounded-full pl-1 pr-1 transition-colors", URLBAR)}>
+      <div
+        className={cn(
+          "flex items-center gap-0.5 rounded-full transition-colors",
+          hero ? "h-[calc(52px*var(--ui-space-scale,1))] px-4" : "h-8 pl-1 pr-1",
+          URLBAR,
+        )}
+      >
         {/* Icons step aside while typing and come back after. */}
-        {editing ? null : (leading ?? <SiteIdentity address={address} tab={tab} />)}
+        {hero ? (
+          <HugeiconsIcon icon={Search01Icon} strokeWidth={1.75} aria-hidden={true} className="me-1.5 size-[calc(18px*var(--ui-space-scale,1))] shrink-0 text-muted-foreground" />
+        ) : editing ? null : (leading ?? <SiteIdentity address={address} tab={tab} />)}
         <div className="relative min-w-0 flex-1">
           <input
             ref={inputRef}
@@ -613,16 +707,28 @@ function AddressBar({
                 setValue(address);
                 event.currentTarget.blur();
               }
+              if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestions.length > 0) {
+                event.preventDefault();
+                const step = event.key === "ArrowDown" ? 1 : -1;
+                setPicked((at) => {
+                  const next = at + step;
+                  return next < -1 ? suggestions.length - 1 : next >= suggestions.length ? -1 : next;
+                });
+              }
             }}
-            placeholder={t("browser.addressPlaceholder")}
+            role={hero ? "combobox" : undefined}
+            aria-expanded={hero ? suggestions.length > 0 : undefined}
+            aria-autocomplete={hero ? "list" : undefined}
+            placeholder={t(hero ? "browser.surfaces.searchPlaceholder" : "browser.addressPlaceholder")}
             aria-label={t("browser.addressPlaceholder")}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
             className={cn(
               // pb-px: the UI font's lowercase sits low in its line box.
-              "h-8 w-full min-w-0 bg-transparent pe-1 pb-px text-ui-12p5 text-foreground outline-none placeholder:text-muted-foreground",
-              editing ? "ps-2.5" : "ps-0",
+              "w-full min-w-0 bg-transparent pe-1 pb-px text-foreground outline-none placeholder:text-muted-foreground",
+              hero ? "h-10 ps-1 text-ui-16" : "h-8 text-ui-12p5",
+              !hero && (editing ? "ps-2.5" : "ps-0"),
               // The input keeps the full URL, so focusing never changes its text or selection.
               !editing && address && "text-transparent",
             )}
@@ -636,8 +742,17 @@ function AddressBar({
             </span>
           ) : null}
         </div>
-        {editing ? null : actions}
+        {editing || hero ? null : actions}
       </div>
+      {suggestions.length > 0 ? (
+        <AddressSuggestionList
+          query={value}
+          suggestions={suggestions}
+          picked={picked}
+          onPick={setPicked}
+          onRun={runSuggestion}
+        />
+      ) : null}
       <AlertDialog open={pendingLanUrl !== null} onOpenChange={(open) => { if (!open) setPendingLanUrl(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -656,6 +771,97 @@ function AddressBar({
       </AlertDialog>
     </form>
   );
+}
+
+function SuggestionIcon({ suggestion }: { suggestion: AddressSuggestion }) {
+  const glyph = "size-[calc(16px*var(--ui-space-scale,1))] shrink-0 text-muted-foreground";
+  if (suggestion.kind === "search") return <HugeiconsIcon icon={Search01Icon} strokeWidth={1.75} className={glyph} />;
+  if (suggestion.kind === "go") return <HugeiconsIcon icon={InternetIcon} strokeWidth={1.75} className={glyph} />;
+  return (
+    <SiteFavicon
+      url={suggestion.url}
+      icon={suggestion.icon ?? undefined}
+      className="size-[calc(16px*var(--ui-space-scale,1))] shrink-0 rounded-[4px]"
+      fallbackClassName={glyph}
+    />
+  );
+}
+
+function Matched({ text, query, className }: { text: string; query: string; className?: string }) {
+  return (
+    <span className={className}>
+      {splitMatches(text, query).map((part, index) =>
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts are positional
+        index % 2 === 1 ? <strong key={index} className="font-semibold text-foreground">{part}</strong> : <span key={index}>{part}</span>,
+      )}
+    </span>
+  );
+}
+
+function AddressSuggestionList({
+  query,
+  suggestions,
+  picked,
+  onPick,
+  onRun,
+}: {
+  query: string;
+  suggestions: AddressSuggestion[];
+  picked: number;
+  onPick: (index: number) => void;
+  onRun: (suggestion: AddressSuggestion) => void;
+}) {
+  const t = useT();
+  return (
+    <div
+      role="listbox"
+      aria-label={t("browser.surfaces.suggestions")}
+      data-address-suggestions=""
+      className="absolute inset-x-0 top-[calc(100%+6px)] z-30 flex flex-col gap-px rounded-[calc(20px*var(--ui-space-scale,1))] border border-border/70 bg-popover p-1.5 text-popover-foreground shadow-lg"
+    >
+      {suggestions.map((suggestion, index) => {
+        const key = suggestion.kind === "tab" ? `tab:${suggestion.tabId}` : `${suggestion.kind}:${suggestion.url}`;
+        return (
+          <div
+            key={key}
+            role="option"
+            tabIndex={-1}
+            aria-selected={index === picked}
+            // Keeps focus in the field, which would otherwise blur and close the list first.
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => onPick(index)}
+            onClick={() => onRun(suggestion)}
+            className="flex h-[calc(36px*var(--ui-space-scale,1))] min-w-0 cursor-pointer items-center gap-3 rounded-[calc(12px*var(--ui-space-scale,1))] px-3 text-ui-14 text-foreground aria-selected:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
+          >
+            <SuggestionIcon suggestion={suggestion} />
+            {suggestion.kind === "search" ? (
+              <span className="min-w-0 truncate">{t("browser.surfaces.searchWeb", { query: suggestion.query })}</span>
+            ) : suggestion.kind === "go" ? (
+              <Matched text={bareAddress(suggestion.url)} query={query} className="min-w-0 truncate text-muted-foreground" />
+            ) : (
+              <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <Matched text={suggestion.title} query={query} className="min-w-0 shrink truncate" />
+                <span className="shrink-0 text-muted-foreground">{"\u2014"}</span>
+                <Matched text={bareAddress(suggestion.url)} query={query} className="min-w-0 max-w-[45%] shrink-[2] truncate text-muted-foreground" />
+              </span>
+            )}
+            {suggestion.kind === "tab" ? (
+              <span className="ms-auto shrink-0 ps-3 text-ui-13 text-muted-foreground">{t("browser.surfaces.switchToTab")}</span>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function bareAddress(url: string): string {
+  return url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+}
+
+function NewTabSearch({ tabId }: { tabId: string }) {
+  const tab = useBrowserStore((state) => state.tabs.find((candidate) => candidate.id === tabId));
+  return <AddressBar key={tabId} tab={tab} hero={true} />;
 }
 
 /** Over https Studio's fetch checks the certificate, so a page that loaded had a valid one. */
@@ -691,7 +897,7 @@ function SiteIdentity({ address, tab }: { address: string; tab: BrowserTab | und
   const verified = secure && pageVerified(tab);
   const label = t("browser.siteInfo.label");
   const row =
-    "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-start text-sm transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none";
+    "flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-start text-sm transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none";
   const iconButton =
     "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const padlock = secure ? PadlockIcon : PadlockOpenIcon;
@@ -1040,7 +1246,7 @@ function PanelMenu({ tab, children }: { tab: BrowserTab | undefined; children?: 
                 ref={triggerRef}
                 type="button"
                 aria-label={t("browser.more")}
-                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[9px] text-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
               >
                 <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={1.75} className="size-4.5" />
               </button>
@@ -1350,7 +1556,7 @@ function FloatingBar({ tab, active }: { tab: BrowserTab | undefined; active: boo
         }}
         className={FLOATING_BUTTON}
       >
-        {glyph(chatOnRight ? PanelLeftIcon : PanelRightIcon)}
+        {glyph(chatOnRight ? LayoutAlignLeftIcon : LayoutAlignRightIcon)}
       </IconButton>
       <IconButton label={t("browser.floating.close")} onClick={closePanel} className={FLOATING_BUTTON}>
         {glyph(Cancel01Icon)}
@@ -1637,7 +1843,7 @@ function BrowserFileToolbar({
                 aria-pressed={htmlPreview && view.consoleOpen}
                 onClick={toggleConsole}
                 className={cn(
-                  "flex h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[10px] px-1.5 text-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 text-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   htmlPreview &&
                     view.consoleOpen &&
                     "bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]",
@@ -2261,7 +2467,15 @@ export const BrowserPanel = memo(function BrowserPanel({
   floating = false,
   floatable = false,
   allowFullView = true,
-}: { active?: boolean; floating?: boolean; floatable?: boolean; allowFullView?: boolean }) {
+  embedded = false,
+}: {
+  active?: boolean;
+  floating?: boolean;
+  floatable?: boolean;
+  allowFullView?: boolean;
+  /** Inside another panel's tab (Code's): no tab row and no view launchers, that panel has its own. */
+  embedded?: boolean;
+}) {
   const t = useT();
   const tabs = useBrowserStore(useShallow(chatTabs));
   const activeTabId = useBrowserStore((state) => state.activeTabId);
@@ -2271,6 +2485,25 @@ export const BrowserPanel = memo(function BrowserPanel({
   const tabTitle = useTabTitle();
   const [pageElement, setPageElement] = useState<HTMLDivElement | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  // Ctrl+Tab cycles the panel's tabs while focus is here; elsewhere it stays the chat switcher.
+  // A DOM listener, not onKeyDown: a side chat portals into its tab, so its React events bubble
+  // through the chat page instead of this section.
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const cycle = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.metaKey || event.altKey || event.key !== "Tab") return;
+      const state = useBrowserStore.getState();
+      const shown = chatTabs(state);
+      if (shown.length < 2) return;
+      event.preventDefault();
+      const at = shown.findIndex((tab) => tab.id === state.activeTabId);
+      const next = shown[(at + (event.shiftKey ? -1 : 1) + shown.length) % shown.length];
+      if (next) state.activateTab(next.id);
+    };
+    section.addEventListener("keydown", cycle);
+    return () => section.removeEventListener("keydown", cycle);
+  }, []);
   // Zoom keys, Ctrl+wheel and the View menu zoom the page, not the interface, while focus or the pointer is here.
   useEffect(() => {
     if (!active) return;
@@ -2309,6 +2542,7 @@ export const BrowserPanel = memo(function BrowserPanel({
     }
   };
   const fileTab = activeEntry?.kind === "file";
+  const surfaceShown = activeEntry?.kind === "surface" || activeEntry?.kind === "newtab";
   const floatingFileControls = activeEntry?.kind === "file" && !usesBrowserChrome(activeEntry);
   const documentShown = fileTab || Boolean(activeTab?.documentType);
   const deviceWidth =
@@ -2343,8 +2577,12 @@ export const BrowserPanel = memo(function BrowserPanel({
         }
       }}
       className={cn(
-        "side-pane-lock-cover relative flex h-full min-h-0 flex-col overflow-hidden bg-muted",
+        // The page colour behind the tab row and toolbar, as the page below them.
+        "side-pane-lock-cover relative flex h-full min-h-0 flex-col overflow-hidden bg-background",
         floating ? "rounded-[inherit]" : "pt-[var(--studio-content-top-inset,0px)]",
+        documentShown
+          ? "[--browser-surface:color-mix(in_oklab,var(--muted)_55%,var(--card))]"
+          : "[--browser-surface:var(--background)]",
       )}
     >
       <AlertDialog open={active && pendingDrafts.length > 0} onOpenChange={(open) => { if (!open) cancelEviction(); }}>
@@ -2367,7 +2605,7 @@ export const BrowserPanel = memo(function BrowserPanel({
         </AlertDialogContent>
       </AlertDialog>
       <FloatableContext.Provider value={floatable}>
-      {floating ? (
+      {embedded ? null : floating ? (
         <FloatingBar tab={activeTab} active={active} />
       ) : (
         <TabStrip tabs={tabs} activeTabId={activeTabId} active={active} floatable={floatable} allowFullView={allowFullView} />
@@ -2381,7 +2619,7 @@ export const BrowserPanel = memo(function BrowserPanel({
           className={cn(
             "browser-chrome @container flex shrink-0 items-center gap-2 px-2.5",
             // Kept mounted, so its shortcuts still reach the page.
-            floating && "!hidden",
+            (floating || surfaceShown) && "!hidden",
             (!activeEntry || activeEntry.kind !== "file") && "browser-web-toolbar flex-wrap",
             floatingFileControls
               ? "browser-file-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 py-2 *:pointer-events-auto"
@@ -2399,7 +2637,7 @@ export const BrowserPanel = memo(function BrowserPanel({
             <WebToolbar tab={activeTab} visible={active} />
           )}
         </div>
-        {floatingFileControls || floating ? null : (
+        {floatingFileControls || floating || surfaceShown ? null : (
           <BookmarksBar tab={activeTab} />
         )}
         {deviceWidth && !floating ? <DeviceBar /> : null}
@@ -2410,7 +2648,8 @@ export const BrowserPanel = memo(function BrowserPanel({
           data-browser-new-tab={activeEntry?.kind === "newtab" || undefined}
           className={cn(
             "relative min-h-0 flex-1 overflow-hidden",
-            floatingFileControls ? "browser-file-page" : !floating && "border-t border-border/70",
+            // The tab row draws the line above an empty tab or a Studio view; a page gets one under its toolbar.
+            floatingFileControls ? "browser-file-page" : !floating && !surfaceShown && "border-t border-border/70",
             documentShown ? "bg-transparent" : "bg-background",
             deviceWidth && "bg-muted/60",
           )}
@@ -2438,15 +2677,19 @@ export const BrowserPanel = memo(function BrowserPanel({
                   : undefined
             }
           >
-            {tabs.map((tab) =>
-              live.has(tab.id) ? (
-                <TabView
-                  key={tab.id}
-                  tab={tab}
-                  active={tab.id === activeTabId}
-                />
-              ) : null,
-            )}
+            <NewTabLaunchersContext.Provider value={!embedded}>
+            <NewTabSearchContext.Provider value={NewTabSearch}>
+              {tabs.map((tab) =>
+                live.has(tab.id) ? (
+                  <TabView
+                    key={tab.id}
+                    tab={tab}
+                    active={tab.id === activeTabId}
+                  />
+                ) : null,
+              )}
+            </NewTabSearchContext.Provider>
+            </NewTabLaunchersContext.Provider>
           </div>
           {activeTab &&
           activeEntry?.kind === "file" &&

@@ -378,6 +378,8 @@ function CredentialBootstrapGate({
 const CHAT_ONLY_ALLOWED = new Set([
   "/",
   "/chat",
+  "/code",
+  // The old address, which redirects to /code.
   "/coding",
   "/projects",
   "/library",
@@ -449,7 +451,7 @@ function RootLayout() {
   const routeOwnsReloadReadiness =
     pathname === "/hub" ||
     pathname === "/projects" ||
-    pathname === "/coding" ||
+    pathname === "/code" ||
     pathname === "/export" ||
     pathname === "/studio" ||
     pathname === "/api-monitor" ||
@@ -533,7 +535,7 @@ function RootLayout() {
   }
   const shouldMountAudio = isAudioRoute || audioMounted;
   const isChatLike = isChatRoute || isImagesRoute || isVideoRoute || isAudioRoute;
-  const ownsItsShell = isChatLike || pathname === "/coding";
+  const ownsItsShell = isChatLike || pathname === "/code";
   const mobileShell = useIsMobileShell();
   const nonChatTopInset = mobileShell
     ? "pt-14"

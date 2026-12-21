@@ -402,7 +402,7 @@ test("stopping is pending native drain, not stopped, and blocks duplicate mainte
   });
   await maintenance.refresh();
   const rendered = showNotice(maintenance);
-  assert.match(text(rendered), /Coding is stopping/);
+  assert.match(text(rendered), /Code is stopping/);
   assert.equal(restartButton(rendered)?.props.disabled, true);
   await maintenance.restart();
   assert.equal(restarts, 0);
@@ -733,7 +733,7 @@ for (const ownerGeneration of [1, 2, 100]) {
     assert.match(text(unfenced), /needs to be reopened from the sidebar/);
     assert.equal(
       nodes(unfenced).find(
-        (node) => node.props["aria-label"] === "Coding prompt",
+        (node) => node.props["aria-label"] === "Code prompt",
       )?.props.disabled,
       true,
     );
@@ -1093,7 +1093,7 @@ test("stream process loss retires cached cleanup and pre-loss reads before expos
   );
   fresh.resolve({ ...running(100), state: "disconnected", cleanup: null });
   await freshRead;
-  assert.match(text(showNotice(maintenance)), /Coding lost its connection/);
+  assert.match(text(showNotice(maintenance)), /Code lost its connection/);
   run.requireRuntimeReopen();
   assert.equal(
     boundaries,

@@ -4,6 +4,7 @@
 import { SquareTerminal } from "lucide-react";
 import { agentPanel } from "./child-inspector";
 import { changesPanel } from "./git-review-panel";
+import { activityPanel } from "./panel-activity";
 import { agentsPanel } from "./panel-agents";
 import { browserPanel } from "./panel-browser";
 import type { PanelView } from "./panel-controller";
@@ -21,6 +22,7 @@ export const panelViews: { [K in PanelTabKind]: PanelView<K> } = {
   agent: agentPanel,
   agents: agentsPanel,
   plan: planPanel,
+  activity: activityPanel,
   browser: browserPanel,
   terminal: {
     title: () => "Terminal",

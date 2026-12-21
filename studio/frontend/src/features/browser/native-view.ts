@@ -1374,7 +1374,7 @@ const MOTION_EVENTS = ["transitionrun", "transitionend", "animationstart", "anim
 const MOTION_MS = 500;
 let motionUntil = 0;
 
-// A page shown by another surface (Coding's side panel) in place of the chat's, with no chat or browser panel.
+// A page shown by another surface (Code's side panel) in place of the chat's, with no chat or browser panel.
 let held: string | null = null;
 let starts = 0;
 let stopViews = () => {};

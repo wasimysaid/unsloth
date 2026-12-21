@@ -217,7 +217,7 @@ export function useLocalModel(
   }
 
   async function unloadAll() {
-    // Every target is guarded independently; active Chat/Coding work is never cancelled.
+    // Every target is guarded independently; active Chat/Code work is never cancelled.
     for (const model of residents.current) {
       if (!(await unload(model.checkpoint ?? model.id))) break;
     }

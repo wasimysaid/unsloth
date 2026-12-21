@@ -778,7 +778,7 @@ test("Enter on the landing starts the conversation instead of sending, and only 
         ...props,
         onStart: () => started++,
       } as Parameters<typeof Composer.CodingComposer>[0]),
-      (element) => element.props["aria-label"] === "Coding prompt",
+      (element) => element.props["aria-label"] === "Code prompt",
     );
     assert.equal(input?.props.submitMode, "none");
     (input?.props.onKeyDown as (event: unknown) => void)({
@@ -832,7 +832,7 @@ for (const [chord, delivery] of [
         sendBlocked: null,
         inputRef: { current: null },
       } as Parameters<typeof Composer.CodingComposer>[0]),
-      (element) => element.props["aria-label"] === "Coding prompt",
+      (element) => element.props["aria-label"] === "Code prompt",
     );
     let prevented = false;
     (input?.props.onKeyDown as (event: unknown) => void)({
@@ -881,7 +881,7 @@ test("a slash command typed while a request runs is dispatched natively, not dro
       sendBlocked: null,
       inputRef: { current: null },
     } as Parameters<typeof Composer.CodingComposer>[0]),
-    (element) => element.props["aria-label"] === "Coding prompt",
+    (element) => element.props["aria-label"] === "Code prompt",
   );
   let prevented = false;
   (input?.props.onKeyDown as (event: unknown) => void)({

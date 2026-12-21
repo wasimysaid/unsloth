@@ -146,7 +146,6 @@ import {
   LayerIcon,
   ActivityIcon,
   ApiIcon,
-  SourceCodeIcon,
   Clock01Icon,
   AiTranslateIcon,
   MaskTheater02Icon,
@@ -161,6 +160,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ShortcutKbd } from "@/components/ui/shortcut-kbd";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
+import { ModeSwitch, type StudioMode } from "./mode-switch";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   hideHolidayRow,
@@ -515,7 +515,7 @@ const MOVE_TO_PROJECT_MAX = 12;
 // Folder rows match their hover pill.
 const DROP_INTO_ROW_CUE = `${DROP_CUE_CLASS} before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:bottom-px before:rounded-full before:bg-wash-8 before:border-[1.5px] before:border-foreground before:content-['']`;
 /** Reports while it is mounted, so a folder row ProgressiveRows has not drawn reads nothing. */
-// Coding's chat list takes the chat sections' place on its route; loaded with the route's own chunk.
+// Code's chat list takes the chat sections' place on its route; loaded with the route's own chunk.
 const CodingSidebar = lazy(() =>
   import("@/features/coding/coding-sidebar/coding-sidebar").then((m) => ({ default: m.CodingSidebar })),
 );
@@ -1614,7 +1614,7 @@ export function AppSidebar() {
 
   const isChatRoute = pathname.startsWith("/chat");
   const isStudioRoute = pathname === "/studio" || pathname.startsWith("/studio/");
-  const isCodingRoute = pathname === "/coding";
+  const isCodingRoute = pathname === "/code";
 
 
   const collapsedKeys = useSidebarCollapseStore((state) => state.collapsedKeys);
@@ -1756,7 +1756,7 @@ export function AppSidebar() {
   );
   const showTrainingRecents =
     !trainUnavailable && trainingRecentsRoute && runItems.length > 0;
-  // Train, its runs and Coding each put their own list where the chat sections go.
+  // Train, its runs and Code each put their own list where the chat sections go.
   const chatSectionsReplaced = isStudioRoute || showTrainingRecents || isCodingRoute;
   const { displayTitle, avatarDataUrl } = useEffectiveProfile();
 
@@ -3939,7 +3939,24 @@ export function AppSidebar() {
     };
   }
 
+  function switchMode(mode: StudioMode) {
+    if (mode === "code") {
+      if (!isCodingRoute) void navigate({ to: "/code" });
+    } else if (isCodingRoute) {
+      void navigate({ to: "/chat" });
+    }
+    closeMobileIfOpen();
+  }
+
   function openNewChat(projectId = activeProjectId) {
+    // In Code, New chat starts a new Code conversation.
+    if (isCodingRoute) {
+      void import("@/features/coding/shared-session").then((m) =>
+        m.codingSession.startNew(),
+      );
+      closeMobileIfOpen();
+      return;
+    }
     setActiveThreadId(null);
     useChatRuntimeStore.getState().setActiveProjectId(projectId);
     useChatRuntimeStore.getState().setIncognito(false);
@@ -6631,7 +6648,7 @@ export function AppSidebar() {
                         closeMobileIfOpen();
                       }}
                       className={cn(
-                        "inline-flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-[10px] text-nav-fg transition-colors hover:bg-nav-surface-hover hover:text-black dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                        "inline-flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-full text-nav-fg transition-colors hover:bg-nav-surface-hover hover:text-black dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                         usesDesktopTitlebar && "relative top-px",
                       )}
                       aria-label={t("shell.navigation.search")}
@@ -6663,7 +6680,7 @@ export function AppSidebar() {
                       <button
                         type="button"
                         onClick={isMobile ? () => setOpenMobile(false) : togglePinned}
-                        className="inline-flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-[10px] text-nav-icon-idle dark:text-nav-fg-muted transition-colors hover:bg-nav-surface-hover hover:text-black dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        className="inline-flex size-[calc(30px*var(--ui-space-scale,1))] cursor-pointer items-center justify-center rounded-full text-nav-icon-idle dark:text-nav-fg-muted transition-colors hover:bg-nav-surface-hover hover:text-black dark:hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         aria-label={t("shell.aria.closeSidebar")}
                       >
                         <HugeiconsIcon icon={PanelLeftIcon} strokeWidth={1.75} className="size-icon" />
@@ -6704,6 +6721,15 @@ export function AppSidebar() {
                 </Tooltip>
               </div>
             )}
+            {!isMobile && (
+              <div className="relative z-10 hidden w-full justify-center pt-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:flex">
+                <ModeSwitch
+                  mode={isCodingRoute ? "code" : "chat"}
+                  onChange={switchMode}
+                  vertical={true}
+                />
+              </div>
+            )}
           </>
         )}
       </SidebarHeader>
@@ -6717,6 +6743,13 @@ export function AppSidebar() {
         )}
       >
         <SidebarGroupContent>
+          {/* Chat or Code, at the top: the rail shows it under the open-sidebar button instead. */}
+          <ModeSwitch
+            mode={isCodingRoute ? "code" : "chat"}
+            onChange={switchMode}
+            labelled={true}
+            className="mb-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:hidden"
+          />
           <SidebarMenu>
             <NavItem
               icon={PencilEdit02Icon}
@@ -6806,21 +6839,6 @@ export function AppSidebar() {
 
           <SidebarGroupContent>
             <SidebarMenu>
-              <NavItem
-                icon={SourceCodeIcon}
-                label="Coding"
-                active={isCodingRoute}
-                testId="nav-row-coding"
-                onClick={() => {
-                  // Already there: the row starts a new conversation, as the rail has no other way to.
-                  if (isCodingRoute) {
-                    void import("@/features/coding/shared-session").then((m) =>
-                      m.codingSession.startNew(),
-                    );
-                  } else void navigate({ to: "/coding" });
-                  closeMobileIfOpen();
-                }}
-              />
               {/* Order and pin state come from Settings -> Appearance ->
                   Sidebar navigation. */}
               {inlineNavIds.map((id) => {

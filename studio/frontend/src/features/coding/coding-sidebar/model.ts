@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-// The Coding chat list as it is drawn: sections, project groups, chat rows and
+// The Code chat list as it is drawn: sections, project groups, chat rows and
 // their subagents, from the listed conversations, what each is doing, its
 // branch, and the Display options. No React.
 

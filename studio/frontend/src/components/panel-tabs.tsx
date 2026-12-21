@@ -21,7 +21,7 @@ import {
 } from "react";
 
 export const TOOLBAR_ICON_BUTTON =
-  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 export type PanelIconButtonProps = {
   label: string;
   shortcut?: string | null;
@@ -241,6 +241,30 @@ function useTabDrag(
   };
 }
 
+/** Which ends of a scrolled tab row have tabs past them, for its edge fades. */
+export function useTabOverflow(listRef: { current: HTMLElement | null }, deps: readonly unknown[]): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the tab count and active tab are triggers, read from the DOM
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const update = () => {
+      const start = list.scrollLeft > 1;
+      const end = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+      const overflow = start && end ? "both" : start ? "start" : end ? "end" : "";
+      if (overflow) list.dataset.overflow = overflow;
+      else delete list.dataset.overflow;
+    };
+    update();
+    list.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    return () => {
+      list.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, deps);
+}
+
 // The chat header's button size, so the two rows match.
 export const PANEL_STRIP_BUTTON = "size-[calc(30px*var(--ui-space-scale,1))]";
 
@@ -274,15 +298,18 @@ export function PanelTabStrip({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const tabDrag = useTabDrag(listRef, tabs.length, onActivate, onMove);
+  useTabOverflow(listRef, [tabs.length, activeTabId]);
   useEffect(() => {
     listRef.current
       ?.querySelector('[role="tab"][aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId, tabs.length]);
   return (
+    // Above the desktop titlebar's drag strip (z-40), which would swallow tab clicks.
     <div
       data-tauri-drag-region={true}
-      className="browser-chrome relative z-40 flex h-[var(--studio-chat-header-height,48px)] min-w-0 shrink-0 items-center gap-1 pl-1.5 pr-[calc(0.5rem*var(--ui-space-scale,1)+var(--studio-chat-header-right-inset,var(--studio-window-control-inset,0px)))]"
+      // Centred on the chat header's controls, its last button where the header's panel button was.
+      className="browser-chrome relative z-40 flex h-[var(--studio-chat-header-height,48px)] min-w-0 shrink-0 items-center gap-1 border-b border-border/70 pl-1.5 pt-[calc(2*var(--studio-chat-header-padding-top,11px)+var(--studio-chat-control-height,33px)-var(--studio-chat-header-height,48px))] pr-[calc(var(--thread-scrollbar-gutter,10px)+2px*var(--ui-space-scale,1)+var(--studio-chat-header-right-inset,var(--studio-window-control-inset,0px)))]"
     >
       <div
         ref={listRef}
@@ -293,7 +320,7 @@ export function PanelTabStrip({
           if (Math.abs(event.deltaY) > Math.abs(event.deltaX))
             event.currentTarget.scrollLeft += event.deltaY;
         }}
-        className="browser-tablist flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden"
+        className="browser-tablist flex min-w-0 flex-initial items-center gap-1 overflow-x-auto overflow-y-hidden"
       >
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
@@ -318,10 +345,11 @@ export function PanelTabStrip({
                 }
               }}
               className={cn(
-                "group/tab relative flex h-[calc(32px*var(--ui-space-scale,1))] min-w-[calc(88px*var(--ui-space-scale,1))] max-w-60 flex-1 basis-0 cursor-pointer touch-none select-none items-center gap-1 rounded-[10px] pl-2 pr-1.5 text-ui-13 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "group/tab relative flex h-[calc(32px*var(--ui-space-scale,1))] min-w-[calc(88px*var(--ui-space-scale,1))] w-60 max-w-60 shrink grow-0 cursor-pointer touch-none select-none items-center gap-1 rounded-full pl-2.5 pr-1.5 text-ui-13 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                // A light wash of the text colour over the page, as a browser's tab strip.
                 active
-                  ? "bg-[var(--card)] text-foreground dark:bg-accent"
-                  : "text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
+                  ? "bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] text-foreground dark:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
+                  : "text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(4%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
               )}
             >
               {tab.icon}
@@ -339,7 +367,7 @@ export function PanelTabStrip({
                   onClose(tab.id);
                 }}
                 className={cn(
-                  "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
+                  "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)] hover:text-foreground",
                   !active &&
                     "hidden group-hover/tab:flex group-focus-visible/tab:flex focus-visible:flex",
                 )}
@@ -347,7 +375,7 @@ export function PanelTabStrip({
                 <HugeiconsIcon
                   icon={Cancel01Icon}
                   strokeWidth={2}
-                  className="size-3.5"
+                  className="size-3"
                 />
               </button>
             </div>
@@ -371,6 +399,7 @@ export function PanelWindowControls({
   fullViewShortcut,
   onToggleFullView,
   closeLabel,
+  closeIcon = Cancel01Icon,
   onClose,
 }: {
   allowFullView?: boolean;
@@ -379,25 +408,23 @@ export function PanelWindowControls({
   fullViewShortcut?: string | null;
   onToggleFullView: () => void;
   closeLabel: string;
+  closeIcon?: IconSvgElement;
   onClose: () => void;
 }) {
   return (
     <>
-      <span
-        aria-hidden={true}
-        data-slot="browser-tab-divider"
-        className="mx-1 h-4 w-px shrink-0 bg-border"
-      />
+      {/* New tab follows the last tab, as in a browser; these keep to the row's end. */}
+      <span aria-hidden={true} className="-me-1 flex-1" />
       {allowFullView && <PanelIconButton
         label={fullViewLabel}
         shortcut={fullViewShortcut}
         onClick={onToggleFullView}
-        className={PANEL_STRIP_BUTTON}
+        className={cn(PANEL_STRIP_BUTTON, "-me-1")}
       >
         <HugeiconsIcon
           icon={fullView ? ExitFullViewIcon : EnterFullViewIcon}
           strokeWidth={1.75}
-          className="size-[calc(var(--icon-size)*1.2)]"
+          className="size-[calc(var(--icon-size)*0.95)]"
         />
       </PanelIconButton>}
       <PanelIconButton
@@ -406,7 +433,7 @@ export function PanelWindowControls({
         className={PANEL_STRIP_BUTTON}
       >
         <HugeiconsIcon
-          icon={Cancel01Icon}
+          icon={closeIcon}
           strokeWidth={1.75}
           className="size-icon"
         />
