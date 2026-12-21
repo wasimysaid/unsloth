@@ -295,7 +295,7 @@ export function PanelTabStrip({
           if (Math.abs(event.deltaY) > Math.abs(event.deltaX))
             event.currentTarget.scrollLeft += event.deltaY;
         }}
-        className="browser-tablist flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden"
+        className="browser-tablist flex min-w-0 flex-initial items-center gap-1 overflow-x-auto overflow-y-hidden"
       >
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
@@ -320,7 +320,7 @@ export function PanelTabStrip({
                 }
               }}
               className={cn(
-                "group/tab relative flex h-[calc(32px*var(--ui-space-scale,1))] min-w-[calc(88px*var(--ui-space-scale,1))] max-w-60 flex-1 basis-0 cursor-pointer touch-none select-none items-center gap-1 rounded-full pl-2.5 pr-1.5 text-ui-13 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "group/tab relative flex h-[calc(32px*var(--ui-space-scale,1))] min-w-[calc(88px*var(--ui-space-scale,1))] w-60 max-w-60 shrink grow-0 cursor-pointer touch-none select-none items-center gap-1 rounded-full pl-2.5 pr-1.5 text-ui-13 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 // A light wash of the text colour over the page, as a browser's tab strip.
                 active
                   ? "bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] text-foreground dark:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
@@ -388,6 +388,8 @@ export function PanelWindowControls({
 }) {
   return (
     <>
+      {/* New tab follows the last tab, as in a browser; these keep to the row's end. */}
+      <span aria-hidden={true} className="flex-1" />
       <span
         aria-hidden={true}
         data-slot="browser-tab-divider"
