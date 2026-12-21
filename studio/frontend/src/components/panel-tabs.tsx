@@ -414,7 +414,7 @@ export function PanelWindowControls({
   return (
     <>
       {/* New tab follows the last tab, as in a browser; these keep to the row's end. */}
-      <span aria-hidden={true} className="flex-1" />
+      <span aria-hidden={true} className="-me-1.5 flex-1" />
       {allowFullView && <PanelIconButton
         label={fullViewLabel}
         shortcut={fullViewShortcut}
