@@ -252,7 +252,7 @@ function TileMenuRow({ tile, shown, store }: { tile: LauncherTile; shown: boolea
         }}
         onKeyDown={(event) => event.stopPropagation()}
         className={cn(
-          "-me-1 ms-1 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)]",
+          "-me-1 ms-1 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)]",
           shown ? "text-foreground" : "text-muted-foreground/60",
         )}
       >
