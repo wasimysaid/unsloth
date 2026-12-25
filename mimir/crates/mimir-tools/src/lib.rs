@@ -85,6 +85,7 @@ pub use output::{
     MAX_FILE_CHANGE_CONTENT_BYTES, RetrievalAnchor, RetrievalProfile, ShellExecutionMetadata,
     ShellWaitOutcome, ToolOutputProfile,
 };
+pub use path_guidance::SavedOutputDir;
 pub use result::{ToolResult, ToolRetryPolicy};
 
 #[doc(inline)]

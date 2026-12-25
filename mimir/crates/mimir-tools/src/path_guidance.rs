@@ -36,6 +36,26 @@ pub(crate) fn contained_path(
     ))
 }
 
+/// The session's folder of saved tool output, inserted by the runner. Results
+/// name its files for the model to read, wherever the folder is.
+#[derive(Debug, Clone)]
+pub struct SavedOutputDir(pub PathBuf);
+
+/// As [`contained_path`], also reaching the session's saved tool output.
+pub(crate) fn readable_path(
+    requested: &str,
+    field_name: &str,
+    ctx: &ToolContext,
+) -> Result<PathBuf, String> {
+    contained_path(requested, field_name, ctx).or_else(|message| {
+        let resolved = crate::tool_primitives::fs::resolve_path(requested, &ctx.working_dir);
+        ctx.extensions
+            .get::<SavedOutputDir>()
+            .filter(|saved| crate::tool_primitives::fs::is_contained(&resolved, &saved.0))
+            .map_or(Err(message), |_| Ok(resolved))
+    })
+}
+
 pub(crate) async fn missing_path_error(
     label: &str,
     field_name: &str,
@@ -384,6 +404,32 @@ mod tests {
             .await;
         assert_refused(&result, "dangling link");
         assert!(!target.exists());
+    }
+
+    #[tokio::test]
+    async fn saved_tool_output_can_be_read_but_not_written() {
+        let layout = layout();
+        let path = layout
+            .outside
+            .join("secret.txt")
+            .to_string_lossy()
+            .into_owned();
+        layout
+            .ctx
+            .extensions
+            .insert(super::SavedOutputDir(layout.outside.clone()));
+        let read = crate::file_read::ReadFileTool
+            .execute(json!({"paths": [path]}), &layout.ctx)
+            .await;
+        assert!(read.content.contains("outside secret"), "{}", read.content);
+        let grep = crate::grep_tool::GrepTool
+            .execute(json!({"pattern": "secret", "path": path}), &layout.ctx)
+            .await;
+        assert!(grep.content.contains("outside secret"), "{}", grep.content);
+        let write = crate::file_write::WriteFileTool
+            .execute(json!({"path": path, "content": "x"}), &layout.ctx)
+            .await;
+        assert_refused(&write, "write_file into saved output");
     }
 
     #[tokio::test]

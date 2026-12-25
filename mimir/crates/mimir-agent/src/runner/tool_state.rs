@@ -30,6 +30,11 @@ impl ToolExecutionState {
                     agent.model_context_window(agent.model.model.as_deref().unwrap_or_default()),
                 ));
 
+                if let Some(saved) = &agent.runtime.tools.artifact_filesystem {
+                    extensions.insert(mimir_tools::SavedOutputDir(
+                        saved.root.display_path().to_path_buf(),
+                    ));
+                }
                 extensions.insert(agent.prompt_context.snapshot());
                 agent.runtime.tools.context(cancel_token, extensions)
             },
