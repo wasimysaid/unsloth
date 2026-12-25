@@ -4,6 +4,7 @@
 
 //! Background structural history preparation and checkpoint application.
 
+mod evidence;
 mod processor;
 
 pub(crate) use processor::{

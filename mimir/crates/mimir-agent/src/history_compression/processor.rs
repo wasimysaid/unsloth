@@ -282,10 +282,16 @@ async fn prepare_checkpoint(
     terminal_run: TerminalRun,
     summary: &SummaryRuntime,
     cancellation: &CompressionCancellation,
+    context_window: u64,
 ) -> Result<PreparedCheckpoint> {
     let started = Instant::now();
-    let (facts, usage, mut timing) =
+    let (mut facts, usage, mut timing) =
         CheckpointFacts::from_snapshot(&snapshot, summary, cancellation).await?;
+    facts.quote_originals(
+        &snapshot,
+        &terminal_run.observation_messages,
+        context_window,
+    );
     cancellation.check()?;
     timing.load = load;
     timing.prepare = started.elapsed();
@@ -463,6 +469,7 @@ async fn prepare_active_checkpoint(
             .iter()
             .map(ProjectedSessionEntry::message),
     );
+    facts.quote_originals(&snapshot, &observation_messages, context_window);
     fit_checkpoint_budget(&mut facts, &observation_messages, context_window);
     let candidate_chars = message_chars(
         std::iter::once(Message::user(facts.render_for(
@@ -920,6 +927,8 @@ impl HistoryProcessor {
         }
         let summary = Arc::clone(&agent.runtime.summary);
         let shutdown = agent.runtime.cancel_token.clone();
+        let context_window =
+            agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
         let cancellation = CancellationToken::new();
         let task_cancel = cancellation.clone();
         *preparation = Some(PreparationTask {
@@ -927,7 +936,15 @@ impl HistoryProcessor {
             handle: tokio::spawn(async move {
                 let cancellation =
                     CompressionCancellation::new(&task_cancel, &task_cancel, &shutdown);
-                prepare_checkpoint(snapshot, load, terminal_run, &summary, &cancellation).await
+                prepare_checkpoint(
+                    snapshot,
+                    load,
+                    terminal_run,
+                    &summary,
+                    &cancellation,
+                    context_window,
+                )
+                .await
             }),
         });
         Ok(())
@@ -1493,6 +1510,7 @@ impl HistoryProcessor {
             terminal_run,
             &agent.runtime.summary,
             cancellation,
+            context_window,
         )
         .await?;
         tracing::debug!(target: "mimir_agent", preparation_reused = false, foreground_wait_ms = wait_started.elapsed().as_millis(), "checkpoint preparation completed");
@@ -1695,6 +1713,9 @@ struct CheckpointFacts {
     /// sections so an active checkpoint fits its share of the window; 0 and 1
     /// keep them.
     shrink: usize,
+    /// Exact lines of folded results. Never recovered from an earlier
+    /// checkpoint: each one chooses them from the saved originals.
+    evidence: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -2182,6 +2203,29 @@ impl CheckpointFacts {
         Ok((usage, timing))
     }
 
+    fn quote_originals(
+        &mut self,
+        snapshot: &SessionProjectionSnapshot,
+        kept: &[Message],
+        context_window: u64,
+    ) {
+        let requests = self
+            .tasks
+            .iter()
+            .flat_map(|task| {
+                std::iter::once(&task.request)
+                    .chain(task.follow_ups.iter().map(|follow_up| &follow_up.prompt))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        self.evidence = super::evidence::render_evidence(
+            &snapshot.display_items,
+            kept,
+            &requests,
+            context_window,
+        );
+    }
+
     fn budget(&self, chars: usize) -> usize {
         chars / self.budget_divisor.max(1)
     }
@@ -2193,7 +2237,11 @@ impl CheckpointFacts {
     /// Room for a list of what was done. It keeps some rows however far a
     /// checkpoint shrinks, or the model starts over with the first file.
     fn listed(&self, chars: usize) -> usize {
-        self.shrunk(chars).max(self.budget(chars).min(LISTED_CHARS))
+        if self.evidence.is_empty() {
+            self.shrunk(chars).max(self.budget(chars).min(LISTED_CHARS))
+        } else {
+            self.shrunk(chars)
+        }
     }
 
     fn outcome(&self, response: &str) -> String {
@@ -2590,6 +2638,8 @@ impl CheckpointFacts {
             output.push_str(&line);
             output.push('\n');
         }
+        // After the task: its outcome and the summary can be older than these.
+        output.push_str(&self.evidence);
         output
     }
 
@@ -2666,6 +2716,7 @@ fn is_checkpoint_section_heading(heading: &str) -> bool {
             | "RAW ARTIFACTS"
             | "SUBAGENTS"
             | "TOOL RESULTS"
+            | super::evidence::EVIDENCE_HEADING
             | "CONVERSATION SUMMARY"
             | "DISCOVERIES FOR FUTURE STEPS"
             | "UNRESOLVED WORK"
@@ -3354,7 +3405,7 @@ fn deterministic_response_summary(response: &str) -> String {
     bounded(&one_line(response), TOOL_RESULT_CHARS)
 }
 
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -3393,7 +3444,7 @@ fn sanitize_factual_text(text: &str) -> String {
         .join("\n")
 }
 
-fn bounded(text: &str, max_chars: usize) -> String {
+pub(super) fn bounded(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_string();
     }
@@ -4245,6 +4296,38 @@ mod tests {
         let recovered = CheckpointFacts::recover(&rendered);
         assert_eq!(recovered.conversation_summary, facts.conversation_summary);
         assert_eq!(recovered.discoveries, facts.discoveries);
+    }
+
+    #[test]
+    fn a_checkpoint_quotes_what_an_earlier_one_dropped() {
+        // The earlier checkpoint has the task and no word of the reports.
+        let checkpoint = ProjectedSessionEntry::Compaction(mimir_memory::ProjectedMessage {
+            entry_id: "checkpoint".to_string(),
+            message: Message::user(
+                "History processor:\n\n## CURRENT TASK\n{\"request\":\"Name the code of each report.\"}\n",
+            ),
+        });
+        let mut snapshot = active_snapshot("quoted-originals", vec![checkpoint]);
+        Arc::get_mut(&mut snapshot)
+            .expect("the only owner")
+            .display_items = (0..30)
+            .map(|index| {
+                let text = format!(
+                    "opening\nThe code of report {index} is K-{}\nend",
+                    index * 37
+                );
+                super::super::evidence::tests::read(index, &text)
+            })
+            .collect();
+        let (mut facts, _) = recover_checkpoint(&snapshot.projected_entries);
+        facts.quote_originals(&snapshot, &[], 16_384);
+        let rendered =
+            facts.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Active);
+        for index in 0..30 {
+            assert!(rendered.contains(&format!("report {index} is K-{}\n", index * 37)));
+        }
+        // The next checkpoint reads its own quotes from the originals again.
+        assert!(CheckpointFacts::recover(&rendered).evidence.is_empty());
     }
 
     #[test]
