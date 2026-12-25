@@ -7,7 +7,7 @@
 mod processor;
 
 pub(crate) use processor::{
-    ActiveCheckpointContext, CHECKPOINT_ISSUE_UPDATES_KEY, HistoryProcessor,
+    ActiveCheckpointContext, ActiveCut, CHECKPOINT_ISSUE_UPDATES_KEY, HistoryProcessor,
 };
 
 pub(crate) const CHECKPOINT_ISSUE_UPDATES: usize = 8;

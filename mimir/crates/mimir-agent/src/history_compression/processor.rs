@@ -107,10 +107,19 @@ pub(crate) struct ActiveCheckpointContext<'a> {
     pub(crate) execution: &'a ExecutionController,
     pub(crate) cause: &'a str,
 
-    /// Require the automatic savings floor for this checkpoint. Overflow
-    /// recovery disables the floor: any reduction beats failing the retried
-    /// request.
-    pub(crate) savings_floor: bool,
+    pub(crate) cut: ActiveCut,
+}
+
+/// What a checkpoint during a run may fold and must save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ActiveCut {
+    /// The reply still has room: only a cut above the savings floor pays.
+    Proactive,
+    /// The reply has too little room: any saving counts.
+    Pressed,
+    /// The provider refused the request: any saving counts, and the newest
+    /// round may fold although the model has not seen it.
+    Refused,
 }
 
 #[derive(Debug)]
@@ -345,7 +354,7 @@ async fn prepare_active_checkpoint(
     summary: &SummaryRuntime,
     cancellation: &CompressionCancellation,
     represented_observation_sequence: Option<u64>,
-    savings_floor: bool,
+    cut: ActiveCut,
     context_window: u64,
 ) -> Result<Option<PreparedCheckpoint>> {
     let (mut facts, raw_entries) = recover_checkpoint(&snapshot.projected_entries);
@@ -360,8 +369,9 @@ async fn prepare_active_checkpoint(
     let started = Instant::now();
     let current_chars = message_chars(snapshot.model_messages.iter().cloned());
 
-    // Only the newest complete tool round may stay verbatim, and only while it
-    // fits its share of the window. Rounds the previous checkpoint kept fold
+    // Only the newest complete tool round stays verbatim. The model has not
+    // seen a new one yet, so it stays whatever its size: folded, it would be
+    // asked for again and again. Rounds the previous checkpoint kept fold
     // now, so a run with one new round since then can still be compacted.
     let carried_rounds = complete_tool_rounds(carried);
     let raw_rounds = complete_tool_rounds(raw_entries);
@@ -373,7 +383,9 @@ async fn prepare_active_checkpoint(
                 .last()
                 .map(|(start, end)| &carried[*start..=*end])
         });
-    let keep_newest = newest_round.is_some_and(|round| recent_round_fits(round, context_window));
+    let unseen = cut != ActiveCut::Refused && !raw_rounds.is_empty();
+    let keep_newest =
+        unseen || newest_round.is_some_and(|round| recent_round_fits(round, context_window));
     let kept_carried_round = carried_rounds
         .last()
         .copied()
@@ -421,7 +433,7 @@ async fn prepare_active_checkpoint(
             return Ok(None);
         }
     };
-    if savings_floor && !clears_floor(raw_cut) {
+    if cut == ActiveCut::Proactive && !clears_floor(raw_cut) {
         tracing::debug!(target: "mimir_agent", reason = "insufficient_possible_savings", "active checkpoint preparation skipped");
         return Ok(None);
     }
@@ -462,7 +474,7 @@ async fn prepare_active_checkpoint(
     // Proactive mid-run cuts must clear the automatic projected-savings floor.
     // Overflow recovery
     // accepts any reduction: a small cut still lets the retried request fit.
-    let reducing = if savings_floor {
+    let reducing = if cut == ActiveCut::Proactive {
         checkpoint_reducing(
             candidate_chars,
             current_chars,
@@ -730,8 +742,13 @@ fn fit_checkpoint_budget(
         return;
     }
     let budget = context_window / ACTIVE_CHECKPOINT_WINDOW_DIVISOR;
-    let kept =
+    let mut kept =
         crate::context_analyzer::analyze_context(None, None, observation_messages).total_tokens;
+    if kept >= budget {
+        // The share cannot be met. The sections get half of it, or the list of
+        // what was done would shrink to one row.
+        kept = budget / 2;
+    }
     while facts.shrink < MAX_CHECKPOINT_SHRINK {
         let rendered = Message::user(
             facts.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Active),
@@ -1113,7 +1130,7 @@ impl HistoryProcessor {
                 &agent.runtime.summary,
                 &cancellation,
                 represented_observation_sequence,
-                context.savings_floor,
+                context.cut,
                 agent.model_context_window(agent.model.model.as_deref().unwrap_or_default()),
             )
             .await
@@ -4446,7 +4463,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             128_000,
         )
         .await
@@ -4802,7 +4819,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             128_000,
         )
         .await
@@ -4816,7 +4833,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            true,
+            ActiveCut::Proactive,
             128_000,
         )
         .await
@@ -4855,7 +4872,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            true,
+            ActiveCut::Proactive,
             32_768,
         )
         .await
@@ -5497,7 +5514,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             128_000,
         )
         .await
@@ -5530,7 +5547,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             128_000,
         )
         .await
@@ -5577,7 +5594,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             128_000,
         )
         .await
@@ -6022,7 +6039,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             128_000,
         )
         .await
@@ -6104,7 +6121,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            true,
+            ActiveCut::Proactive,
             272_000,
         )
         .await
@@ -6161,7 +6178,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             32_768,
         )
         .await
@@ -6196,7 +6213,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             32_768,
         )
         .await
@@ -6211,12 +6228,76 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             272_000,
         )
         .await
         .expect("active checkpoint preparation should succeed");
         assert!(unchanged.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_round_the_model_has_not_seen_stays_whatever_its_size() {
+        let mut entries = vec![projected_message("task", Message::user("active task"))];
+        append_large_tool_rounds(&mut entries, 0..2, "seen");
+        entries.push(projected_message(
+            "call-2",
+            tool_call_message("call-2", "shell"),
+        ));
+        entries.push(projected_message(
+            "result-2",
+            Message::tool_result("call-2", "shell", "y".repeat(60_000), false),
+        ));
+        let (summary, _) = summary_capture(Duration::ZERO, "unused");
+        for (cut, boundary, kept) in [
+            (ActiveCut::Proactive, "result-1", 2),
+            (ActiveCut::Pressed, "result-1", 2),
+            (ActiveCut::Refused, "result-2", 0),
+        ] {
+            let prepared = prepare_active_checkpoint(
+                active_snapshot("unseen-round", entries.clone()),
+                &summary,
+                &test_cancellation(),
+                None,
+                cut,
+                32_768,
+            )
+            .await
+            .expect("active checkpoint preparation should succeed")
+            .expect("the older rounds fold");
+            assert_eq!(prepared.source_boundary, boundary);
+            assert_eq!(prepared.observation_messages.len(), kept);
+        }
+    }
+
+    #[test]
+    fn a_large_kept_round_leaves_the_list_of_commands() {
+        let mut facts = CheckpointFacts {
+            budget_divisor: checkpoint_budget_divisor(16_384),
+            ..CheckpointFacts::default()
+        };
+        for index in 0..10 {
+            facts.commands.push(CommandFact {
+                command: format!("cat report_{index}.txt"),
+                count: 1,
+                exit_code: Some(0),
+                timed_out: false,
+                outcome: "read".to_string(),
+                failures: Vec::new(),
+            });
+        }
+        let kept = [Message::tool_result(
+            "call",
+            "shell",
+            "y".repeat(20_000),
+            false,
+        )];
+        fit_checkpoint_budget(&mut facts, &kept, 16_384);
+        let rendered =
+            facts.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Active);
+        for index in 0..10 {
+            assert!(rendered.contains(&format!("cat report_{index}.txt")));
+        }
     }
 
     #[tokio::test]
@@ -6517,7 +6598,7 @@ mod tests {
             &summary,
             &test_cancellation(),
             None,
-            false,
+            ActiveCut::Refused,
             32_768,
         )
         .await

@@ -14,6 +14,7 @@ use crate::{
     context_analyzer::{ContextAnalysis, context_safety_tokens},
     contract::RequestGuidance,
     events::{AgentControl, SessionEvent},
+    history_compression::ActiveCut,
 };
 
 use super::{
@@ -257,7 +258,7 @@ pub(super) async fn process_active_checkpoint(
     graceful_cancel: &CancellationToken,
     execution: &ExecutionController,
     cause: &str,
-    savings_floor: bool,
+    cut: ActiveCut,
 ) -> Result<Option<crate::HistoryCompressionOutcome>> {
     match agent
         .runtime
@@ -270,7 +271,7 @@ pub(super) async fn process_active_checkpoint(
                 graceful_cancel,
                 execution,
                 cause,
-                savings_floor,
+                cut,
             },
         )
         .await
@@ -313,7 +314,7 @@ async fn checkpoint_and_rebuild_after_overflow(
         graceful_cancel,
         execution,
         "provider context overflow",
-        false,
+        ActiveCut::Refused,
     )
     .await?
     else {
@@ -628,10 +629,14 @@ async fn prepare_model_turn(
         // A request with little room for the reply accepts any reduction, as
         // provider overflow recovery does; otherwise the reply is cut short or
         // the turn fails before it is sent.
-        let fits = crate::history_compression::keeps_half_output_room(
+        let cut = if crate::history_compression::keeps_half_output_room(
             before_checkpoint_tokens,
             state.context_window,
-        );
+        ) {
+            ActiveCut::Proactive
+        } else {
+            ActiveCut::Pressed
+        };
         let Some(outcome) = process_active_checkpoint(
             agent,
             event_tx,
@@ -639,7 +644,7 @@ async fn prepare_model_turn(
             graceful_cancel,
             execution,
             "assembled request pressure",
-            fits,
+            cut,
         )
         .await?
         else {
