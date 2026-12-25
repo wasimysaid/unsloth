@@ -237,6 +237,8 @@ struct PreparedShellCommand {
     state_dir: PathBuf,
     state_sequence: u64,
     launcher: Option<ShellLauncher>,
+    /// Background processes of the command ended with it.
+    stopped_background: bool,
 }
 
 impl PreparedShellCommand {
@@ -274,6 +276,7 @@ impl PreparedShellCommand {
             state_dir,
             state_sequence,
             launcher: None,
+            stopped_background: false,
         };
         if let Some(policy) = ctx.extensions.get::<Arc<dyn ShellLaunchPolicy>>() {
             prepared.launcher = policy
@@ -353,7 +356,10 @@ impl PreparedShellCommand {
 
     /// Applies final cwd/environment state captured by the wrapped command.
     fn complete(&mut self, runtime: &ToolRuntimeState) -> RetainedShellState {
-        let mut change = RetainedShellState::default();
+        let mut change = RetainedShellState {
+            stopped_background: self.stopped_background,
+            ..RetainedShellState::default()
+        };
         if let Ok(payload) = std::fs::read_to_string(self.state_path())
             && let Some(mut payload) = parse_state_payload(&payload)
         {
@@ -680,6 +686,7 @@ async fn start_retained_command(
         });
     }
 
+    let uses_background = starts_background_process(&input.command);
     let monitored = terminal.clone();
     let supervisor = tokio::spawn(async move {
         let started = Instant::now();
@@ -751,6 +758,9 @@ async fn start_retained_command(
         }
         drop(log);
         drop(launch_request);
+        prepared.stopped_background = reason != TerminationReason::Timeout
+            && uses_background
+            && ownership.has_other_processes();
         // Keep descendants alive while output drains; retire the exact group only
         // after settlement, or immediately if the native owner dies meanwhile.
         // Only an expired command lifetime is a timeout; bounded forced cleanup
@@ -1042,10 +1052,30 @@ fn terminal_result_content(
     let exit = terminal
         .exit_code
         .map_or_else(String::new, |code| format!(", exit code {code}"));
+    let background = if terminal.shell_state.stopped_background {
+        STOPPED_BACKGROUND
+    } else {
+        ""
+    };
     format!(
-        "Process {}{identity}{exit}\n{rendered_output}",
+        "Process {}{identity}{exit}\n{background}{rendered_output}",
         terminal.status.as_str()
     )
+}
+
+const STOPPED_BACKGROUND: &str = "What this command left in the background was stopped when the command ended: it is not running now. To keep a server or watcher up, make it the command itself, without nohup or &.\n";
+
+/// Whether the command text uses `&` to start something in the background. A
+/// quoted `&` counts too: this only decides whether to look for processes.
+fn starts_background_process(command: &str) -> bool {
+    let bytes = command.as_bytes();
+    bytes.iter().enumerate().any(|(at, byte)| {
+        *byte == b'&'
+            && !at
+                .checked_sub(1)
+                .is_some_and(|before| b"&<>|".contains(&bytes[before]))
+            && !bytes.get(at + 1).is_some_and(|after| b"&>".contains(after))
+    })
 }
 
 #[derive(Default)]
@@ -2510,6 +2540,30 @@ mod tests {
         assert_eq!(metadata["status"], "terminated", "{}", expired.content);
         assert_eq!(metadata["terminationReason"], "timeout");
         assert_eq!(metadata["requestedTimeoutSeconds"], 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_result_says_that_background_processes_ended_with_the_command() {
+        for (command, stopped) in [
+            ("nohup sleep 60 > /dev/null 2>&1 & echo started", true),
+            ("(sleep 60 &) > /dev/null 2>&1; echo started", true),
+            ("sleep 0.1 > /dev/null 2>&1 & wait; echo started", false),
+            ("echo 'a & b' && echo started 2>&1", false),
+        ] {
+            let ctx = test_ctx("background-process");
+            let result = ShellTool
+                .execute(serde_json::json!({"command": command}), &ctx)
+                .await;
+            assert!(!result.is_error, "{command}: {}", result.content);
+            assert!(result.content.contains("started"), "{}", result.content);
+            assert_eq!(
+                result.content.contains(STOPPED_BACKGROUND),
+                stopped,
+                "{command}: {}",
+                result.content
+            );
+        }
     }
 
     #[cfg(unix)]

@@ -65,6 +65,18 @@ impl ShellOwnership {
         Ok(())
     }
 
+    /// Whether the group still holds processes beside the guardian.
+    pub fn has_other_processes(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.protection.has_other_processes()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
     /// Retires the private group and awaits its exact guardian before settlement.
     /// Returns whether the command lifetime `deadline` expired before the group
     /// retired; a bounded forced cleanup within that lifetime returns `false`.

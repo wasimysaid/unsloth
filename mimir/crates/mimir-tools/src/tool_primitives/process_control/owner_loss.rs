@@ -18,6 +18,8 @@ use std::time::Duration;
 use tokio::io::unix::AsyncFd;
 
 const CLEANUP_LIMIT: Duration = Duration::from_secs(1);
+/// Process numbers after a shell's own that are looked at for its group.
+const MAX_YOUNGER_PROCESSES: usize = 4096;
 
 #[derive(Clone)]
 pub(super) struct Retirement {
@@ -154,6 +156,49 @@ impl Ownership {
 
     pub(super) fn retirement(&self) -> Option<Retirement> {
         self.guardian.clone()
+    }
+
+    /// Whether live processes of the group will end with the guardian.
+    pub(super) fn has_other_processes(&self) -> bool {
+        let Some(guardian) = &self.guardian else {
+            return false;
+        };
+        let identity = format!(
+            "/proc/self/fdinfo/{}",
+            guardian.guardian.get_ref().as_raw_fd()
+        );
+        let Some(guardian_pid) = std::fs::read_to_string(identity).ok().and_then(|info| {
+            info.lines()
+                .find_map(|line| line.strip_prefix("Pid:")?.trim().parse::<u32>().ok())
+        }) else {
+            return false;
+        };
+        // Listing /proc takes long on a busy machine, and the group would run on
+        // meanwhile. What the shell started is numbered between it and the newest.
+        let Some(newest) = std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|load| load.split_whitespace().last()?.parse::<u32>().ok())
+        else {
+            return false;
+        };
+        (guardian.group.unsigned_abs()..=newest)
+            .skip(1)
+            .take(MAX_YOUNGER_PROCESSES)
+            .filter(|pid| *pid != guardian_pid)
+            .any(|pid| {
+                // After the name in parentheses: state, parent, group.
+                let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+                stat.is_ok_and(|stat| {
+                    let mut fields = stat
+                        .rsplit_once(')')
+                        .map_or("", |(_, fields)| fields)
+                        .split_whitespace();
+                    let running = !matches!(fields.next(), None | Some("Z" | "X"));
+                    running
+                        && fields.nth(1).and_then(|group| group.parse().ok())
+                            == Some(guardian.group)
+                })
+            })
     }
 
     pub(super) async fn retire(mut self, deadline: tokio::time::Instant) -> io::Result<bool> {

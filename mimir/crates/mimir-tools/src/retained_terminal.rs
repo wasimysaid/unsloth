@@ -116,6 +116,9 @@ pub(crate) struct RetainedShellState {
     pub new_cwd: Option<String>,
     pub env_changed_keys: Vec<String>,
     pub env_removed: Vec<String>,
+    /// Background processes of the command were still up and ended with it.
+    #[serde(default)]
+    pub stopped_background: bool,
 }
 
 /// Retained shell process and server-owned unread-output position.
