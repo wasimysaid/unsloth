@@ -2051,7 +2051,9 @@ impl CheckpointFacts {
                 tracing::debug!(target: "mimir_agent", outcome = if valid { "completed" } else { "empty_invalid_or_exhausted" }, elapsed_ms = started.elapsed().as_millis(), model = summary.model(), provider = summary.provider_name(), usage = ?completion.usage, "rolling summary completed");
                 if valid {
                     self.conversation_summary = conversation_summary;
-                    self.discoveries = discoveries;
+                    if let Some(discoveries) = discoveries {
+                        self.discoveries = discoveries;
+                    }
                     self.narrative_carried_forward = false;
                 }
                 completion.usage
@@ -3229,9 +3231,10 @@ fn truncate_head_tail(text: &str, limit: usize) -> String {
     format!("{head}{MARKER}{tail}")
 }
 
-/// Requires both summary sections, tolerating heading decoration. Invalid
-/// structure never replaces the previous narrative or discoveries.
-fn parse_conversation_summary_output(output: &str) -> (Option<String>, Vec<String>) {
+/// Requires the summary section, tolerating heading decoration. The prompt
+/// lets the model omit the discoveries, and then the earlier ones stay.
+/// Invalid structure never replaces the previous narrative or discoveries.
+fn parse_conversation_summary_output(output: &str) -> (Option<String>, Option<Vec<String>>) {
     let mut summary: Option<Vec<&str>> = None;
     let mut discoveries: Vec<String> = Vec::new();
     let mut in_discoveries = false;
@@ -3255,16 +3258,13 @@ fn parse_conversation_summary_output(output: &str) -> (Option<String>, Vec<Strin
             lines.push(line);
         }
     }
-    if !in_discoveries {
-        return (None, Vec::new());
-    }
     discoveries.truncate(DISCOVERIES);
     let conversation_summary = summary
         .map(|lines| lines.join("\n"))
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
         .map(|text| bounded(&text, CONVERSATION_SUMMARY_CHARS));
-    (conversation_summary, discoveries)
+    (conversation_summary, in_discoveries.then_some(discoveries))
 }
 
 /// Normalizes one discovery line: bullet markers are stripped, empty lines
@@ -4191,6 +4191,18 @@ mod tests {
         let recovered = CheckpointFacts::recover(&rendered);
         assert_eq!(recovered.conversation_summary, facts.conversation_summary);
         assert_eq!(recovered.discoveries, facts.discoveries);
+    }
+
+    #[test]
+    fn a_summary_without_discoveries_is_kept() {
+        assert_eq!(
+            parse_conversation_summary_output("## CONVERSATION SUMMARY\nThe guard is fixed."),
+            (Some("The guard is fixed.".to_string()), None)
+        );
+        assert_eq!(
+            parse_conversation_summary_output("The guard is fixed."),
+            (None, None)
+        );
     }
 
     #[tokio::test]
