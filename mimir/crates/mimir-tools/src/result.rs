@@ -12,6 +12,8 @@ use crate::tool_presentation::ToolPresentationOverride;
 #[derive(Debug, Clone)]
 pub struct ToolResult {
     pub content: String,
+    /// The whole output when `content` holds only its start and end.
+    pub full_output: Option<String>,
 
     pub model_content: Option<Vec<ContentBlock>>,
     pub is_error: bool,
@@ -62,6 +64,7 @@ impl ToolResult {
     pub fn success(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
+            full_output: None,
             is_error: false,
 
             model_content: None,
@@ -80,6 +83,7 @@ impl ToolResult {
     pub fn error(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
+            full_output: None,
             is_error: true,
 
             model_content: None,

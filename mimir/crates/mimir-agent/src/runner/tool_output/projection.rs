@@ -258,6 +258,11 @@ pub(in crate::runner) async fn project_tool_output_with_runtime(
             None => unchanged_projection(raw, retention),
         };
     }
+    if let Some(full) = result.full_output.as_deref()
+        && let Some(artifact) = write_raw_output_artifact_with_runtime(runtime, full).await
+    {
+        return shortened_by_tool_projection(raw, full, artifact, retention);
+    }
     if raw.chars().count() <= MAX_MODEL_TEXT_CHARS {
         return unchanged_projection(raw, retention);
     }
@@ -290,6 +295,36 @@ pub(in crate::runner) async fn project_tool_output_with_runtime(
         retention,
     }
 }
+/// The tool kept the parts of its output it shows; the whole goes to a file.
+fn shortened_by_tool_projection(
+    shown: &str,
+    full: &str,
+    artifact: RawOutputArtifact,
+    retention: ToolRetentionFacts,
+) -> ToolOutputProjection {
+    let hint = artifact_hint(&artifact);
+    let target = MAX_MODEL_TEXT_CHARS.saturating_sub(hint.chars().count().saturating_add(2));
+    let shown = generic_excerpt(shown, target);
+    let reduction = OutputReduction::new(
+        OutputReductionKind::GenericExcerpt,
+        "tool-excerpt",
+        "the tool shows the start and end of its output",
+        full.len(),
+        shown.len(),
+        true,
+    );
+    ToolOutputProjection {
+        display: ToolDisplayProjection {
+            text: full.to_string(),
+            availability: ToolDisplayAvailability::RawArtifactPreferred,
+        },
+        model_text: format!("{}\n\n{hint}", shown.trim_end()),
+        raw_artifact: Some(artifact),
+        reductions: vec![reduction],
+        retention,
+    }
+}
+
 fn exact_recoverable_projection(
     raw: &str,
     artifact: RawOutputArtifact,

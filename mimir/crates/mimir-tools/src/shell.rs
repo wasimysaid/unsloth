@@ -882,17 +882,19 @@ async fn drain_session(
             Err(error) => return ToolResult::error(error),
         }
     } else {
-        String::new()
+        TerminalOutput::default()
     };
 
-    terminal_result(
+    let mut result = terminal_result(
         ctx,
         original,
-        output,
+        output.text,
         initial_response,
         wait_info,
         early_wait_outcome,
-    )
+    );
+    result.full_output = output.full;
+    result
 }
 
 fn terminal_result(
@@ -1046,10 +1048,23 @@ fn terminal_result_content(
     )
 }
 
+#[derive(Default)]
+struct TerminalOutput {
+    text: String,
+    /// Everything read when `text` leaves lines out.
+    full: Option<String>,
+}
+
+impl From<String> for TerminalOutput {
+    fn from(text: String) -> Self {
+        Self { text, full: None }
+    }
+}
+
 fn drain_available_output(
     ctx: &ToolContext,
     original: &RetainedTerminal,
-) -> Result<String, String> {
+) -> Result<TerminalOutput, String> {
     let session_id = original.session_id;
     let Some(initial) = ctx.tool_runtime.retained_terminal_state(original) else {
         return Err(format!("Unknown retained session: {session_id}"));
@@ -1076,6 +1091,7 @@ fn drain_available_output(
             finished,
             MAX_TERMINAL_READ_BYTES,
         )
+        .map(|(text, consumed)| (text.into(), consumed))
     }
     .map_err(|error| format!("Failed to read retained output: {error}"))?;
     if !ctx
@@ -1129,13 +1145,13 @@ fn read_terminal_output(
     Ok((output, u64::try_from(consumed).unwrap_or(u64::MAX)))
 }
 
-/// Reads all `len` unread bytes of a finished command and keeps the first and
-/// last lines within the head and tail budgets, consuming everything.
+/// Reads all `len` unread bytes of a finished command, consuming everything.
+/// The text keeps the first and last lines within the head and tail budgets.
 fn read_terminal_head_and_tail(
     path: &Path,
     start: u64,
     len: u64,
-) -> std::io::Result<(String, u64)> {
+) -> std::io::Result<(TerminalOutput, u64)> {
     let mut file = OpenOptions::new().read(true).open(path)?;
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
@@ -1143,7 +1159,7 @@ fn read_terminal_head_and_tail(
     let consumed = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if bytes.len() <= FINISHED_OUTPUT_HEAD_BYTES + FINISHED_OUTPUT_TAIL_BYTES {
         let output = normalize_terminal_output(&String::from_utf8_lossy(&bytes));
-        return Ok((output, consumed));
+        return Ok((output.into(), consumed));
     }
     // Cut at line ends so neither part starts or ends mid-line.
     let head_end = bytes[..FINISHED_OUTPUT_HEAD_BYTES]
@@ -1159,14 +1175,19 @@ fn read_terminal_head_and_tail(
     let omitted_lines = omitted.split(|byte| *byte == b'\n').count() - 1;
     let head = normalize_terminal_output(&String::from_utf8_lossy(&bytes[..head_end]));
     let tail = normalize_terminal_output(&String::from_utf8_lossy(&bytes[tail_start..]));
-    let output = format!(
-        "{head}{}[... {omitted_lines} lines omitted. Narrow the command's output to what you need, for example with `2>&1 | grep -n PATTERN` or `2>&1 | tail -n 50`. ...]\n{tail}",
+    let text = format!(
+        "{head}{}[... {omitted_lines} lines omitted ...]\n{tail}",
         if head.ends_with('\n') || head.is_empty() {
             ""
         } else {
             "\n"
         },
     );
+    let full = normalize_terminal_output(&String::from_utf8_lossy(&bytes));
+    let output = TerminalOutput {
+        text,
+        full: Some(full),
+    };
     Ok((output, consumed))
 }
 
@@ -2516,7 +2537,10 @@ mod tests {
             "{content}"
         );
         assert!(content.ends_with("\n19999\n20000\n"), "{content}");
-        assert!(content.contains(" lines omitted. Narrow the command's output"));
+        assert!(content.contains(" lines omitted ...]"), "{content}");
+        assert!(!content.contains("Narrow"), "{content}");
+        let whole = (1..=20_000).fold(String::new(), |all, line| format!("{all}{line}\n"));
+        assert_eq!(result.full_output.as_deref(), Some(whole.as_str()));
         let total = FINISHED_OUTPUT_HEAD_BYTES + FINISHED_OUTPUT_TAIL_BYTES;
         assert!(content.len() < total + 512, "{}", content.len());
     }

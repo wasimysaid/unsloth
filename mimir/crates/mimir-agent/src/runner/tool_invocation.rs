@@ -693,8 +693,14 @@ async fn run_single_tool(
     {
         result = ToolResult::error(error);
     }
+    let shown = result.full_output.is_some().then(|| result.content.clone());
     (executed_input, result) =
         run_tool_post_execution(interception, &request, executed_input, result, pre.context).await;
+    // An interceptor that rewrote the shown text may have removed something
+    // from it on purpose, so the unedited output is not saved.
+    if shown.is_some_and(|shown| shown != result.content) {
+        result.full_output = None;
+    }
     request.presentation = tool.presentation(&executed_input);
     finish_tool_execution(request, executed_input, result, start)
 }

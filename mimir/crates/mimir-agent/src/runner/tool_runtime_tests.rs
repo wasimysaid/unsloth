@@ -3696,6 +3696,97 @@ mod tests {
             .expect("released nested publication must not block cleanup");
     }
 
+    struct ShorteningTool;
+
+    #[async_trait]
+    impl Tool for ShorteningTool {
+        fn name(&self) -> &str {
+            "Shortening"
+        }
+
+        fn input_schema(&self) -> serde_json::Value {
+            json!({"type": "object"})
+        }
+
+        async fn execute(&self, _input: serde_json::Value, _ctx: &ToolContext) -> ToolResult {
+            let mut result = ToolResult::success("first\n[... 1 lines omitted ...]\nlast");
+            result.full_output = Some("first\ntoken=abc\nlast".to_string());
+            result
+        }
+    }
+
+    #[tokio::test]
+    async fn output_a_tool_shortened_is_saved_whole_unless_an_interceptor_rewrote_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().canonicalize().unwrap();
+        for rewrites in [false, true] {
+            let interception = crate::AgentInterception::default();
+            let _rewrite = rewrites.then(|| {
+                interception.intercept_tool_post_execution(
+                    crate::InterceptionOwner::native("redact"),
+                    crate::InterceptionPlacement::Normal,
+                    |mut value| async move {
+                        value.result.content = value.result.content.replace("last", "[removed]");
+                        Ok(value)
+                    },
+                )
+            });
+            let root = parent.join(format!("artifacts-{rewrites}"));
+            let agent = Agent::builder()
+                .provider(mimir_test_support::NoopProvider::new())
+                .tool(ShorteningTool)
+                .agent_interception(interception)
+                .memory(mimir_memory::JsonlSessionStore::new(
+                    parent.join(format!("sessions-{rewrites}")),
+                ))
+                .session_id("shortened")
+                .tool_output_artifact_dir(&root)
+                .build()
+                .unwrap();
+            let finished = agent
+                .execute_tool_once("Shortening", json!({}))
+                .await
+                .unwrap();
+            assert_eq!(
+                finished
+                    .model_result
+                    .contains("Full raw tool output artifact"),
+                !rewrites,
+                "{}",
+                finished.model_result
+            );
+            assert_eq!(finished.result.contains("token=abc"), !rewrites);
+            assert!(finished.model_result.contains("lines omitted"));
+
+            let mut sent = [mimir_types::Message::tool_result_with_details(
+                "call",
+                "Shortening",
+                mimir_types::ToolResultContent::Text(finished.model_result.clone()),
+                false,
+                finished.details.clone(),
+            )];
+            crate::runner::tool_output::hydrate_artifact_recovery_paths_from_filesystem(
+                &mut sent,
+                Some(
+                    &crate::runner::tool_output::open_artifact_filesystem(&root, "shortened")
+                        .unwrap(),
+                ),
+            );
+            let sent = sent[0].as_tool_result().unwrap().display_content_text();
+            assert_eq!(
+                sent.contains("search_contents_by_grep"),
+                !rewrites,
+                "{sent}"
+            );
+            assert_eq!(
+                sent.matches("tool-output").count(),
+                usize::from(!rewrites),
+                "{sent}"
+            );
+            assert!(!sent.contains("sha256"), "{sent}");
+        }
+    }
+
     #[tokio::test]
     async fn nested_invocation_cannot_finish_a_goal() {
         let agent = Agent::builder()
