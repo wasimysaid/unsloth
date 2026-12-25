@@ -109,7 +109,7 @@ impl MimirAgentBuilder {
         prompt_context: mimir_tools::prompt_context::PromptContextRegistry,
     ) -> Self {
         let runs = SubagentRuns::new(session.id.clone(), session.subagents.max_concurrent, |_| {});
-        let tools = session_tool_catalog(&session, runs, mcp.clone());
+        let tools = session_tool_catalog(&session, runs, mcp.clone(), false);
         Self::new_with_catalog(session, mcp, tools.catalog, prompt_context)
     }
 

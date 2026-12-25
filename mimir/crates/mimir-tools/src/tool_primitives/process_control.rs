@@ -108,13 +108,14 @@ pub fn configure_shell_command(
     Ok(ownership)
 }
 
+/// Gives a process its own group.
 #[cfg(unix)]
-fn configure_platform_command(command: &mut tokio::process::Command) {
+pub fn configure_platform_command(command: &mut tokio::process::Command) {
     command.process_group(0);
 }
 
 #[cfg(windows)]
-fn configure_platform_command(command: &mut tokio::process::Command) {
+pub fn configure_platform_command(command: &mut tokio::process::Command) {
     // Isolate each shell in its own Windows process group. `taskkill /T` then owns a stable
     // descendant root even when the host itself is already running inside a job object.
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -122,7 +123,7 @@ fn configure_platform_command(command: &mut tokio::process::Command) {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn configure_platform_command(_command: &mut tokio::process::Command) {}
+pub fn configure_platform_command(_command: &mut tokio::process::Command) {}
 
 /// Terminates a shell process tree and waits briefly for shutdown.
 #[cfg(not(target_os = "linux"))]

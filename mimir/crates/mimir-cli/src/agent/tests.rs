@@ -105,7 +105,7 @@ fn tool_view_for_test(
         session.subagents.max_concurrent,
         |_| {},
     );
-    let tools = session_tool_catalog(session, runs, crate::mcp::McpRuntime::empty());
+    let tools = session_tool_catalog(session, runs, crate::mcp::McpRuntime::empty(), false);
     tool_view_for_agent(
         &tools.catalog,
         true,
@@ -398,7 +398,7 @@ fn summary_integration_fixture(
         session.subagents.max_concurrent,
         |_| {},
     );
-    let tools = super::tools::session_tool_catalog(&session, runs, mcp.clone());
+    let tools = super::tools::session_tool_catalog(&session, runs, mcp.clone(), false);
     let (builder, warning) = MimirAgentBuilder::for_session(
         session.clone(),
         mcp,
@@ -770,7 +770,7 @@ fn subagent_catalog_excludes_goal_tools() {
         session.subagents.max_concurrent,
         |_| {},
     );
-    let tools = session_tool_catalog(&session, runs, crate::mcp::McpRuntime::empty());
+    let tools = session_tool_catalog(&session, runs, crate::mcp::McpRuntime::empty(), false);
     let child = tool_view_for_agent(
         &tools.catalog,
         false,

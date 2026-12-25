@@ -749,6 +749,7 @@ impl SessionHost {
             &request.session_config,
             subagents.clone(),
             mcp.clone(),
+            request.frontend == SessionFrontend::Headless && !request.interactive,
         );
 
         let plan_store = PlanStore::for_cwd(&request.session_config.cwd);
@@ -1099,6 +1100,7 @@ impl SessionHost {
             &session_config,
             subagents.clone(),
             mcp.clone(),
+            false,
         );
         let memory = Arc::new(mimir_memory::JsonlSessionStore::with_cwd(
             session_config.dir.clone(),

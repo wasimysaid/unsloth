@@ -24,6 +24,7 @@ pub(crate) fn session_tool_catalog(
     session: &SessionConfig,
     subagents: SubagentRuns,
     mcp: crate::mcp::McpRuntime,
+    unattended: bool,
 ) -> SessionToolCatalog {
     let catalog = mimir_tools::ToolCatalog::new();
     let native = mimir_tools::ToolOwner::new("mimir.native");
@@ -38,7 +39,11 @@ pub(crate) fn session_tool_catalog(
     add_native(std::sync::Arc::new(mimir_tools::file_edit::EditFileTool));
     add_native(std::sync::Arc::new(mimir_tools::glob_tool::GlobTool));
     add_native(std::sync::Arc::new(mimir_tools::grep_tool::GrepTool));
-    add_native(std::sync::Arc::new(mimir_tools::shell::ShellTool));
+    if unattended {
+        add_native(std::sync::Arc::new(mimir_tools::shell::UnattendedShellTool));
+    } else {
+        add_native(std::sync::Arc::new(mimir_tools::shell::ShellTool));
+    }
     add_native(std::sync::Arc::new(mimir_tools::web_fetch::WebFetchTool));
     let web_search = mimir_tools::web_search::WebSearchTool::new(session.web_search_provider);
     add_native(std::sync::Arc::new(web_search.clone()));

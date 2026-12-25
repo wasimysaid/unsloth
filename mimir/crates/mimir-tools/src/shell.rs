@@ -35,6 +35,10 @@ use crate::{
 /// Model-facing shell tool.
 pub struct ShellTool;
 
+/// The shell of a run that ends its processes when it exits with nobody there
+/// to go on: a command can also be started to stay up afterwards.
+pub struct UnattendedShellTool;
+
 /// One command the shell is about to start, offered to the [`ShellLaunchPolicy`].
 #[derive(Debug, Clone)]
 pub struct ShellLaunch {
@@ -76,6 +80,8 @@ const MAX_TIMEOUT_SECONDS: u64 = 86_400;
 const OUTPUT_SETTLE_GRACE: Duration = Duration::from_secs(1);
 const DEFAULT_RUN_YIELD_MS: u64 = 10_000;
 const MIN_RUN_YIELD_MS: u64 = 250;
+/// Long enough for a server that cannot start to say so.
+const DEFAULT_KEPT_YIELD_MS: u64 = 2_000;
 const MAX_RUN_YIELD_MS: u64 = 30_000;
 const DEFAULT_INSPECT_YIELD_MS: u64 = 10_000;
 const MIN_INSPECT_YIELD_MS: u64 = 5_000;
@@ -215,6 +221,67 @@ impl Tool for ShellTool {
             ShellAction::Run => run_command(&input, ctx).await,
             ShellAction::Inspect => inspect_session(&input, ctx).await,
             ShellAction::Terminate => terminate_session(&input, ctx).await,
+        }
+    }
+}
+
+const KEEP_RUNNING: &str = "keep_running";
+
+#[async_trait]
+impl Tool for UnattendedShellTool {
+    fn name(&self) -> &str {
+        ShellTool.name()
+    }
+
+    fn presentation(&self, input: &Value) -> ToolPresentation {
+        ShellTool.presentation(input)
+    }
+
+    fn permission_level(&self) -> PermissionLevel {
+        ShellTool.permission_level()
+    }
+
+    fn follows_earlier_file_access(&self) -> bool {
+        ShellTool.follows_earlier_file_access()
+    }
+
+    fn input_schema(&self) -> Value {
+        let mut schema = ShellTool.input_schema();
+        schema["properties"][KEEP_RUNNING] = serde_json::json!({
+            "type": "boolean",
+            "description": "Leave the process running after this run ends, for a server that must stay up. timeout_seconds does not apply."
+        });
+        schema
+    }
+
+    fn contract(&self) -> ToolContract {
+        let mut contract = ShellTool.contract();
+        contract.schema["properties"][KEEP_RUNNING] =
+            self.input_schema()["properties"][KEEP_RUNNING].take();
+        contract.usage.push_str(
+            " Every command is stopped when this run ends unless it was started with keep_running.",
+        );
+        contract
+    }
+
+    async fn execute(&self, mut input: Value, ctx: &ToolContext) -> ToolResult {
+        let keep_running = match input
+            .as_object_mut()
+            .and_then(|input| input.remove(KEEP_RUNNING))
+        {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(keep_running)) => keep_running,
+            Some(_) => return ToolResult::error("Invalid input: keep_running must be a boolean"),
+        };
+        if !keep_running {
+            return ShellTool.execute(input, ctx).await;
+        }
+        match serde_json::from_value::<ShellInput>(input) {
+            Err(error) => ToolResult::error(format!("Invalid input: {error}")),
+            Ok(input) if matches!(input.action, ShellAction::Run) => {
+                start_kept_process(&input, ctx).await
+            }
+            Ok(_) => ToolResult::error("keep_running applies to action=run only"),
         }
     }
 }
@@ -552,6 +619,97 @@ async fn run_command(input: &ShellInput, ctx: &ToolContext) -> ToolResult {
         return ToolResult::error(format!("Shell retirement failed: {error}"));
     }
     drain_session(ctx, &launched, Duration::ZERO, true, wait_info).await
+}
+
+/// Starts a process this session does not own: nothing here stops it later,
+/// and its output goes to a file that stays. One that ends within the wait is
+/// reported like any finished command.
+async fn start_kept_process(input: &ShellInput, ctx: &ToolContext) -> ToolResult {
+    crate::file_access::wait_for_call_turn(ctx).await;
+    let (session_id, prepared, log_path, log_file) = match prepare_command(input, ctx).await {
+        Ok(prepared) => prepared,
+        Err(result) => return *result,
+    };
+    ctx.tool_runtime.release_terminal_session_id(session_id);
+    let fail = |message: String| {
+        let _ = std::fs::remove_file(&log_path);
+        ToolResult::error(message)
+    };
+    if prepared.launcher.is_some() {
+        return fail("keep_running is not available: a plugin starts the shell commands of this run and ends them with it.".into());
+    }
+    let errors = match log_file.try_clone() {
+        Ok(errors) => errors,
+        Err(error) => return fail(format!("Failed to open the output file: {error}")),
+    };
+    let mut command = tokio::process::Command::new(&prepared.shell.path);
+    for key in &prepared.env_remove {
+        command.env_remove(key);
+    }
+    command
+        .args(prepared.shell.command_args(&input.command))
+        .current_dir(&prepared.cwd)
+        .envs(prepared.env.iter().cloned())
+        .env_remove(STATE_FILE_ENV)
+        .stdin(Stdio::null())
+        .stdout(log_file)
+        .stderr(errors);
+    process_control::configure_platform_command(&mut command);
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return fail(format!("Failed to execute: {error}")),
+    };
+    let Some(pid) = child.id() else {
+        return fail("Shell process did not expose a process ID".into());
+    };
+    let wait = Duration::from_millis(
+        input
+            .yield_time_ms
+            .unwrap_or(DEFAULT_KEPT_YIELD_MS)
+            .clamp(MIN_RUN_YIELD_MS, MAX_RUN_YIELD_MS),
+    );
+    let exited = tokio::select! {
+        biased;
+        () = ctx.cancel_token.cancelled() => {
+            // Not reaped yet, so the number still names this group.
+            #[cfg(target_os = "linux")]
+            if let Ok(group) = i32::try_from(pid) {
+                let _ = nix::sys::signal::killpg(
+                    nix::unistd::Pid::from_raw(group),
+                    nix::sys::signal::Signal::SIGKILL,
+                );
+            }
+            #[cfg(not(target_os = "linux"))]
+            process_control::terminate_process_tree(pid).await;
+            return fail("Tool execution cancelled".into());
+        }
+        exited = tokio::time::timeout(wait, child.wait()) => exited,
+    };
+    let length = std::fs::metadata(&log_path).map_or(0, |log| log.len());
+    let output = read_terminal_head_and_tail(&log_path, 0, length)
+        .map_or_else(|_| TerminalOutput::default(), |(output, _)| output);
+    let Ok(exited) = exited else {
+        let stop = if cfg!(windows) {
+            format!("taskkill /T /F /PID {pid}")
+        } else {
+            format!("kill -- -{pid}")
+        };
+        return ToolResult::success(format!(
+            "Process {pid} is running and stays up after this run ends. Its output goes to {}. Stop it with `{stop}`.\n{}",
+            log_path.display(),
+            output.text
+        ));
+    };
+    let _ = std::fs::remove_file(&log_path);
+    let code = exited.ok().and_then(|status| status.code());
+    let mut result = ToolResult::success(format!(
+        "Process ended, exit code {}; nothing was left running.\n{}",
+        code.map_or_else(|| "unknown".to_string(), |code| code.to_string()),
+        output.text
+    ));
+    result.is_error = code != Some(0);
+    result.full_output = output.full;
+    result
 }
 
 #[expect(
@@ -2564,6 +2722,64 @@ mod tests {
                 result.content
             );
         }
+    }
+
+    #[test]
+    fn only_an_unattended_run_is_offered_keep_running() {
+        let plain = ShellTool.contract();
+        assert!(plain.schema["properties"][KEEP_RUNNING].is_null());
+        assert!(!plain.usage.contains(KEEP_RUNNING));
+        let unattended = UnattendedShellTool.contract();
+        assert_eq!(unattended.name, plain.name);
+        assert!(unattended.schema["properties"][KEEP_RUNNING].is_object());
+        assert!(unattended.usage.starts_with(&plain.usage));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_kept_process_outlives_the_session_and_an_ended_one_is_reported() {
+        let ctx = test_ctx("kept-process");
+        let started = UnattendedShellTool
+            .execute(
+                serde_json::json!({
+                    "command": "echo ready; exec sleep 60", "keep_running": true, "yield_time_ms": 1000
+                }),
+                &ctx,
+            )
+            .await;
+        assert!(!started.is_error, "{}", started.content);
+        assert!(started.content.contains("ready"), "{}", started.content);
+        assert!(ctx.tool_runtime.retained_terminals().is_empty());
+        let pid = started
+            .content
+            .split_whitespace()
+            .nth(1)
+            .and_then(|pid| pid.parse::<i32>().ok())
+            .expect("the result names the process");
+        ctx.tool_runtime.terminate_shell_processes().await;
+        drop(ctx);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let group = nix::unistd::Pid::from_raw(-pid);
+        let alive = nix::sys::signal::kill(group, None).is_ok();
+        let _ = nix::sys::signal::kill(group, nix::sys::signal::Signal::SIGKILL);
+        assert!(alive, "the process must outlive its session");
+
+        let ctx = test_ctx("kept-process-ended");
+        let ended = UnattendedShellTool
+            .execute(
+                serde_json::json!({"command": "echo no port; exit 3", "keep_running": true}),
+                &ctx,
+            )
+            .await;
+        assert!(ended.is_error);
+        assert!(
+            ended
+                .content
+                .starts_with("Process ended, exit code 3; nothing was left running.")
+                && ended.content.contains("no port"),
+            "{}",
+            ended.content
+        );
     }
 
     #[cfg(unix)]
