@@ -68,6 +68,7 @@ pub struct ToolDescriptor {
     contract: ToolContract,
     validator: Arc<jsonschema::Validator>,
     normalization: crate::input_normalization::Policy,
+    extra_options: crate::input_normalization::ExtraOptions,
     permission_level: PermissionLevel,
 }
 
@@ -107,6 +108,7 @@ impl ToolDescriptor {
             },
             contract,
             permission_level: tool.permission_level(),
+            extra_options: extra_options(tool),
         })
     }
 
@@ -128,11 +130,12 @@ impl ToolDescriptor {
     /// repair produced a fully valid input.
     #[must_use]
     pub fn normalize_input(&self, input: serde_json::Value) -> (serde_json::Value, Vec<String>) {
-        crate::input_normalization::normalize(
+        crate::input_normalization::normalize_with_extras(
             &self.validator,
             &self.contract.schema,
             input,
             self.normalization,
+            self.extra_options,
         )
     }
 
@@ -150,6 +153,20 @@ impl ToolDescriptor {
     #[must_use]
     pub const fn permission_level(&self) -> PermissionLevel {
         self.permission_level
+    }
+}
+
+/// Tools of other owners keep their schemas as strict as they wrote them.
+fn extra_options(tool: &dyn Tool) -> crate::input_normalization::ExtraOptions {
+    use crate::input_normalization::ExtraOptions;
+    use crate::tool_names::{EDIT_FILE, GLOB, GREP, READ_FILE, SHELL, WRITE_FILE};
+
+    if ![EDIT_FILE, GLOB, GREP, READ_FILE, SHELL, WRITE_FILE].contains(&tool.name()) {
+        return ExtraOptions::Reject;
+    }
+    match tool.permission_level() {
+        PermissionLevel::None | PermissionLevel::ReadOnly => ExtraOptions::Plain,
+        PermissionLevel::Write | PermissionLevel::Execute => ExtraOptions::Remarks,
     }
 }
 

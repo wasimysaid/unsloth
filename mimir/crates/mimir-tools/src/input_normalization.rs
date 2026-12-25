@@ -45,6 +45,76 @@ impl Policy {
     }
 }
 
+/// Undeclared options a built-in tool leaves out of a call instead of refusing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExtraOptions {
+    Reject,
+    /// Only remarks about the call. Any other name could have meant something
+    /// for a tool that changes things, such as a directory to run in.
+    Remarks,
+    /// Any plain value, for tools that only read.
+    Plain,
+}
+
+impl ExtraOptions {
+    const REMARKS: [&str; 6] = [
+        "description",
+        "explanation",
+        "reason",
+        "purpose",
+        "comment",
+        "title",
+    ];
+
+    fn allows(self, key: &str, value: &Value) -> bool {
+        match self {
+            Self::Reject => false,
+            Self::Remarks => value.is_string() && Self::REMARKS.contains(&key),
+            Self::Plain => !value.is_array() && !value.is_object(),
+        }
+    }
+}
+
+/// As [`normalize`], then leaves out undeclared options when that alone makes
+/// an input valid that no repair could.
+pub(crate) fn normalize_with_extras(
+    validator: &Validator,
+    schema: &Value,
+    input: Value,
+    policy: Policy,
+    extras: ExtraOptions,
+) -> (Value, Vec<String>) {
+    let (input, repairs) = normalize(validator, schema, input, policy);
+    if extras == ExtraOptions::Reject || !repairs.is_empty() || validator.is_valid(&input) {
+        return (input, repairs);
+    }
+    let mut facts = ValidationFacts::default();
+    for error in validator.iter_errors(&input) {
+        collect_facts(&error, &mut facts);
+    }
+    let mut candidate = input.clone();
+    let mut left_out = Vec::new();
+    if let Some(call) = candidate.as_object_mut() {
+        for (_, keys) in facts.forbidden.iter().filter(|(at, _)| at.is_empty()) {
+            for key in keys {
+                if call.get(key).is_some_and(|value| extras.allows(key, value)) {
+                    call.remove(key);
+                    left_out.push(format!("unknown option \"{key}\" ignored"));
+                }
+            }
+        }
+    }
+    if left_out.is_empty() {
+        return (input, Vec::new());
+    }
+    let (candidate, mut repairs) = normalize(validator, schema, candidate, policy);
+    if !validator.is_valid(&candidate) {
+        return (input, Vec::new());
+    }
+    repairs.extend(left_out);
+    (candidate, repairs)
+}
+
 /// Normalization passes before giving up. Every applied repair either
 /// removes validation errors or moves stray fields one schema level deeper,
 /// so real inputs finish far below this bound.
@@ -855,5 +925,47 @@ mod tests {
         );
         let (value, _) = normalize(&validator, &schema, json!({"items": "1"}), Policy::Schema);
         assert_eq!(value, json!({"items": [1]}));
+    }
+
+    #[test]
+    fn undeclared_options_are_left_out_only_where_that_is_harmless() {
+        let schema = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"command": {"type": "string"}, "limit": {"type": "integer"}},
+            "required": ["command"]
+        });
+        let validator = jsonschema::validator_for(&schema).unwrap();
+        let run = |input: Value, extras| {
+            normalize_with_extras(&validator, &schema, input, Policy::Schema, extras)
+        };
+        let remark = json!({"command": "ls", "description": "List"});
+        assert_eq!(
+            run(remark.clone(), ExtraOptions::Remarks),
+            (
+                json!({"command": "ls"}),
+                vec!["unknown option \"description\" ignored".to_string()]
+            )
+        );
+        assert!(run(remark, ExtraOptions::Reject).1.is_empty());
+        // The usual repairs still apply to the rest of the call.
+        let (value, repairs) = run(
+            json!({"command": "ls", "limit": "5", "reason": "x"}),
+            ExtraOptions::Remarks,
+        );
+        assert_eq!(value, json!({"command": "ls", "limit": 5}));
+        assert_eq!(repairs.len(), 2, "{repairs:?}");
+        for (input, extras) in [
+            // It would run in another directory than asked.
+            (json!({"command": "ls", "cwd": "/a"}), ExtraOptions::Remarks),
+            // A misspelled required name stays an error.
+            (json!({"comand": "ls"}), ExtraOptions::Plain),
+            (json!({"command": 1, "x": 1}), ExtraOptions::Plain),
+            (json!({"command": "ls", "more": [1]}), ExtraOptions::Plain),
+        ] {
+            assert_eq!(run(input.clone(), extras), (input, Vec::new()));
+        }
+        let (value, _) = run(json!({"command": "ls", "x": 1}), ExtraOptions::Plain);
+        assert_eq!(value, json!({"command": "ls"}));
     }
 }
