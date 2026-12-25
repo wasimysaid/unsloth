@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Agent, ExecutionController, SessionMode,
-    context_analyzer::{CONTEXT_SAFETY_TOKENS, ContextAnalysis},
+    context_analyzer::{ContextAnalysis, context_safety_tokens},
     contract::RequestGuidance,
     events::{AgentControl, SessionEvent},
 };
@@ -66,7 +66,7 @@ fn fit_request_output_budget(
 
     let available = context_window
         .saturating_sub(input_tokens)
-        .saturating_sub(CONTEXT_SAFETY_TOKENS);
+        .saturating_sub(context_safety_tokens(context_window));
     let Ok(available) = u32::try_from(available) else {
         return true;
     };
@@ -79,13 +79,14 @@ fn fit_request_output_budget(
 }
 
 pub(super) fn local_context_overflow_error(input_tokens: u64, context_window: u64) -> MimirError {
-    let used = input_tokens.saturating_add(CONTEXT_SAFETY_TOKENS);
+    let reserve = context_safety_tokens(context_window);
+    let used = input_tokens.saturating_add(reserve);
     MimirError::ContextOverflow {
         used,
         limit: context_window,
         breakdown: mimir_types::ContextTokenBreakdown {
             total_tokens: used,
-            output_reserve_tokens: CONTEXT_SAFETY_TOKENS,
+            output_reserve_tokens: reserve,
             ..mimir_types::ContextTokenBreakdown::default()
         },
     }
@@ -494,7 +495,7 @@ async fn fit_assembled_request(
         }
 
         let required_tokens = input_tokens
-            .saturating_add(CONTEXT_SAFETY_TOKENS)
+            .saturating_add(context_safety_tokens(context_window))
             .saturating_sub(context_window)
             .max(1);
         let required_chars = usize::try_from(required_tokens.saturating_mul(4))
@@ -532,8 +533,9 @@ async fn fit_assembled_request(
 }
 
 fn assembled_overflow_error(input_tokens: u64, context_window: u64, reason: &str) -> MimirError {
+    let reserve = context_safety_tokens(context_window);
     MimirError::Provider(format!(
-        "Assembled request needs an estimated {input_tokens} input tokens plus {CONTEXT_SAFETY_TOKENS} safety tokens, exceeding the {context_window}-token context window; recovery stopped because {reason}"
+        "Assembled request needs an estimated {input_tokens} input tokens plus {reserve} safety tokens, exceeding the {context_window}-token context window; recovery stopped because {reason}"
     ))
 }
 
@@ -610,8 +612,9 @@ async fn prepare_model_turn(
     if request_needs_checkpoint(&state.request_bundle, &state.analysis, state.context_window) {
         // A request that no longer fits accepts any reduction, as provider
         // overflow recovery does; otherwise the turn fails before it is sent.
-        let fits =
-            before_checkpoint_tokens.saturating_add(CONTEXT_SAFETY_TOKENS) < state.context_window;
+        let fits = before_checkpoint_tokens
+            .saturating_add(context_safety_tokens(state.context_window))
+            < state.context_window;
         let Some(outcome) = process_active_checkpoint(
             agent,
             event_tx,

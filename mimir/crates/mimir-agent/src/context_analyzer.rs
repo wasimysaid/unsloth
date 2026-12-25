@@ -15,8 +15,18 @@ const APPROX_CHARS_PER_TOKEN: u64 = 4;
 // pressure useful without coupling the core analyzer to provider or model naming conventions.
 const CONSERVATIVE_IMAGE_TOKENS: u64 = 8_192;
 
-/// Reserve shared by request admission and proactive history checkpoints.
-pub(crate) const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
+const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
+
+/// Reserve shared by request admission and proactive history checkpoints: an
+/// eighth of the window, capped so windows from 32k up keep the full reserve.
+pub(crate) const fn context_safety_tokens(context_window: u64) -> u64 {
+    let share = context_window / 8;
+    if share < CONTEXT_SAFETY_TOKENS {
+        share
+    } else {
+        CONTEXT_SAFETY_TOKENS
+    }
+}
 
 /// Identity of the local estimator used by persisted request-token anchors.
 pub const LOCAL_TOKEN_ACCOUNTING: &str = "mimir_chars4_images8192_v1";
@@ -198,3 +208,24 @@ fn estimate_content_block_tokens(block: &ContentBlock) -> u64 {
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history_compression::checkpoint_input_pressure;
+
+    #[test]
+    fn small_windows_keep_room_for_work() {
+        for (window, reserve) in [(0, 0), (4_096, 512), (8_192, 1_024), (16_384, 2_048)] {
+            assert_eq!(context_safety_tokens(window), reserve);
+        }
+        for window in [32_768, 131_072, 1_048_576] {
+            assert_eq!(context_safety_tokens(window), CONTEXT_SAFETY_TOKENS);
+        }
+        // More than half of a small window holds input before a checkpoint.
+        for window in [4_096, 8_192, 16_384] {
+            assert!(!checkpoint_input_pressure(window / 2, window));
+            assert!(checkpoint_input_pressure(window * 3 / 4, window));
+        }
+    }
+}
