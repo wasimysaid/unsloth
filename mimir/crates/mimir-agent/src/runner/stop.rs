@@ -49,9 +49,15 @@ impl StopPolicy {
         StopDecision::Break
     }
 
-    pub(super) fn handle_max_tokens(&mut self, guidance: &mut GuidanceQueue) -> StopDecision {
+    /// Counts one more reply in a row that ended at the output limit; false
+    /// once they reach the retry limit.
+    pub(super) fn count_max_tokens(&mut self) -> bool {
         self.max_tokens_retries = self.max_tokens_retries.saturating_add(1);
-        if self.max_tokens_retries > MAX_TOKENS_RETRY_LIMIT {
+        self.max_tokens_retries <= MAX_TOKENS_RETRY_LIMIT
+    }
+
+    pub(super) fn handle_max_tokens(&mut self, guidance: &mut GuidanceQueue) -> StopDecision {
+        if !self.count_max_tokens() {
             return StopDecision::Break;
         }
 

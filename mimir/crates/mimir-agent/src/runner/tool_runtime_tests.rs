@@ -89,6 +89,7 @@ mod tests {
     ) -> ToolBatchMetadata {
         let mode = state.tool_ctx.session_mode;
         ToolBatchMetadata {
+            cut_last_call: false,
             turn: 1,
             message_count: 1,
             origin,

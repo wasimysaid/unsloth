@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+/// Replays replies as raw stream events and records each request.
+#[derive(Clone)]
+struct ReplyScriptProvider {
+    replies: Arc<Mutex<VecDeque<Vec<StreamEvent>>>>,
+    requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl ReplyScriptProvider {
+    fn new(replies: impl IntoIterator<Item = Vec<StreamEvent>>) -> Self {
+        Self {
+            replies: Arc::new(Mutex::new(replies.into_iter().collect())),
+            requests: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn requests(&self) -> Vec<CompletionRequest> {
+        self.requests.lock().expect("reply requests").clone()
+    }
+}
+
+#[async_trait]
+impl Provider for ReplyScriptProvider {
+    fn name(&self) -> &'static str {
+        "reply-script"
+    }
+
+    fn context_window(&self, _: &str) -> u64 {
+        TEST_CONTEXT_WINDOW
+    }
+
+    fn capabilities(&self, _: &str) -> ProviderCapabilities {
+        ProviderCapabilities {
+            streaming: true,
+            tool_use: true,
+            thinking: true,
+            ..Default::default()
+        }
+    }
+
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionStream> {
+        self.requests.lock().expect("reply requests").push(request);
+        let events = self
+            .replies
+            .lock()
+            .expect("reply script")
+            .pop_front()
+            .expect("reply script exhausted");
+        let (tx, rx) = mpsc::channel(32);
+        tokio::spawn(async move {
+            for event in events {
+                let _ = tx.send(event).await;
+            }
+        });
+        Ok(CompletionStream::new(rx))
+    }
+}
+
+fn block(index: usize, block_type: &str, call: Option<&str>, body: StreamEvent) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::ContentBlockStart {
+            index,
+            block_type: block_type.into(),
+            id: call.map(|_| format!("call-{index}")),
+            name: call.map(str::to_string),
+            provider_data: serde_json::Value::Null,
+        },
+        body,
+        StreamEvent::ContentBlockStop { index },
+    ]
+}
+
+fn answer(text: &str) -> Vec<StreamEvent> {
+    block(
+        0,
+        "text",
+        None,
+        StreamEvent::TextDelta {
+            index: 0,
+            text: text.into(),
+        },
+    )
+}
+
+fn call(index: usize, name: &str, arguments: &str) -> Vec<StreamEvent> {
+    block(
+        index,
+        "tool_use",
+        Some(name),
+        StreamEvent::InputJsonDelta {
+            index,
+            partial_json: arguments.into(),
+        },
+    )
+}
+
+fn reply(blocks: Vec<Vec<StreamEvent>>, stop_reason: StopReason) -> Vec<StreamEvent> {
+    let mut events = blocks.into_iter().flatten().collect::<Vec<_>>();
+    events.push(StreamEvent::MessageDelta {
+        stop_reason: Some(stop_reason),
+        usage: Some(Usage::default()),
+    });
+    events.push(StreamEvent::MessageStop);
+    events
+}
+
+#[tokio::test]
+async fn a_reply_cut_inside_a_call_runs_the_complete_calls_before_it() {
+    let provider = ReplyScriptProvider::new([
+        reply(
+            vec![
+                call(0, "goal_mutation", "{}"),
+                call(1, "goal_mutation", r#"{"text": "unfini"#),
+            ],
+            StopReason::MaxTokens,
+        ),
+        reply(vec![answer("Done.")], StopReason::EndTurn),
+    ]);
+    let captured = provider.clone();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let agent = Agent::builder()
+        .provider(provider)
+        .tool(GoalMutationTool(Arc::clone(&runs)))
+        .build()
+        .unwrap();
+
+    let output = run_agent(&agent, RunInput::new("Change both")).await.unwrap();
+
+    assert_eq!(output.text(), "Done.");
+    let requests = captured.requests();
+    let results = requests[1]
+        .messages
+        .iter()
+        .filter_map(Message::as_tool_result)
+        .map(mimir_types::ToolResultMessage::model_content_text)
+        .collect::<Vec<_>>();
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(results[0], "mutated", "{results:?}");
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    assert!(results[1].contains("cut off before it was complete"), "{results:?}");
+}

@@ -83,6 +83,7 @@ impl ToolInvocationBroker {
                 message_count: 0,
                 origin: ToolInvocationOrigin::Plugin,
                 mode,
+                cut_last_call: false,
                 invocation_deadline: None,
             },
             nested_call_count: Arc::new(AtomicUsize::new(0)),
@@ -115,9 +116,13 @@ pub(super) struct ToolBatchMetadata {
     pub(super) message_count: usize,
     pub(super) origin: ToolInvocationOrigin,
     pub(super) mode: SessionMode,
+    /// The output limit ended the reply inside the batch's last call.
+    pub(super) cut_last_call: bool,
 
     pub(super) invocation_deadline: Option<mimir_tools::InvocationDeadline>,
 }
+
+const CUT_CALL: &str = "This call was cut off before it was complete and did not run.";
 
 /// One call's request, with an invocation-local context that carries the
 /// batch's broker and collects the call's nested artifact publications.
@@ -184,6 +189,9 @@ pub(super) async fn run_tools_parallel_pinned(
     let finish_goal_index = tool_use_blocks
         .iter()
         .position(|(_, name, _)| name == mimir_tools::tool_names::FINISH_GOAL);
+    let cut_index = metadata
+        .cut_last_call
+        .then(|| tool_use_blocks.len().saturating_sub(1));
     let call_order = mimir_tools::file_access::CallOrder::new(tool_use_blocks.len());
     let mut pending = tool_use_blocks
         .iter()
@@ -222,7 +230,15 @@ pub(super) async fn run_tools_parallel_pinned(
                         );
                     }
                 };
-                let result = if finish_goal_index.is_some_and(|finish| finish != index) {
+                let result = if cut_index == Some(index) {
+                    finish_tool_execution_observed(
+                        request,
+                        tool_input.clone(),
+                        ToolResult::error(CUT_CALL).with_retry_policy(ToolRetryPolicy::Refused),
+                        Instant::now(),
+                    )
+                    .await
+                } else if finish_goal_index.is_some_and(|finish| finish != index) {
                     finish_tool_execution_observed(
                         request,
                         tool_input.clone(),

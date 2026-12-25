@@ -23,6 +23,8 @@ pub(super) struct ToolExecutionRunContext<'a> {
     pub(super) turn: u32,
     pub(super) mode: SessionMode,
     pub(super) execution: &'a ExecutionController,
+    /// The output limit ended the reply inside its last call.
+    pub(super) cut_last_call: bool,
 }
 
 pub(super) async fn execute_tool_calls(
@@ -60,6 +62,7 @@ pub(super) async fn execute_tool_calls(
             message_count: msg_count,
             origin: ToolInvocationOrigin::Model,
             mode: run_context.mode,
+            cut_last_call: run_context.cut_last_call,
 
             invocation_deadline,
         },
@@ -156,6 +159,7 @@ pub(super) async fn execute_tool_once(
             message_count,
             origin: ToolInvocationOrigin::User,
             mode: SessionMode::Build,
+            cut_last_call: false,
 
             invocation_deadline: None,
         },

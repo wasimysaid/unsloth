@@ -1184,6 +1184,37 @@ async fn handle_stop_reason_base(
         StopReason::ToolUse => {
             handle_tool_use_stop(agent, event_tx, state, turn, response, execution).await
         }
+        StopReason::MaxTokens if response.message.has_tool_call() => {
+            // The reply ended while its last block was being written. Calls
+            // before a cut call are complete and run.
+            let cut_last_call = matches!(
+                response.message.content_blocks().last(),
+                Some(mimir_types::ContentBlock::ToolCall { .. })
+            );
+            let action = run_tool_calls(
+                agent,
+                event_tx,
+                state,
+                turn,
+                response,
+                execution,
+                cut_last_call,
+            )
+            .await?;
+            // Complete calls ran, so the reply got somewhere.
+            let only_a_cut_call =
+                cut_last_call && response.message.get_tool_call_blocks().len() == 1;
+            if !only_a_cut_call {
+                state.stop_policy.reset_max_tokens();
+            }
+            Ok(
+                if !only_a_cut_call || state.stop_policy.count_max_tokens() {
+                    action
+                } else {
+                    TurnAction::Break
+                },
+            )
+        }
         StopReason::MaxTokens => Ok(handle_max_tokens_stop(state)),
         StopReason::StopSequence | StopReason::ContentFilter | StopReason::Error => {
             Ok(handle_terminal_stop())
@@ -1201,6 +1232,18 @@ async fn handle_tool_use_stop(
     execution: &ExecutionController,
 ) -> Result<TurnAction> {
     state.stop_policy.reset_max_tokens();
+    run_tool_calls(agent, event_tx, state, turn, response, execution, false).await
+}
+
+async fn run_tool_calls(
+    agent: &Agent,
+    event_tx: &crate::SessionEventEmitter,
+    state: &mut StreamingRunState,
+    turn: u32,
+    response: &CompletionResponse,
+    execution: &ExecutionController,
+    cut_last_call: bool,
+) -> Result<TurnAction> {
 
     let first_new_tool_call = state.tool_calls.len();
     tool_pipeline::execute_tool_calls(
@@ -1213,6 +1256,7 @@ async fn handle_tool_use_stop(
             turn,
             mode: state.mode,
             execution,
+            cut_last_call,
         },
     )
     .await?;
