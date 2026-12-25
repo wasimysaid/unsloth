@@ -212,7 +212,7 @@ fn estimate_content_block_tokens(block: &ContentBlock) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history_compression::checkpoint_input_pressure;
+    use crate::history_compression::{checkpoint_input_pressure, keeps_half_output_room};
 
     #[test]
     fn small_windows_keep_room_for_work() {
@@ -226,6 +226,13 @@ mod tests {
         for window in [4_096, 8_192, 16_384] {
             assert!(!checkpoint_input_pressure(window / 2, window));
             assert!(checkpoint_input_pressure(window * 3 / 4, window));
+        }
+        // Pressure starts with the whole output room, and from half of it on
+        // any saving counts.
+        for (window, input) in [(8_192, 6_200), (32_768, 25_000), (131_072, 118_000)] {
+            assert!(checkpoint_input_pressure(input, window));
+            assert!(keeps_half_output_room(input, window));
+            assert!(!keeps_half_output_room(input + window / 32, window));
         }
     }
 }

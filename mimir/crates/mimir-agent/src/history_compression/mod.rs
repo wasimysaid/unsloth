@@ -75,6 +75,25 @@ pub(crate) const fn checkpoint_input_pressure(input_tokens: u64, context_window:
     let usable = context_window.saturating_sub(crate::context_analyzer::context_safety_tokens(
         context_window,
     ));
+    context_window > 0
+        && input_tokens >= usable.saturating_sub(checkpoint_output_room(context_window))
+}
+
+/// Whether a request that is under pressure still leaves half of the output
+/// room. Below that a checkpoint is worth any saving.
+pub(crate) const fn keeps_half_output_room(input_tokens: u64, context_window: u64) -> bool {
+    input_tokens
+        .saturating_add(crate::context_analyzer::context_safety_tokens(
+            context_window,
+        ))
+        .saturating_add(checkpoint_output_room(context_window) / 2)
+        < context_window
+}
+
+const fn checkpoint_output_room(context_window: u64) -> u64 {
+    let usable = context_window.saturating_sub(crate::context_analyzer::context_safety_tokens(
+        context_window,
+    ));
     // A fixed tenth left about 2.9k of output in a 32k window and turns ended
     // at the output limit; a quarter left a checkpoint only a quarter of the
     // window of working room. DeepSeek's completions at 32k were 1.5k at the
@@ -85,12 +104,11 @@ pub(crate) const fn checkpoint_input_pressure(input_tokens: u64, context_window:
     } else {
         CHECKPOINT_OUTPUT_ROOM_CAP
     };
-    let room = if room > usable / 10 {
+    if room > usable / 10 {
         room
     } else {
         usable / 10
-    };
-    context_window > 0 && input_tokens >= usable.saturating_sub(room)
+    }
 }
 
 /// Result of an idle manual history-compression request.
