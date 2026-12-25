@@ -72,6 +72,19 @@ fn block(index: usize, block_type: &str, call: Option<&str>, body: StreamEvent) 
     ]
 }
 
+fn thought(text: &str) -> Vec<StreamEvent> {
+    block(
+        0,
+        "thinking",
+        None,
+        StreamEvent::ThinkingDelta {
+            index: 0,
+            thinking: text.into(),
+            kind: ThinkingKind::Full,
+        },
+    )
+}
+
 fn answer(text: &str) -> Vec<StreamEvent> {
     block(
         0,
@@ -104,6 +117,27 @@ fn reply(blocks: Vec<Vec<StreamEvent>>, stop_reason: StopReason) -> Vec<StreamEv
     });
     events.push(StreamEvent::MessageStop);
     events
+}
+
+#[tokio::test]
+async fn after_a_cut_thought_the_hint_to_go_on_is_repeated() {
+    let mut replies = (0..3)
+        .map(|_| reply(vec![thought("First I")], StopReason::MaxTokens))
+        .collect::<Vec<_>>();
+    replies.push(reply(vec![answer("Done.")], StopReason::EndTurn));
+    let provider = ReplyScriptProvider::new(replies);
+    let captured = provider.clone();
+    let agent = Agent::builder().provider(provider).build().unwrap();
+
+    run_agent(&agent, RunInput::new("Think it over")).await.unwrap();
+
+    let requests = captured.requests();
+    assert_eq!(requests.len(), 4);
+    for request in &requests[1..] {
+        let last = request.messages.last().expect("messages");
+        assert!(matches!(last, Message::System(_)), "{last:?}");
+        assert!(last.model_text().contains("Continue from exactly"), "{last:?}");
+    }
 }
 
 #[tokio::test]
