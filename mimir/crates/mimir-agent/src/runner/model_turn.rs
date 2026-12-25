@@ -320,16 +320,11 @@ async fn checkpoint_and_rebuild_after_overflow(
     else {
         return Ok(None);
     };
-    if !matches!(
+    let nothing_folded = !matches!(
         outcome,
         crate::HistoryCompressionOutcome::Applied { .. }
             | crate::HistoryCompressionOutcome::TimeUnavailable
-    ) {
-        let error = context_overflow_without_checkpoint(error);
-        let failed_response = request::provider_error_response(model, &error);
-        record_completed_model_turn(agent, event_tx, turn, &failed_response).await?;
-        return Err(error);
-    }
+    );
     let checkpoint_projection = match &outcome {
         crate::HistoryCompressionOutcome::Applied { projection, .. } => {
             Some(Arc::clone(projection))
@@ -338,6 +333,26 @@ async fn checkpoint_and_rebuild_after_overflow(
     };
     let (mut request_bundle, mut analysis, context_window) =
         build_request_frame(agent, request_guidance, *mode, prompt_context, execution)?;
+    // Nothing to fold, as when the first result alone is too large: show the
+    // part that fits.
+    if nothing_folded
+        && (context_window == 0
+            || fit_assembled_request(
+                agent,
+                event_tx,
+                &mut request_bundle,
+                &mut analysis,
+                context_window,
+                true,
+            )
+            .await
+            .is_err())
+    {
+        let error = context_overflow_without_checkpoint(error);
+        let failed_response = request::provider_error_response(model, &error);
+        record_completed_model_turn(agent, event_tx, turn, &failed_response).await?;
+        return Err(error);
+    }
     let input_tokens = request_input_tokens(&request_bundle, &analysis);
 
     if let Some(projection) = checkpoint_projection {
@@ -497,15 +512,23 @@ fn initial_cancellation(
         .then(|| ModelTurnPreparation::Complete(Box::new(request::cancelled_response(model)))))
 }
 
+/// `refused`: the provider did not take this request, so it holds at least a
+/// whole window, whatever the estimate says.
 async fn fit_assembled_request(
     agent: &Agent,
     event_tx: &crate::SessionEventEmitter,
     request_bundle: &mut request::CompletionRequestBundle,
     analysis: &mut ContextAnalysis,
     context_window: u64,
+    refused: bool,
 ) -> Result<()> {
+    let uncounted = if refused {
+        context_window.saturating_sub(request_input_tokens(request_bundle, analysis))
+    } else {
+        0
+    };
     loop {
-        let input_tokens = request_input_tokens(request_bundle, analysis);
+        let input_tokens = request_input_tokens(request_bundle, analysis).saturating_add(uncounted);
         let required_tokens = missing_reply_tokens(input_tokens, context_window);
         if required_tokens == 0 {
             fit_request_output_budget(request_bundle, input_tokens, context_window);
@@ -669,6 +692,7 @@ async fn prepare_model_turn(
         &mut state.request_bundle,
         &mut state.analysis,
         state.context_window,
+        false,
     )
     .await?;
     state
