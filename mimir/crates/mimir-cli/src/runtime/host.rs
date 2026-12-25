@@ -632,6 +632,17 @@ impl SessionHost {
                 .map_err(|error| eyre!(error))?;
         }
         let requested_connection = request.connection.take();
+        warnings.extend(
+            crate::llm::connection::read_selected_context_window(
+                config_store,
+                &mut request.session_config,
+                &credentials,
+                requested_connection
+                    .as_ref()
+                    .and_then(Connection::native_selection),
+            )
+            .await,
+        );
         let mut model_provider_registrations = crate::llm::connection::prepare_session_catalog(
             &mut request.session_config,
             runtime.model_catalog.clone(),

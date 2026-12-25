@@ -58,6 +58,13 @@ pub(crate) struct WireModelEntry {
     fields: serde_json::Map<String, serde_json::Value>,
 }
 
+pub(crate) fn is_llama_server(entry: &WireModelEntry) -> bool {
+    entry
+        .fields
+        .get("owned_by")
+        .is_some_and(|owner| owner == "llamacpp")
+}
+
 pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<DiscoveredModel> {
     let mut models = data
         .into_iter()
@@ -86,7 +93,15 @@ pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<Discover
                     name: None,
                     rank: None,
                     reasoning_efforts: None,
-                    context_length: number(&["/context_length", "/limit/context"]),
+                    // llama-server reports the context of one slot as `meta.n_ctx`,
+                    // vLLM and SGLang as `max_model_len`.
+                    context_length: number(&[
+                        "/context_length",
+                        "/limit/context",
+                        "/meta/n_ctx",
+                        "/max_model_len",
+                    ])
+                    .filter(|tokens| *tokens > 0),
                     max_input_tokens: number(&["/max_input_tokens", "/limit/input"]),
                     max_output_tokens: number(&[
                         "/max_output_tokens",
@@ -114,4 +129,32 @@ pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<Discover
     models.sort_by(|a, b| a.id.cmp(&b.id));
     models.dedup_by(|a, b| a.id == b.id);
     models
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_servers_report_the_context_they_run_with() {
+        for (entry, expected) in [
+            (
+                serde_json::json!({"id": "m", "meta": {"n_ctx": 32768, "n_ctx_train": 262_144}}),
+                Some(32_768),
+            ),
+            (
+                serde_json::json!({"id": "m", "max_model_len": 40960}),
+                Some(40_960),
+            ),
+            (serde_json::json!({"id": "m", "meta": {"n_ctx": 0}}), None),
+            (serde_json::json!({"id": "m", "meta": null}), None),
+            (
+                serde_json::json!({"id": "m", "context_length": 8192, "max_model_len": 4096}),
+                Some(8_192),
+            ),
+        ] {
+            let models = parse_discovered_models(vec![serde_json::from_value(entry).unwrap()]);
+            assert_eq!(models[0].metadata.context_length, expected);
+        }
+    }
 }

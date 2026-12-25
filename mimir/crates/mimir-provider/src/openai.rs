@@ -81,7 +81,31 @@ impl OpenAiChatCompletions {
 
         let response = request.send().await?;
         let body: ModelsResponse = parse_models_response(response).await?;
-        Ok(crate::discovery::parse_discovered_models(body.data))
+        let llama_server = body.data.iter().any(crate::discovery::is_llama_server);
+        let mut models = crate::discovery::parse_discovered_models(body.data);
+        if llama_server
+            && let [model] = models.as_mut_slice()
+            && model.metadata.context_length.is_none()
+        {
+            model.metadata.context_length = self.llama_server_context().await;
+        }
+        Ok(models)
+    }
+
+    /// The context of one slot, which older llama-server versions report only
+    /// in `/props`, beside `/v1`.
+    async fn llama_server_context(&self) -> Option<u64> {
+        let base = self.base_url.trim_end_matches('/');
+        let origin = base.strip_suffix("/v1").unwrap_or(base);
+        let mut request = self.client.get(format!("{origin}/props"));
+        if let Some(auth_header) = request::auth_header(&self.auth) {
+            request = request.header("Authorization", auth_header);
+        }
+        let props: serde_json::Value = request.send().await.ok()?.json().await.ok()?;
+        props
+            .pointer("/default_generation_settings/n_ctx")?
+            .as_u64()
+            .filter(|tokens| *tokens > 0)
     }
 }
 

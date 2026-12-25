@@ -173,6 +173,24 @@ impl ConfigStore {
         self.agent_dir.join("models.json")
     }
 
+    /// Whether models.json states the model's context window.
+    pub(crate) fn context_window_is_configured(&self, provider_id: &str, model_id: &str) -> bool {
+        read_optional_json(&self.models_path(), &mut Vec::new())
+            .as_ref()
+            .and_then(|root| {
+                root.get("providers")?
+                    .get(provider_id)?
+                    .get("models")?
+                    .as_object()
+            })
+            .and_then(|models| models.iter().rev().find(|(key, _)| key.trim() == model_id))
+            .is_some_and(|(_, model)| {
+                model
+                    .pointer("/limit/context")
+                    .is_some_and(|v| !v.is_null())
+            })
+    }
+
     pub fn models_dev_cache_path(&self) -> PathBuf {
         self.agent_dir.join("cache").join("models.dev.catalog.json")
     }
