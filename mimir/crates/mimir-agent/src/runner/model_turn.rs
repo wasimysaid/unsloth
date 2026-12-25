@@ -20,7 +20,8 @@ use super::{
     cancel,
     context_events::{
         emit_agent_event, emit_context_snapshot, emit_model_request_start,
-        emit_required_agent_event, emit_status, record_completed_model_turn,
+        emit_required_agent_event, emit_status, record_auxiliary_usage_event,
+        record_completed_model_turn,
     },
     context_frame,
     guidance::{GuidanceQueue, guidance_trace_names},
@@ -392,6 +393,23 @@ struct ModelTurnState {
     retry_count: u32,
     stream_retry_count: u32,
     overflow_checkpoint_attempted: bool,
+    empty_replies: u32,
+}
+
+/// Times one request is sent again when its reply holds nothing at all.
+const EMPTY_REPLY_LIMIT: u32 = 2;
+
+fn is_empty_reply(response: &CompletionResponse) -> bool {
+    response.stop_reason == mimir_types::StopReason::EndTurn
+        && response
+            .message
+            .content_blocks()
+            .iter()
+            .all(|block| match block {
+                mimir_types::ContentBlock::Text { text, .. } => text.trim().is_empty(),
+                mimir_types::ContentBlock::Thinking { thinking, .. } => thinking.trim().is_empty(),
+                _ => false,
+            })
 }
 
 impl ModelTurnState {
@@ -585,6 +603,7 @@ async fn prepare_model_turn(
         retry_count: 0,
         stream_retry_count: 0,
         overflow_checkpoint_attempted: false,
+        empty_replies: 0,
     };
 
     let before_checkpoint_tokens = request_input_tokens(&state.request_bundle, &state.analysis);
@@ -751,6 +770,14 @@ async fn advance_model_turn(
     )
     .await?
     {
+        ModelAttemptOutcome::Complete(response)
+            if is_empty_reply(&response) && state.empty_replies < EMPTY_REPLY_LIMIT =>
+        {
+            // The same request again: it is still in the server's prompt cache.
+            state.empty_replies += 1;
+            record_auxiliary_usage_event(agent, event_tx, &response.usage).await;
+            Ok(None)
+        }
         ModelAttemptOutcome::Complete(mut response) => {
             attach_request_token_anchor(&mut response, &state.request_bundle, &state.analysis);
             attach_prompt_cache_key(&mut response, &state.request_bundle.request);

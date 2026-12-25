@@ -120,6 +120,71 @@ fn reply(blocks: Vec<Vec<StreamEvent>>, stop_reason: StopReason) -> Vec<StreamEv
 }
 
 #[tokio::test]
+async fn a_thought_alone_goes_on_and_stays_in_the_history() {
+    let provider = ReplyScriptProvider::new([
+        reply(vec![thought("I should read the file.")], StopReason::EndTurn),
+        reply(vec![answer("The file is empty.")], StopReason::EndTurn),
+    ]);
+    let captured = provider.clone();
+    let agent = Agent::builder().provider(provider).build().unwrap();
+
+    let output = run_agent(&agent, RunInput::new("What is in the file?"))
+        .await
+        .unwrap();
+
+    assert_eq!(output.text(), "The file is empty.");
+    let requests = captured.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        crate::runner::retained_context::text(&requests[1]).contains("held only reasoning")
+    );
+    assert!(requests[1].messages.iter().any(|message| {
+        message.content_blocks().iter().any(|block| {
+            matches!(block, mimir_types::ContentBlock::Thinking { thinking, .. }
+                if thinking == "I should read the file.")
+        })
+    }));
+}
+
+#[tokio::test]
+async fn an_empty_reply_is_asked_again_unchanged_at_most_twice() {
+    for empties in [1, 5] {
+        let replies = (0..empties)
+            .map(|_| reply(Vec::new(), StopReason::EndTurn))
+            .chain([reply(vec![answer("Hi.")], StopReason::EndTurn)]);
+        let provider = ReplyScriptProvider::new(replies);
+        let captured = provider.clone();
+        let agent = Agent::builder().provider(provider).build().unwrap();
+
+        let output = run_agent(&agent, RunInput::new("Hello")).await.unwrap();
+
+        let requests = captured.requests();
+        assert_eq!(output.text(), if empties == 1 { "Hi." } else { "" });
+        assert_eq!(requests.len(), if empties == 1 { 2 } else { 3 });
+        assert!(requests.iter().all(|request| request.messages == requests[0].messages));
+    }
+}
+
+#[tokio::test]
+async fn thoughts_alone_end_the_run_after_two_in_a_row() {
+    let provider = ReplyScriptProvider::new(
+        (0..3).map(|_| reply(vec![thought("Hm.")], StopReason::EndTurn)),
+    );
+    let captured = provider.clone();
+    let agent = Agent::builder().provider(provider).build().unwrap();
+
+    run_agent(&agent, RunInput::new("Hello")).await.unwrap();
+
+    let requests = captured.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests
+            .iter()
+            .all(|request| !matches!(request.messages.last(), Some(Message::Assistant(_))))
+    );
+}
+
+#[tokio::test]
 async fn after_a_cut_thought_the_hint_to_go_on_is_repeated() {
     let mut replies = (0..3)
         .map(|_| reply(vec![thought("First I")], StopReason::MaxTokens))

@@ -50,6 +50,7 @@ pub enum RequestGuidance {
     RepeatedToolErrors,
     MaxTokenContinuation,
     TextToolCall,
+    BareThought,
     StatusReminder,
 
     AcceptancePacks {
@@ -69,6 +70,7 @@ impl RequestGuidance {
             Self::RepeatedToolErrors => "repeated_tool_errors",
             Self::MaxTokenContinuation => "max_token_continuation",
             Self::TextToolCall => "text_tool_call",
+            Self::BareThought => "bare_thought",
             Self::StatusReminder => "status_reminder",
 
             Self::AcceptancePacks { .. } => "acceptance_packs",
@@ -89,6 +91,7 @@ impl RequestGuidance {
             Self::RepeatedToolErrors
             | Self::MaxTokenContinuation
             | Self::TextToolCall
+            | Self::BareThought
             | Self::StatusReminder
             | Self::PlanIntent(_)
             | Self::Custom(_) => REQUEST_LOCAL_GUIDANCE,
@@ -105,6 +108,7 @@ impl RequestGuidance {
             }
             Self::MaxTokenContinuation => "Continue from exactly where you stopped.".to_string(),
             Self::TextToolCall => "Your last message wrote a tool call as text, so nothing ran. Call tools through the tool-calling interface; text is shown to the user as your answer.".to_string(),
+            Self::BareThought => "Your last reply held only reasoning: nothing ran and the user saw nothing. Continue the task and reason further if needed.".to_string(),
             Self::StatusReminder => "If additional work already remains and this non-trivial task has no stable work-status snapshot, or its active milestone has actually changed, refresh the complete snapshot with `update_status` before continuing. If the work is otherwise complete or the current snapshot remains accurate, finish or continue normally without calling it. Never replace an otherwise-ready final response with a status-only tool call.".to_string(),
 
             Self::AcceptancePacks { text, .. } | Self::PlanIntent(text) | Self::Custom(text) => text.clone(),

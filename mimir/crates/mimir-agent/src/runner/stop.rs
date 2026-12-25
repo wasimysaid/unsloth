@@ -6,11 +6,15 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
+use mimir_types::ContentBlock;
+
 use crate::FinishedTool;
 
 use super::guidance::GuidanceQueue;
 
 const MAX_TOKENS_RETRY_LIMIT: u32 = 3;
+/// Replies in a row holding only a thought after which the model is asked to go on.
+const BARE_THOUGHT_LIMIT: u32 = 2;
 const DOOM_LOOP_WINDOW: usize = 6;
 const DOOM_LOOP_IDENTICAL_FAILURES: usize = 3;
 // Tool inputs can contain long commands or generated JSON. Keep signatures bounded so
@@ -30,6 +34,7 @@ pub(super) struct StopPolicy {
     max_tokens_retries: u32,
     doom_loop_warned: bool,
     text_tool_call_nudged: bool,
+    bare_thoughts: u32,
 }
 
 impl StopPolicy {
@@ -37,8 +42,23 @@ impl StopPolicy {
         Self::default()
     }
 
+    /// The model called tools, so corrections count from zero again.
+    pub(super) fn tools_called(&mut self) {
+        self.bare_thoughts = 0;
+    }
+
     pub(super) fn reset_max_tokens(&mut self) {
         self.max_tokens_retries = 0;
+    }
+
+    /// Whether the model goes on after a reply that was a thought alone, rather
+    /// than the run ending without an answer.
+    pub(super) fn continue_after_bare_thought(&mut self, message: &mimir_types::Message) -> bool {
+        if !is_bare_thought(message) || self.bare_thoughts >= BARE_THOUGHT_LIMIT {
+            return false;
+        }
+        self.bare_thoughts += 1;
+        true
     }
 
     pub(super) const fn handle_end_turn() -> StopDecision {
@@ -129,6 +149,13 @@ fn is_text_tool_call(answer: &str, tool_names: &[String]) -> bool {
             .is_some_and(|name| tool_names.iter().any(|tool| tool == name))
             && (call.get("arguments").is_some() || call.get("parameters").is_some())
     })
+}
+
+fn is_bare_thought(message: &mimir_types::Message) -> bool {
+    let blocks = message.content_blocks();
+    !message.has_tool_call()
+        && !blocks.iter().any(|block| matches!(block, ContentBlock::Text { text, .. } if !text.trim().is_empty()))
+        && blocks.iter().any(|block| matches!(block, ContentBlock::Thinking { thinking, .. } if !thinking.trim().is_empty()))
 }
 
 fn failed_invocation_key(tool_call: &FinishedTool) -> Option<String> {

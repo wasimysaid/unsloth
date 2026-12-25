@@ -29,6 +29,10 @@ impl GuidanceQueue {
         self.push(RequestGuidance::TextToolCall);
     }
 
+    pub(super) fn push_bare_thought(&mut self) {
+        self.push(RequestGuidance::BareThought);
+    }
+
     pub(super) fn push_status_reminder(&mut self) {
         self.push(RequestGuidance::StatusReminder);
     }

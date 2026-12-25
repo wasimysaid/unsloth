@@ -1126,11 +1126,24 @@ async fn handle_stop_reason_base(
                 state.guidance.push_text_tool_call();
                 return Ok(TurnAction::ContinueImmediately);
             }
-            let Some(task) = agent
+            let task = agent
                 .runtime
                 .tool_extensions
-                .get::<mimir_types::GoalContext>()
-            else {
+                .get::<mimir_types::GoalContext>();
+            // An active goal starts another round by itself.
+            let goal_active = task
+                .as_ref()
+                .and_then(|task| task.controller.snapshot())
+                .is_some_and(|record| record.phase == mimir_types::GoalPhase::Active);
+            if !goal_active
+                && state
+                    .stop_policy
+                    .continue_after_bare_thought(&response.message)
+            {
+                state.guidance.push_bare_thought();
+                return Ok(TurnAction::ContinueImmediately);
+            }
+            let Some(task) = task else {
                 return Ok(stop_decision_action(StopPolicy::handle_end_turn()));
             };
             let Some(record) = task.controller.snapshot() else {
@@ -1244,6 +1257,7 @@ async fn run_tool_calls(
     execution: &ExecutionController,
     cut_last_call: bool,
 ) -> Result<TurnAction> {
+    state.stop_policy.tools_called();
 
     let first_new_tool_call = state.tool_calls.len();
     tool_pipeline::execute_tool_calls(
