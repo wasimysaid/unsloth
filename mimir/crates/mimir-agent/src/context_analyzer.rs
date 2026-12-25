@@ -29,7 +29,7 @@ pub(crate) const fn context_safety_tokens(context_window: u64) -> u64 {
 }
 
 /// Identity of the local estimator used by persisted request-token anchors.
-pub const LOCAL_TOKEN_ACCOUNTING: &str = "mimir_chars4_images8192_v1";
+pub const LOCAL_TOKEN_ACCOUNTING: &str = "mimir_chars4_digits1_images8192_v2";
 
 // ─── Context analysis ────────────────────────────────────────────────────────
 
@@ -132,9 +132,14 @@ fn reconcile_prompt_tokens_from_anchor(
 
 // ─── Analysis ────────────────────────────────────────────────────────────────
 
-fn estimate_tokens(text: &str) -> u64 {
-    let len = u64::try_from(text.len()).unwrap_or(u64::MAX);
-    len.div_ceil(APPROX_CHARS_PER_TOKEN)
+/// Many tokenizers give every digit its own token, so a table of numbers or a
+/// log has about two characters a token, not four.
+pub(crate) fn estimate_tokens(text: &str) -> u64 {
+    let digits = text.bytes().filter(u8::is_ascii_digit).count();
+    let count = |bytes: usize| u64::try_from(bytes).unwrap_or(u64::MAX);
+    count(text.len() - digits)
+        .div_ceil(APPROX_CHARS_PER_TOKEN)
+        .saturating_add(count(digits))
 }
 
 /// Analyze context window usage by category.
@@ -223,6 +228,13 @@ fn estimate_content_block_tokens(block: &ContentBlock) -> u64 {
 mod tests {
     use super::*;
     use crate::history_compression::{checkpoint_input_pressure, keeps_half_output_room};
+
+    #[test]
+    fn every_digit_counts_as_a_token() {
+        assert_eq!(estimate_tokens("four words of text.."), 5);
+        // Tokenizers with one token a digit count 16.
+        assert_eq!(estimate_tokens("2025-04-01,12.50"), 13);
+    }
 
     #[test]
     fn text_denser_than_the_estimate_is_counted_as_dense() {

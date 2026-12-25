@@ -525,7 +525,7 @@ async fn fit_assembled_request(
             Ok(Some(compaction)) => Some(compaction),
             Ok(None) | Err(_) => tool_output::clear_oldest_tool_output_for_pressure(
                 &mut request_bundle.request.messages,
-                required_chars,
+                required_tokens.saturating_add(4),
             ),
         };
         let Some(compaction) = compaction else {
