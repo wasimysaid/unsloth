@@ -41,6 +41,11 @@ pub(super) fn request_input_tokens(
         analysis.total_tokens,
         &request_bundle.model_selection.provider_id,
         &request_bundle.model_selection.model.id,
+        request_bundle
+            .model_selection
+            .model
+            .context_window
+            .unwrap_or_default(),
     )
     .used_prompt_tokens
 }
@@ -162,18 +167,24 @@ async fn activate_request_frame(
         .map_err(MimirError::Provider)?;
 
     request::finalize_effective_model_request(agent, request_bundle);
-    *analysis = super::context_events::request_context_analysis(&request_bundle.request);
-
     let context_window = request_bundle
         .model_selection
         .model
         .context_window
         .unwrap_or_default();
+    *analysis =
+        super::context_events::request_context_analysis(&request_bundle.request, context_window);
+
     let prompt = crate::context_analyzer::reconcile_prompt_tokens(
         &request_bundle.request.messages,
         analysis.total_tokens,
         &request_bundle.model_selection.provider_id,
         &request_bundle.model_selection.model.id,
+        request_bundle
+            .model_selection
+            .model
+            .context_window
+            .unwrap_or_default(),
     );
     fit_request_output_budget_or_error(request_bundle, prompt.used_prompt_tokens, context_window)?;
     // Do not publish a new update when cancellation already won admission.
@@ -536,15 +547,19 @@ async fn fit_assembled_request(
             Ok(None) | Err(_) => tool_output::clear_oldest_tool_output_for_pressure(
                 &mut request_bundle.request.messages,
                 required_tokens.saturating_add(4),
+                context_window,
             ),
         };
         let Some(compaction) = compaction else {
             if tool_output::shorten_oldest_reply_for_pressure(
                 &mut request_bundle.request.messages,
                 required_tokens.saturating_add(4),
+                context_window,
             ) {
-                *analysis =
-                    super::context_events::request_context_analysis(&request_bundle.request);
+                *analysis = super::context_events::request_context_analysis(
+                    &request_bundle.request,
+                    context_window,
+                );
                 continue;
             }
             if fit_request_output_budget(request_bundle, input_tokens, context_window) {
@@ -562,7 +577,10 @@ async fn fit_assembled_request(
             SessionEvent::Tool(crate::events::ToolEvent::ResultCompacted(compaction)),
         )
         .await;
-        *analysis = super::context_events::request_context_analysis(&request_bundle.request);
+        *analysis = super::context_events::request_context_analysis(
+            &request_bundle.request,
+            context_window,
+        );
     }
 }
 
@@ -1234,17 +1252,25 @@ fn attach_request_token_anchor(
     if response.usage.input_tokens == 0 {
         return;
     }
+    let context_window = request_bundle
+        .model_selection
+        .model
+        .context_window
+        .unwrap_or_default();
     if let mimir_types::Message::Assistant(message) = &mut response.message {
         message.request_token_anchor = Some(Box::new(RequestTokenAnchor {
             provider_id: Some(request_bundle.model_selection.provider_id.clone()),
             model_id: Some(request_bundle.model_selection.model.id.clone()),
-            local_accounting: Some(crate::context_analyzer::LOCAL_TOKEN_ACCOUNTING.to_string()),
+            local_accounting: Some(
+                crate::context_analyzer::local_token_accounting(context_window).to_string(),
+            ),
             confirmed_prompt_tokens: response.usage.input_tokens,
             local_prompt_tokens: analysis.total_tokens,
             local_messages_tokens: crate::context_analyzer::analyze_context(
                 None,
                 None,
                 &request_bundle.request.messages,
+                context_window,
             )
             .total_tokens,
         }));
@@ -1303,9 +1329,11 @@ mod tests {
         assert_eq!(missing_reply_tokens(30_000, 32_768), 304);
         assert_eq!(missing_reply_tokens(125_952, 131_072), 0);
         assert!(matches!(checkpoint_cut(29_800, 32_768), ActiveCut::Pressed));
-        assert!(matches!(
-            checkpoint_cut(115_000, 131_072),
-            ActiveCut::Proactive
-        ));
+        // A large one waits for the savings floor until nothing fits.
+        assert_eq!(missing_reply_tokens(126_975, 131_072), 0);
+        for (input, proactive) in [(115_000, true), (126_975, true), (126_976, false)] {
+            let cut = checkpoint_cut(input, 131_072);
+            assert_eq!(cut == ActiveCut::Proactive, proactive);
+        }
     }
 }

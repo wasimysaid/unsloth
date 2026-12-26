@@ -64,10 +64,14 @@ pub(crate) fn bounded_issue_updates(authored: impl IntoIterator<Item = String>) 
 
 /// The room is 3/16 of the window up to this cap, and at least a tenth of the usable window.
 const CHECKPOINT_OUTPUT_ROOM_CAP: u64 = 16_384;
-/// Below this window history stays whole while the smallest useful reply fits.
-const SMALL_WINDOW: u64 = 65_536;
 
+/// A reply shorter than this cannot carry a tool call or an answer: an eighth
+/// of the window, at most 1,024 tokens. A large window starts its checkpoint
+/// long before, so there any reply goes out.
 pub(crate) const fn smallest_reply_tokens(context_window: u64) -> u64 {
+    if !crate::context_analyzer::is_small_window(context_window) {
+        return 1;
+    }
     let share = context_window / 8;
     if share < 1_024 { share } else { 1_024 }
 }
@@ -81,7 +85,13 @@ pub(crate) const fn checkpoint_input_pressure(input_tokens: u64, context_window:
         && input_tokens >= usable.saturating_sub(checkpoint_output_room(context_window))
 }
 
+/// Whether a request that is under pressure still leaves half of the output
+/// room. Below that a checkpoint is worth any saving. A large window waits for
+/// that until nothing fits.
 pub(crate) const fn keeps_half_output_room(input_tokens: u64, context_window: u64) -> bool {
+    if !crate::context_analyzer::is_small_window(context_window) {
+        return true;
+    }
     input_tokens
         .saturating_add(crate::context_analyzer::context_safety_tokens(
             context_window,
@@ -91,7 +101,10 @@ pub(crate) const fn keeps_half_output_room(input_tokens: u64, context_window: u6
 }
 
 const fn checkpoint_output_room(context_window: u64) -> u64 {
-    if context_window < SMALL_WINDOW {
+    // A small window keeps history whole while the smallest useful reply fits.
+    // Work that just fills the window needs what a checkpoint would take out,
+    // and a longer reply goes on after the checkpoint that follows it.
+    if crate::context_analyzer::is_small_window(context_window) {
         return smallest_reply_tokens(context_window);
     }
     let usable = context_window.saturating_sub(crate::context_analyzer::context_safety_tokens(
