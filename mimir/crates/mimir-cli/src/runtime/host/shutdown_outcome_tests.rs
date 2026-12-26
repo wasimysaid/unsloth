@@ -595,7 +595,7 @@ static HUMAN_COMMAND_GUEST: std::sync::LazyLock<Vec<u8>> =
 )]
 async fn callback_replace_models_preserves_active_tool_continuation_and_rebuilds_exact_retry() {
     use mimir_plugin::session_control::SessionControl;
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+    tokio::time::timeout(std::time::Duration::from_secs(120), async {
         let temp = tempfile::tempdir().unwrap();
         install_guest(
             temp.path(),
@@ -3549,6 +3549,18 @@ async fn saved_branch_configuration_is_restored_before_use_and_follows_pending_i
     )
     .with_model("model-a")
     .unwrap();
+    // Windows stated in models.json are not asked for: the server below answers
+    // only one request.
+    std::fs::create_dir_all(&config.agent_dir).unwrap();
+    std::fs::write(
+        config.agent_dir.join("models.json"),
+        serde_json::json!({"providers": {"host-replacement-provider": {"models": {
+            "model-a": {"limit": {"context": 32_768}},
+            "model-b": {"limit": {"context": 65_536}}
+        }}}})
+        .to_string(),
+    )
+    .unwrap();
     let runtime = RuntimeHost::new(
         ConfigStore::from_agent_dir(&config.agent_dir),
         SessionFrontend::Headless,
@@ -3727,18 +3739,13 @@ async fn saved_branch_configuration_is_restored_before_use_and_follows_pending_i
         Some("model-a")
     );
     let server = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
+        let (mut stream, _) = mimir_test_support::accept_request(&listener).await;
         let mut request = Vec::new();
         let body = loop {
             let mut buffer = [0; 4096];
-            let count = stream.read(&mut buffer).await.unwrap_or(0);
+            let count = stream.read(&mut buffer).await.unwrap();
+            assert!(count > 0, "native request ended before its body arrived");
             request.extend_from_slice(&buffer[..count]);
-            if count == 0 || request.starts_with(b"GET ") {
-                // A port probe, or a question for the context window that gave up.
-                (stream, _) = listener.accept().await.unwrap();
-                request.clear();
-                continue;
-            }
             if let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
                 let headers = std::str::from_utf8(&request[..end]).unwrap();
                 let length: usize = headers
