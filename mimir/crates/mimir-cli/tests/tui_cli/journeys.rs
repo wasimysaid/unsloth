@@ -334,6 +334,20 @@ fn a_server_that_loads_again_is_waited_for_and_the_wait_can_be_stopped() {
 }
 
 #[test]
+fn a_headless_run_in_a_terminal_names_its_steps() {
+    let provider = ProviderServer::start();
+    let sandbox = ProcessSandbox::offline(provider.base_url());
+    let run = PtyProcess::spawn(&sandbox, &["run", "--no-approve", "List it"], 34, 110);
+    let request = provider.request();
+    run.wait_for_screen("Working with");
+    request.tool("call_ls", "shell", &json!({"command": "echo STEP_ONE"}));
+    let request = provider.request();
+    run.wait_for_screen("shell echo STEP_ONE");
+    request.text("RUN_DONE");
+    assert!(run.finish().contains("RUN_DONE"));
+}
+
+#[test]
 fn a_failed_headless_run_reports_on_stderr_what_to_do() {
     let provider = ProviderServer::start();
     let sandbox = ProcessSandbox::offline(provider.base_url());

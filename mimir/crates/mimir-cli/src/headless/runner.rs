@@ -4,7 +4,7 @@
 
 use std::{
     future::Future,
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::Path,
 };
 
@@ -516,6 +516,55 @@ pub(super) struct RunOutput<'a> {
     printed_messages: std::collections::HashSet<String>,
     started: bool,
     displayed: bool,
+    /// Set when a person watches: stderr is a terminal, stdout holds only the answer.
+    progress: Option<Progress>,
+}
+
+#[derive(Debug, Default)]
+struct Progress {
+    told_loading: bool,
+}
+
+impl Progress {
+    /// One line per step of a run, so a slow model does not look stuck.
+    fn write(&mut self, event: &SessionEvent) {
+        match event {
+            SessionEvent::Tool(mimir_agent::events::ToolEvent::Started { name, input, .. }) => {
+                let detail = ["command", "path", "paths", "pattern", "query", "url"]
+                    .iter()
+                    .find_map(|key| {
+                        let value = input.get(key)?;
+                        value.get(0).unwrap_or(value).as_str()
+                    })
+                    .and_then(|text| text.lines().next())
+                    .unwrap_or_default();
+                let detail: String = detail.chars().take(100).collect();
+                eprintln!("  {name} {detail}");
+            }
+            SessionEvent::Run(mimir_agent::RunEvent::ModelRetryScheduled(retry))
+                if crate::llm::advice::is_loading(&retry.reason) =>
+            {
+                if !std::mem::replace(&mut self.told_loading, true) {
+                    eprintln!("  The server is loading its model");
+                }
+            }
+            SessionEvent::Run(mimir_agent::RunEvent::ModelRetryScheduled(retry)) => {
+                eprintln!(
+                    "  No answer ({}/{}), asking again in {} s: {}",
+                    retry.attempt,
+                    retry.max_attempts,
+                    retry.delay.as_secs().max(1),
+                    retry.reason
+                );
+            }
+            SessionEvent::Context(mimir_agent::events::ContextEvent::Checkpoint(checkpoint))
+                if checkpoint.phase == mimir_agent::HistoryCheckpointPhase::Running =>
+            {
+                eprintln!("  Compressing older messages to make room");
+            }
+            _ => {}
+        }
+    }
 }
 
 impl<'a> RunOutput<'a> {
@@ -534,6 +583,8 @@ impl<'a> RunOutput<'a> {
             printed_messages: std::collections::HashSet::new(),
             started: false,
             displayed: false,
+            progress: (format == OutputFormat::Text && io::stderr().is_terminal())
+                .then(Progress::default),
         }
     }
 
@@ -562,6 +613,9 @@ impl<'a> RunOutput<'a> {
                     self.write_committed_message(entry_id, &projection, &mut io::stdout().lock())?;
                 }
 
+                if let Some(progress) = &mut self.progress {
+                    progress.write(&event);
+                }
                 state.observe_event(&event, self.mode, plan);
                 self.write_event(&event, state)?;
                 if matches!(
@@ -573,6 +627,9 @@ impl<'a> RunOutput<'a> {
             }
             SessionUpdate::Started(_) => {
                 if !self.started {
+                    if self.progress.is_some() {
+                        eprintln!("Working with {}", self.connection.display_label());
+                    }
                     self.write_start()?;
                     self.started = true;
                 }
