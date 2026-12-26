@@ -263,13 +263,13 @@ pub(in crate::runner) async fn project_tool_output_with_runtime(
         if raw.chars().count() <= MAX_MODEL_TEXT_CHARS {
             return unchanged_projection(raw, retention);
         }
-        return match write_raw_output_artifact_with_runtime(runtime, raw).await {
+        return match write_raw_output_artifact_with_runtime(runtime, raw, true).await {
             Some(artifact) => exact_recoverable_projection(raw, artifact, retention),
             None => unchanged_projection(raw, retention),
         };
     }
     if let Some(full) = result.full_output.as_deref()
-        && let Some(artifact) = write_raw_output_artifact_with_runtime(runtime, full).await
+        && let Some(artifact) = write_raw_output_artifact_with_runtime(runtime, full, false).await
     {
         return shortened_by_tool_projection(raw, full, artifact, retention);
     }
@@ -277,7 +277,8 @@ pub(in crate::runner) async fn project_tool_output_with_runtime(
         return unchanged_projection(raw, retention);
     }
 
-    let Some(written_artifact) = write_raw_output_artifact_with_runtime(runtime, raw).await else {
+    let Some(written_artifact) = write_raw_output_artifact_with_runtime(runtime, raw, true).await
+    else {
         return unavailable_artifact_projection(raw.to_string(), Vec::new(), retention);
     };
     let hint = artifact_hint(&written_artifact);
