@@ -119,6 +119,30 @@ fn a_model_that_reads_a_long_prompt_is_waited_for() {
 }
 
 #[test]
+fn unfinished_tasks_do_not_stay_in_progress_after_the_turn() {
+    let provider = ProviderServer::start();
+    let sandbox = ProcessSandbox::offline(provider.base_url());
+    let mut tui = PtyProcess::spawn(&sandbox, &["--no-approve"], 34, 110);
+    tui.wait_for_screen("offline");
+    tui.type_text("Two steps");
+    tui.send(ENTER);
+    provider.request().tool(
+        "call_status",
+        "update_status",
+        &json!({"items": [
+            {"step": "Read it", "active_form": "Reading it", "status": "in_progress"},
+            {"step": "Write it", "active_form": "Writing it", "status": "pending"},
+        ]}),
+    );
+    provider.request().text("STOPPED_EARLY");
+    let screen = tui.wait_until(
+        |screen| screen.contains("STOPPED_EARLY") && !screen.contains("in progress"),
+        "the task list to settle with the turn",
+    );
+    assert!(screen.contains("2 of 2 tasks left open"), "{screen}");
+}
+
+#[test]
 fn help_and_new_say_what_they_did() {
     let provider = ProviderServer::start();
     let sandbox = ProcessSandbox::offline(provider.base_url());

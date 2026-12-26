@@ -349,6 +349,9 @@ impl AppState {
             .update_cumulative_usage_from_usage(&projection.usage);
         if history_replaced {
             self.status = StatusState::from_items(status_items.unwrap_or_default());
+            if !self.view.is_streaming {
+                self.status.leave_open();
+            }
         } else if let Some(status_items) = status_items {
             self.status.set_items(
                 status_items,

@@ -34,6 +34,8 @@ pub struct StatusState {
     items: Vec<StatusItem>,
     parent_execution_active: bool,
     active_task: Option<ActiveTaskMeasurement>,
+    /// The last turn ended before these tasks did.
+    left_open: bool,
 }
 
 impl StatusState {
@@ -60,6 +62,8 @@ impl StatusState {
             self.refresh_active_task(input_tokens, output_tokens, now);
         } else {
             self.active_task = None;
+            // The session's state is applied once more after the turn.
+            self.leave_open();
         }
     }
 
@@ -69,6 +73,7 @@ impl StatusState {
 
     fn begin_parent_execution_at(&mut self, input_tokens: u64, output_tokens: u64, now: Instant) {
         self.parent_execution_active = true;
+        self.left_open = false;
         self.active_task = None;
         self.refresh_active_task(input_tokens, output_tokens, now);
     }
@@ -76,6 +81,27 @@ impl StatusState {
     pub fn end_parent_execution(&mut self) {
         self.parent_execution_active = false;
         self.active_task = None;
+        self.leave_open();
+    }
+
+    pub(crate) fn leave_open(&mut self) {
+        self.left_open = self.open_count() > 0;
+    }
+
+    pub(crate) const fn is_left_open(&self) -> bool {
+        self.left_open
+    }
+
+    pub(crate) fn open_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item.status,
+                    StatusItemStatus::Pending | StatusItemStatus::InProgress
+                )
+            })
+            .count()
     }
 
     pub(crate) fn active_task_metrics(
@@ -148,6 +174,9 @@ impl StatusState {
             return 0;
         }
 
+        if self.left_open {
+            return 1;
+        }
         let desired = self.total_count().saturating_add(1);
         u16::try_from(desired).unwrap_or(u16::MAX).min(max_height)
     }
