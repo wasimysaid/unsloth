@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-//! Exact lines of folded tool results, chosen anew from the saved originals at
-//! every checkpoint, so nothing here is a copy of an earlier checkpoint.
+//! Lines of folded tool results, chosen from the saved originals at each checkpoint, never from an earlier one.
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,15 +19,13 @@ const SOURCE_CHARS: usize = 160;
 const LINES_PER_RESULT: usize = 8;
 /// A request word in more than this share of the lines tells none apart.
 const COMMON_SHARE: usize = 4;
-/// A line that more files or commands show is a standing phrase. One that fewer
-/// show is quoted once, from the newest.
+/// A line shown by more files or commands than this is a standing phrase.
 const COMMON_SOURCES: usize = 2;
 /// From this many lines of one shape on they are rows of a table or a log.
 const ROWS_ALIKE: usize = 5;
 
 struct Folded {
     source: String,
-    /// The place of its first call in the list, and how many there were.
     first: usize,
     times: usize,
     shown: bool,
@@ -57,9 +54,7 @@ fn evidence_budget(context_window: u64) -> usize {
         .map_or(MAX_EVIDENCE_CHARS, |chars| chars.min(MAX_EVIDENCE_CHARS))
 }
 
-/// Lists the calls so far, with lines of every result that `kept` no longer
-/// shows. A call keeps its place and gets a count when it is made again: with
-/// neither, two checkpoints read alike and the model goes in circles.
+/// Repeated calls keep their place and get a count; without both the model goes in circles.
 pub(super) fn render_evidence(
     originals: &[SessionDisplayEntry],
     kept: &[Message],
@@ -96,9 +91,7 @@ pub(super) fn render_evidence(
     format!("\n## {EVIDENCE_HEADING}\n{EVIDENCE_NOTE}{output}")
 }
 
-/// How many lines of each result are gone: without it the rows still shown were
-/// taken for all of them. A few are not worth a line. Quoted lines take the room
-/// first, then the newest results.
+/// Without these counts the model took the rows still shown for all of them.
 fn missing_lines(folded: &[Folded], chosen: &[Option<Vec<usize>>], budget: usize) -> Vec<String> {
     let used = folded
         .iter()
@@ -133,7 +126,6 @@ fn folded_results(originals: &[SessionDisplayEntry], kept: &[Message]) -> Vec<Fo
         .iter()
         .filter_map(|message| Some(message.as_tool_result()?.tool_call_id.as_str()))
         .collect::<HashSet<_>>();
-    // An accepted plan starts over on purpose.
     let start = originals
         .iter()
         .rposition(|entry| {
@@ -162,7 +154,6 @@ fn folded_results(originals: &[SessionDisplayEntry], kept: &[Message]) -> Vec<Fo
         }
         let shown = kept.contains(result.tool_call_id.as_str());
         if result.tool_name == mimir_tools::tool_names::UPDATE_STATUS {
-            // The checkpoint carries the newest status itself.
             continue;
         }
         let mut push = |subject: &str, path: Option<&str>, lines: Vec<String>| {
@@ -170,7 +161,6 @@ fn folded_results(originals: &[SessionDisplayEntry], kept: &[Message]) -> Vec<Fo
                 &format!("{}: {}", result.tool_name, one_line(subject)),
                 SOURCE_CHARS,
             );
-            // The newest result of the same call replaces the older ones.
             let earlier = folded
                 .iter()
                 .position(|earlier| earlier.source == source)
@@ -222,7 +212,6 @@ fn folded_results(originals: &[SessionDisplayEntry], kept: &[Message]) -> Vec<Fo
     folded
 }
 
-/// The rows of one file in a read that can show several, without its notices.
 fn file_section<'a>(text: &'a str, path: &str) -> impl Iterator<Item = &'a str> {
     let marker = format!("--- {path} ---");
     text.lines()
@@ -240,11 +229,7 @@ fn kept_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// The chosen lines per result, `None` when its name does not fit. Results are
-/// named first, newest first, in at most half of the room. Then the results
-/// take turns: lines that share words with the user's requests, best first, the
-/// first and the last line, and at the end asked rows of a table, whose rows
-/// all read alike.
+/// Results are named newest first in at most half of the room, then take turns quoting lines.
 fn choose_lines(
     folded: &[Folded],
     requests: &[String],
@@ -271,7 +256,6 @@ fn choose_lines(
         .flat_map(|text| words(text))
         .collect::<HashSet<_>>();
     let mut uses = HashMap::<String, usize>::new();
-    // The newest result with a line, and the files or commands that show it.
     let mut holders = HashMap::<&str, (usize, HashSet<&str>)>::new();
     let mut total = 0usize;
     let shared = folded
@@ -362,7 +346,6 @@ fn choose_lines(
     chosen
 }
 
-/// A line with every word as `a` and everything with a digit as `0`.
 fn shape(line: &str) -> String {
     let mut shape = String::new();
     let mut chars = line.chars().peekable();
@@ -380,8 +363,6 @@ fn shape(line: &str) -> String {
     shape
 }
 
-/// Distinct lower-case words and numbers; scripts without spaces give pairs of
-/// characters.
 fn words(text: &str) -> HashSet<String> {
     let mut found = HashSet::new();
     for run in text.split(|ch: char| !ch.is_alphanumeric()) {
@@ -574,7 +555,6 @@ pub(super) mod tests {
         let notice = format!("  [{} more lines, no longer shown]\n", 61 - quoted);
         assert_eq!(text.matches("no longer shown]").count(), 1, "{text}");
         assert!(text.contains(&notice), "{notice} in {text}");
-        // Quoted lines and names take the room first.
         let text = render_evidence(&reports(40), &[], &asked, 8_192);
         assert!(text.contains("The code of report 39 is"), "{text}");
         assert!(text.chars().count() <= evidence_budget(8_192) + 400);

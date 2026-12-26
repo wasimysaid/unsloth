@@ -12,25 +12,16 @@ use std::{
 
 use super::auth::ResolvedAuth;
 
-/// API wire format used by a provider or model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ApiFormat {
-    /// Anthropic Messages API.
     AnthropicMessages,
-    /// OpenAI Chat Completions `/chat/completions` API.
     OpenAiChatCompletions,
-    /// OpenAI Responses API.
     OpenAiResponses,
     /// Responses API through ChatGPT OAuth.
     ChatGptResponses,
-    /// Google Generative AI API.
     GoogleGenerativeAi,
 }
 
-/// Normalizes an OpenAI Chat Completions base URL to its `/v1` root.
-///
-/// # Errors
-/// Returns a configuration error when `raw` is empty.
 pub fn normalize_openai_chat_base_url(raw: &str) -> Result<String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -45,7 +36,6 @@ pub fn normalize_openai_chat_base_url(raw: &str) -> Result<String> {
 }
 
 impl ApiFormat {
-    /// Returns the config spelling for this API format.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -58,7 +48,6 @@ impl ApiFormat {
         }
     }
 
-    /// Parses a config API format.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim() {
@@ -72,7 +61,6 @@ impl ApiFormat {
         }
     }
 
-    /// Returns the prompt-cache policy for this API format.
     #[must_use]
     pub const fn default_cache_hint_policy(self) -> ProviderCacheHintPolicy {
         match self {
@@ -86,17 +74,13 @@ impl ApiFormat {
     }
 }
 
-/// Credential material accepted by a provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CredentialKind {
-    /// Provider authenticates with an API key.
     ApiKey,
-    /// Provider authenticates with OAuth access and refresh tokens.
     OAuth,
 }
 
 impl CredentialKind {
-    /// Returns the config spelling for this credential kind.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -105,7 +89,6 @@ impl CredentialKind {
         }
     }
 
-    /// Parses a config credential kind.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim() {
@@ -116,19 +99,15 @@ impl CredentialKind {
     }
 }
 
-/// Whether a provider may be used without credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuthRequirement {
-    /// Credentials are required.
     Required,
-    /// Credentials are used when available.
     Optional,
     /// No credentials are sent.
     None,
 }
 
 impl AuthRequirement {
-    /// Returns the config spelling for this auth requirement.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -138,7 +117,6 @@ impl AuthRequirement {
         }
     }
 
-    /// Parses a config auth requirement.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim() {
@@ -150,12 +128,9 @@ impl AuthRequirement {
     }
 }
 
-/// Provider header metadata.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HeaderSpec {
-    /// Header name.
     pub name: String,
-    /// Header value.
     pub value: String,
 }
 
@@ -168,21 +143,14 @@ impl Debug for HeaderSpec {
     }
 }
 
-/// Canonical Mimir reasoning effort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReasoningEffort {
-    /// Disable explicit provider reasoning when the model supports it.
     Off,
-    /// Minimal effort reasoning.
     Minimal,
-    /// Low effort reasoning.
     Low,
-    /// Medium effort reasoning.
     Medium,
-    /// High effort reasoning.
     High,
-    /// Maximum effort reasoning.
     XHigh,
     /// Provider-native maximum reasoning above extra high.
     Max,
@@ -200,46 +168,34 @@ impl ReasoningEffort {
     ];
 }
 
-/// Explicit provider value for a reasoning level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThinkingLevelValue {
-    /// Use this provider label.
     Label(String),
-    /// A numeric effort value; serialized as a JSON number, never a string.
+    /// Serialized as a JSON number, never a string.
     Number(serde_json::Number),
-    /// A token budget for an endpoint with a native budget encoding.
+    /// Token budget for an endpoint with a native budget encoding.
     Budget(u32),
 }
 
 impl ThinkingLevelValue {
-    /// Creates a provider label override.
     #[must_use]
     pub fn label(value: impl Into<String>) -> Self {
         Self::Label(value.into())
     }
 }
 
-/// Per-effort reasoning labels for a provider API.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThinkingLevelMap {
-    /// Provider label for disabled reasoning, when supported.
     pub off: Option<ThinkingLevelValue>,
-    /// Provider label for minimal effort, when supported.
     pub minimal: Option<ThinkingLevelValue>,
-    /// Provider label for low effort, when supported.
     pub low: Option<ThinkingLevelValue>,
-    /// Provider label for medium effort, when supported.
     pub medium: Option<ThinkingLevelValue>,
-    /// Provider label for high effort, when supported.
     pub high: Option<ThinkingLevelValue>,
-    /// Provider label for maximum effort, when supported.
     pub xhigh: Option<ThinkingLevelValue>,
-    /// Provider label for native maximum effort, when supported.
     pub max: Option<ThinkingLevelValue>,
 }
 
 impl ThinkingLevelMap {
-    /// Creates a map from optional provider labels.
     #[must_use]
     pub fn new(
         off: Option<ThinkingLevelValue>,
@@ -261,7 +217,6 @@ impl ThinkingLevelMap {
         }
     }
 
-    /// Creates a map where all provider labels match Mimir labels.
     #[must_use]
     pub fn canonical() -> Self {
         Self::new(
@@ -275,7 +230,6 @@ impl ThinkingLevelMap {
         )
     }
 
-    /// Creates a map from provider effort labels.
     #[must_use]
     pub fn from_effort_values<'value>(values: impl IntoIterator<Item = &'value str>) -> Self {
         let values = values
@@ -294,7 +248,6 @@ impl ThinkingLevelMap {
         )
     }
 
-    /// Returns the exact declared effort value. Token budgets are separate controls.
     #[must_use]
     pub fn map(&self, effort: ReasoningEffort) -> Option<serde_json::Value> {
         match self.configured_value(effort)? {
@@ -304,7 +257,6 @@ impl ThinkingLevelMap {
         }
     }
 
-    /// Returns the exact declared token budget, without converting it to an effort label.
     #[must_use]
     pub fn budget(&self, effort: ReasoningEffort) -> Option<u32> {
         match self.configured_value(effort)? {
@@ -313,7 +265,7 @@ impl ThinkingLevelMap {
         }
     }
 
-    /// Returns whether this effort exposes a distinct, explicitly declared control.
+    /// Also false when a lower effort declares the same value.
     #[must_use]
     pub fn supports_effort(&self, effort: ReasoningEffort) -> bool {
         let Some(value) = self.configured_value(effort) else {
@@ -349,41 +301,26 @@ fn effort_value(values: &[&str], candidates: &[&str]) -> Option<ThinkingLevelVal
         .map(|candidate| ThinkingLevelValue::label(*candidate))
 }
 
-/// A model supported by a provider.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelSpec {
-    /// Provider-local model ID.
     pub id: String,
-    /// Optional display name.
     pub name: Option<String>,
-    /// Optional provider API model ID when this row is a catalog alias.
+    /// Upstream model ID when this row is a catalog alias.
     pub api_model_id: Option<String>,
-    /// Resolved catalog identity, independent of the upstream request ID.
     pub catalog_model_id: Option<String>,
-    /// Optional API-format override.
     pub api_format: Option<ApiFormat>,
-    /// Context window in tokens.
     pub context_window: Option<u64>,
-    /// Maximum output tokens.
     pub max_output_tokens: Option<u32>,
-    /// Input modalities when declared by metadata or configuration.
     pub input_modalities: Option<Vec<String>>,
-    /// Provider capabilities for this model.
     pub capabilities: ProviderCapabilities,
-    /// Provider-specific thinking effort label map.
     pub thinking_level_map: Option<ThinkingLevelMap>,
-    /// Whether this model uses a boolean provider thinking toggle.
     pub thinking_toggle: bool,
-    /// Declared default for optional historical thinking preservation.
     pub preserve_thinking_default: Option<bool>,
-    /// Static headers sent only when this model is selected.
     pub headers: Vec<HeaderSpec>,
-    /// Static OpenAI-compatible request body parameters.
     pub body_params: serde_json::Map<String, serde_json::Value>,
 }
 
 impl ModelSpec {
-    /// Creates a model spec with conservative default capabilities.
     #[must_use]
     pub fn new(id: impl Into<String>) -> Self {
         Self {
@@ -411,52 +348,37 @@ impl ModelSpec {
         }
     }
 
-    /// Returns true when the model accepts image input.
     #[must_use]
     pub fn supports_image_input(&self) -> bool {
         self.capabilities.vision
     }
 
-    /// Returns the configured maximum output tokens.
     #[must_use]
     pub const fn max_output_tokens(&self) -> Option<u32> {
         self.max_output_tokens
     }
 }
 
-/// A provider supported by the registry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderSpec {
-    /// Stable provider ID.
     pub id: String,
-    /// Human-readable provider name.
     pub name: String,
-    /// Base URL used by the provider API.
     pub base_url: String,
-    /// Provider-level API format.
     pub api_format: ApiFormat,
-    /// Kind of credential accepted when authentication is enabled.
     pub credential_kind: CredentialKind,
 
-    /// Authentication requirement.
     pub auth: AuthRequirement,
-    /// Environment variables checked for credentials.
     pub env_keys: Vec<String>,
-    /// Static headers sent with each request.
     pub headers: Vec<HeaderSpec>,
-    /// Safe automatic prompt-cache hints for this provider.
     pub cache_hints: ProviderCacheHintPolicy,
-    /// Whether `cache_hints` came from user config and must not follow API overrides.
+    /// User-configured `cache_hints` must not follow API overrides.
     pub cache_hints_configured: bool,
-    /// Default model ID.
     pub default_model: String,
-    /// Known models. Catalog providers list thousands of models, and settings snapshots clone
-    /// providers freely, so clones share the list; mutate it with `Arc::make_mut`.
+    /// Shared because settings snapshots clone providers; mutate with `Arc::make_mut`.
     pub models: Arc<Vec<ModelSpec>>,
 }
 
 impl ProviderSpec {
-    /// Try to read an API key from this provider's environment keys.
     #[must_use]
     pub fn api_key_from_env(&self) -> Option<String> {
         self.env_keys
@@ -470,7 +392,6 @@ impl ProviderSpec {
             })
     }
 
-    /// Whether this provider requires authentication material.
     #[must_use]
     pub const fn requires_auth(&self) -> bool {
         matches!(self.auth, AuthRequirement::Required)
@@ -495,20 +416,17 @@ impl ProviderSpec {
         })
     }
 
-    /// Gets the provider-local model spec for a model ID.
     #[must_use]
     pub fn model(&self, model: &str) -> Option<&ModelSpec> {
         let model = self.canonical_model_id(model);
         self.models.iter().find(|entry| entry.id == model)
     }
 
-    /// Gets the context window for a model.
     #[must_use]
     pub fn context_window(&self, model: &str) -> Option<u64> {
         self.model(model).and_then(|model| model.context_window)
     }
 
-    /// Returns the cache policy for an effective model API format.
     #[must_use]
     pub fn effective_cache_hints(&self, api_format: ApiFormat) -> ProviderCacheHintPolicy {
         if self.cache_hints_configured
@@ -528,33 +446,23 @@ impl ProviderSpec {
     }
 }
 
-/// Resolved provider/model metadata ready for adapter construction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedModel {
-    /// Stable provider ID.
     pub provider_id: String,
-    /// Model metadata.
     pub model: ModelSpec,
-    /// Effective API format.
     pub api_format: ApiFormat,
-    /// Effective base URL.
     pub base_url: String,
-    /// Resolved authentication material.
     pub auth: ResolvedAuth,
-    /// Static request headers.
     pub headers: Vec<HeaderSpec>,
-    /// Effective prompt-cache policy for this provider/model transport.
     pub cache_hints: ProviderCacheHintPolicy,
 }
 
 impl ResolvedModel {
-    /// Returns the provider-local model ID.
     #[must_use]
     pub fn model_id(&self) -> &str {
         &self.model.id
     }
 
-    /// Returns the provider API model ID used on the wire.
     #[must_use]
     pub fn api_model_id(&self) -> &str {
         self.model
@@ -563,51 +471,39 @@ impl ResolvedModel {
             .unwrap_or(self.model.id.as_str())
     }
 
-    /// Returns the stable provider ID.
     #[must_use]
     pub fn provider_id(&self) -> &str {
         &self.provider_id
     }
 
-    /// Returns model capabilities.
     #[must_use]
     pub const fn capabilities(&self) -> ProviderCapabilities {
         self.model.capabilities
     }
 
-    /// Returns the model context window when configured.
     #[must_use]
     pub const fn context_window(&self) -> Option<u64> {
         self.model.context_window
     }
 
-    /// Returns the model maximum output tokens when configured.
     #[must_use]
     pub const fn max_output_tokens(&self) -> Option<u32> {
         self.model.max_output_tokens
     }
 
-    /// Returns true when this model accepts image input.
     #[must_use]
     pub fn supports_image_input(&self) -> bool {
         self.model.supports_image_input()
     }
 }
 
-/// A flat row for model pickers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelRow {
-    /// Stable provider ID.
     pub provider_id: String,
-    /// Human-readable provider name.
     pub provider_name: String,
-    /// Provider-local model ID.
     pub model_id: String,
-    /// Optional display name.
     pub model_name: Option<String>,
-    /// Effective API format.
     pub api_format: ApiFormat,
-    /// Whether this is the provider default.
     pub is_default: bool,
 }
 

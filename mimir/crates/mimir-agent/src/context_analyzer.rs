@@ -2,24 +2,17 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Context analyzer: token breakdown by category.
-
 use mimir_types::{ContentBlock, Message, MessageContent, RequestTokenAnchor, ToolResultContent};
 
-// The fallback estimator uses a chars/4 heuristic when provider usage is
-// unavailable. Keep Mimir aligned so fallback estimates do not trigger
-// compaction far earlier than provider-reported usage would.
+// Fallback when provider usage is missing; a lower value would trigger compaction early.
 const APPROX_CHARS_PER_TOKEN: u64 = 4;
 
-// Provider image tokenization varies substantially. A fixed upper-biased estimate keeps context
-// pressure useful without coupling the core analyzer to provider or model naming conventions.
+// Deliberately high: provider image tokenization varies substantially.
 const CONSERVATIVE_IMAGE_TOKENS: u64 = 8_192;
 
 const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
 
-/// Reserve shared by request admission and proactive history checkpoints: a
-/// sixteenth of the window, capped so windows from 64k up keep the full reserve.
-/// New text held at most 6% of the window more than its estimate in real runs.
+/// Shared by request admission and proactive checkpoints; the cap gives windows from 64k up the full reserve.
 pub(crate) const fn context_safety_tokens(context_window: u64) -> u64 {
     let share = context_window / 16;
     if share < CONTEXT_SAFETY_TOKENS {
@@ -32,9 +25,6 @@ pub(crate) const fn context_safety_tokens(context_window: u64) -> u64 {
 /// Identity of the local estimator used by persisted request-token anchors.
 pub const LOCAL_TOKEN_ACCOUNTING: &str = "mimir_chars4_digits1_images8192_v2";
 
-// ─── Context analysis ────────────────────────────────────────────────────────
-
-/// Token count breakdown of the current context.
 #[derive(Debug, Clone, Default)]
 pub struct ContextAnalysis {
     pub system_prompt_tokens: u64,
@@ -53,7 +43,6 @@ pub struct PromptTokenUsage {
     pub provider_confirmed: bool,
 }
 
-/// Reconciles a fully assembled local prompt with a matching provider-confirmed boundary.
 #[must_use]
 pub fn reconcile_prompt_tokens(
     messages: &[Message],
@@ -73,7 +62,6 @@ pub fn reconcile_prompt_tokens(
     )
 }
 
-/// Reconciles a persisted message projection when its anchor has known local provenance.
 #[must_use]
 pub fn reconcile_projected_prompt_tokens(messages: &[Message]) -> PromptTokenUsage {
     let local_messages_tokens = analyze_context(None, None, messages).total_tokens;
@@ -107,9 +95,7 @@ fn reconcile_prompt_tokens_from_anchor(
             provider_confirmed: false,
         };
     };
-    // Text denser than the estimate stays that dense: scale what changed since
-    // by what the provider counted, so a page of numbers is not taken for half
-    // its size.
+    // Text denser than the estimate stays dense: scale the change by the provider's count.
     let counted = i128::from(anchor.confirmed_prompt_tokens);
     let estimated = i128::from(anchor.local_prompt_tokens);
     let mut delta = i128::from(local_tokens) - i128::from(anchor_tokens(anchor));
@@ -131,10 +117,7 @@ fn reconcile_prompt_tokens_from_anchor(
     }
 }
 
-// ─── Analysis ────────────────────────────────────────────────────────────────
-
-/// Many tokenizers give every digit its own token, so a table of numbers or a
-/// log has about two characters a token, not four.
+/// Many tokenizers give every digit its own token.
 pub(crate) fn estimate_tokens(text: &str) -> u64 {
     let digits = text.bytes().filter(u8::is_ascii_digit).count();
     let count = |bytes: usize| u64::try_from(bytes).unwrap_or(u64::MAX);
@@ -143,7 +126,6 @@ pub(crate) fn estimate_tokens(text: &str) -> u64 {
         .saturating_add(count(digits))
 }
 
-/// Analyze context window usage by category.
 #[must_use]
 pub fn analyze_context(
     system_prompt: Option<&str>,
@@ -223,8 +205,6 @@ fn estimate_content_block_tokens(block: &ContentBlock) -> u64 {
     }
 }
 
-// ─── Tests ───────────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,13 +213,11 @@ mod tests {
     #[test]
     fn every_digit_counts_as_a_token() {
         assert_eq!(estimate_tokens("four words of text.."), 5);
-        // Tokenizers with one token a digit count 16.
         assert_eq!(estimate_tokens("2025-04-01,12.50"), 13);
     }
 
     #[test]
     fn text_denser_than_the_estimate_is_counted_as_dense() {
-        // The provider counted twice the estimate: a page of numbers.
         let page = "7,".repeat(16_000);
         let mut answer = Message::assistant("read on");
         if let Message::Assistant(message) = &mut answer {
@@ -253,11 +231,8 @@ mod tests {
             }));
         }
         let messages = [answer, Message::tool_result("c", "read_file", page, false)];
-        // 8,000 estimated tokens came since, which are 16,000: with the old
-        // count of 24,000 the request went out and passed the 32k window.
         let used = |local| reconcile_prompt_tokens(&messages, local, "p", "m").used_prompt_tokens;
         assert_eq!(used(16_000), 32_000);
-        // What a checkpoint takes away was dense too.
         assert_eq!(used(4_000), 8_000);
         assert_eq!(used(0), 0);
         assert!(checkpoint_input_pressure(used(16_000), 32_768));
@@ -271,13 +246,10 @@ mod tests {
         for window in [65_536, 131_072, 1_048_576] {
             assert_eq!(context_safety_tokens(window), CONTEXT_SAFETY_TOKENS);
         }
-        // A small window fills up until a reply of 1,024 tokens just fits.
         for (window, input) in [(8_192, 6_656), (16_384, 14_336), (32_768, 29_696)] {
             assert!(!checkpoint_input_pressure(input - 1, window));
             assert!(checkpoint_input_pressure(input, window));
         }
-        // Pressure starts with the whole output room, and from half of it on
-        // any saving counts.
         for (window, input) in [(8_192, 7_000), (32_768, 30_000), (131_072, 118_000)] {
             assert!(checkpoint_input_pressure(input, window));
             assert!(keeps_half_output_room(input, window));

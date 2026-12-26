@@ -202,7 +202,6 @@ fn remove_root_if_present(root: &ContainedDir) -> std::io::Result<bool> {
     }
 }
 
-/// Result of one raw-artifact reachability cleanup.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArtifactCleanupOutcome {
     pub deleted: usize,
@@ -219,7 +218,6 @@ pub struct RawOutputArtifact {
     pub publication_id: String,
 }
 
-/// Deterministic shell facts retained independently from reduced prose.
 pub(crate) struct InFlightArtifact {
     _lifecycle_lock: std::fs::File,
     publications: HashSet<String>,
@@ -438,7 +436,6 @@ pub(super) fn checkpoint_artifacts_from_details(
         .unwrap_or_default()
 }
 
-/// Starts the line that names the file with the whole output.
 pub(super) const SAVED_OUTPUT_HINT: &str = "The whole output is in `";
 
 pub(super) fn runtime_artifact_hint_at_root(

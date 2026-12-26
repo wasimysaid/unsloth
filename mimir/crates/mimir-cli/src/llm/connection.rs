@@ -17,10 +17,8 @@ use mimir_types::MimirError;
 use tokio_util::sync::CancellationToken;
 
 const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(10);
-/// A server on this machine or network answers at once or is not there.
 const LOCAL_CONTEXT_TIMEOUT: Duration = Duration::from_secs(2);
-/// This machine accepts a connection at once. Windows retries a refused one
-/// for seconds, which a stopped server must not cost every start.
+/// Windows retries a refused connection for seconds, which must not delay every start.
 const LOOPBACK_CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,14 +28,12 @@ pub struct ConnectionDraft {
     models: ModelSource,
 }
 
-/// Where setup discovery takes a draft's models from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ModelSource {
-    /// The models already known for the provider, without a request.
     Known,
-    /// A live listing, falling back to known models unless authentication failed.
+    /// Falls back to known models unless authentication failed.
     LiveOrKnown,
-    /// Only a live listing, because it validates an endpoint the known models never reached.
+    /// Live only: it validates an endpoint the known models never reached.
     Live,
 }
 
@@ -212,7 +208,6 @@ impl Connection {
         format!("{}/{}", self.provider_id(), self.model())
     }
 
-    /// Only host-native selections may be reconstructed from configuration.
     /// A retired plugin descriptor must not turn into a same-named native model.
     pub(crate) fn native_selection(&self) -> Option<(&str, &str)> {
         if let ConnectionModel::Contributed { descriptor } = &self.model
@@ -365,7 +360,6 @@ pub fn configured_summary_connection<S: BuildHasher>(
             session_config,
             credentials,
         ),
-        // A hosted session can execute only registrations in its prepared catalog.
         // Resolving a hidden or withdrawn model from disk would break the primary agent build.
         crate::session::SummaryDefault::Hosted(_) => session_config
             .model_catalog
@@ -461,7 +455,6 @@ pub fn connection_for_saved_model<SAuth: BuildHasher>(
         .map(Connection::native)
 }
 
-/// Each provider's registered models with the provider that serves them.
 type ProviderModels = Vec<(
     mimir_provider::catalog::ModelDescriptor,
     Arc<dyn mimir_provider::Provider>,
@@ -501,9 +494,7 @@ pub async fn prepare_session_catalog<SAuth: BuildHasher>(
             && model_provider_is_enabled(&row.provider_id, credentials)
             && !model_is_hidden(session_config, &row.provider_id, &row.model_id)
     });
-    // Explicit selection requires valid local metadata/auth, not a reachable
-    // endpoint. Rebuild native registrations in the destination session instead
-    // of trying to reuse a source session's catalog-backed connection.
+    // Explicit selection requires valid local metadata and auth, not a reachable endpoint.
     if let Some((provider, model)) = selected
         && external_catalog.provider_owner(provider).is_none()
         && catalog.model(&format!("{provider}/{model}")).is_none()
@@ -569,8 +560,7 @@ pub async fn prepare_session_catalog<SAuth: BuildHasher>(
     Ok(registrations)
 }
 
-/// Rows of reachable native providers plus plugin catalogs. Probes unauthenticated endpoints
-/// synchronously, so it must not run on the UI thread.
+/// Probes unauthenticated endpoints synchronously, so it must not run on the UI thread.
 pub fn selectable_model_rows<SAuth: BuildHasher>(
     session_config: &crate::session::SessionConfig,
     credentials: &HashMap<String, ProviderCredential, SAuth>,
@@ -582,8 +572,7 @@ pub fn selectable_model_rows<SAuth: BuildHasher>(
     )
 }
 
-/// Rows of every authenticated native provider plus plugin catalogs, without probing endpoints.
-/// The model dialog verifies reachability separately and in the background.
+/// Does not probe endpoints; the model dialog verifies reachability in the background.
 pub fn authenticated_model_rows<SAuth: BuildHasher>(
     session_config: &crate::session::SessionConfig,
     credentials: &HashMap<String, ProviderCredential, SAuth>,
@@ -615,8 +604,7 @@ fn model_rows<SAuth: BuildHasher>(
                 && model_provider_is_enabled(&row.provider_id, credentials)
         })
         .collect::<Vec<_>>();
-    // Studio inventory is validated host metadata, not an ambient credential probe.
-    // Only prepare_session_catalog can inject its private key into the guarded factory.
+    // Only `prepare_session_catalog` can inject Studio's private key into the guarded factory.
     for row in registry
         .model_rows()
         .into_iter()
@@ -740,9 +728,7 @@ pub async fn saved_default_connection_with_discovery<S: BuildHasher>(
         .map(|connection| (Some(connection), warnings))
 }
 
-/// Reads the context window of the model a session is about to use, before the
-/// session's catalog takes the window over. Returns a notice when a local
-/// server leaves it unknown.
+/// Run before the session's catalog takes over the window; the notice means a local server left it unknown.
 pub(crate) async fn read_selected_context_window(
     store: &crate::config::ConfigStore,
     session_config: &mut crate::session::SessionConfig,
@@ -771,9 +757,7 @@ pub(crate) async fn read_selected_context_window(
     read_local_context_window(store, session_config, credentials, &provider, &model).await
 }
 
-/// Asks a local server which context window it runs the model with, unless the
-/// person set one in models.json. A server can be restarted with another window
-/// at any time, so a remembered answer is not enough.
+/// A server can restart with another window at any time, so a remembered answer is not enough.
 async fn read_local_context_window(
     store: &crate::config::ConfigStore,
     session_config: &mut crate::session::SessionConfig,
@@ -833,7 +817,6 @@ async fn read_local_context_window(
     })
 }
 
-/// Whether `base_url` names this machine or its private network.
 fn is_local_server(base_url: &str) -> bool {
     url::Url::parse(base_url).is_ok_and(|url| match url.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
@@ -843,7 +826,6 @@ fn is_local_server(base_url: &str) -> bool {
     })
 }
 
-/// Whether `base_url` names this machine and nothing there accepts connections.
 async fn loopback_refuses(base_url: &str) -> bool {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -1045,7 +1027,6 @@ mod tests {
         }
     }
 
-    /// Answers `/v1/models` with `entry` and `/props` with a 16,384 slot.
     async fn serve(entry: &'static str) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -1082,7 +1063,6 @@ mod tests {
                 32_768,
                 false,
             ),
-            // One model under another name, and a version that has only /props.
             (
                 r#"{"id":"file.gguf","owned_by":"llamacpp","meta":{"n_ctx_train":262144}}"#,
                 None,

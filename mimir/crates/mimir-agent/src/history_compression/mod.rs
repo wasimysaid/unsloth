@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Background structural history preparation and checkpoint application.
-
 mod evidence;
 mod processor;
 
@@ -64,26 +62,18 @@ pub(crate) fn bounded_issue_updates(authored: impl IntoIterator<Item = String>) 
         .collect()
 }
 
-/// Output room a turn keeps before history is checkpointed: three sixteenths
-/// of the window up to this cap, and never less than a tenth of the usable
-/// window. Below the trigger a request still gets this room plus the
-/// admission safety budget as `max_tokens`.
+/// The room is 3/16 of the window up to this cap, and at least a tenth of the usable window.
 const CHECKPOINT_OUTPUT_ROOM_CAP: u64 = 16_384;
 /// Below this window history stays whole while the smallest useful reply fits.
-/// Work that just fills the window needs what a checkpoint would take out, and
-/// a longer reply goes on after the checkpoint that follows it.
 const SMALL_WINDOW: u64 = 65_536;
 
-/// A reply shorter than this cannot carry a tool call or an answer: an eighth
-/// of the window, at most 1,024 tokens.
 pub(crate) const fn smallest_reply_tokens(context_window: u64) -> u64 {
     let share = context_window / 8;
     if share < 1_024 { share } else { 1_024 }
 }
 
 pub(crate) const fn checkpoint_input_pressure(input_tokens: u64, context_window: u64) -> bool {
-    // Reserve admission's safety budget before applying the proactive margin.
-    // Otherwise small windows can fail admission before checkpoint pressure.
+    // Reserve admission's safety budget first, or small windows can fail admission before checkpoint pressure.
     let usable = context_window.saturating_sub(crate::context_analyzer::context_safety_tokens(
         context_window,
     ));
@@ -91,8 +81,6 @@ pub(crate) const fn checkpoint_input_pressure(input_tokens: u64, context_window:
         && input_tokens >= usable.saturating_sub(checkpoint_output_room(context_window))
 }
 
-/// Whether a request that is under pressure still leaves half of the output
-/// room. Below that a checkpoint is worth any saving.
 pub(crate) const fn keeps_half_output_room(input_tokens: u64, context_window: u64) -> bool {
     input_tokens
         .saturating_add(crate::context_analyzer::context_safety_tokens(
@@ -109,10 +97,7 @@ const fn checkpoint_output_room(context_window: u64) -> u64 {
     let usable = context_window.saturating_sub(crate::context_analyzer::context_safety_tokens(
         context_window,
     ));
-    // A fixed tenth left about 2.9k of output in a 32k window and turns ended
-    // at the output limit; a quarter left a checkpoint only a quarter of the
-    // window of working room. DeepSeek's completions at 32k were 1.5k at the
-    // 95th and 2.8k at the 99th percentile, so 6k at 32k covers them.
+    // A tenth ended 32k turns at the output limit, a quarter left little working room; 6k covers p99 replies (2.8k).
     let share = context_window / 16 * 3;
     let room = if share < CHECKPOINT_OUTPUT_ROOM_CAP {
         share
@@ -126,19 +111,14 @@ const fn checkpoint_output_room(context_window: u64) -> u64 {
     }
 }
 
-/// Result of an idle manual history-compression request.
 #[derive(Debug, Clone)]
 pub enum HistoryCompressionOutcome {
-    /// A hard checkpoint replaced the model projection.
     Applied {
         projection: std::sync::Arc<mimir_memory::SessionProjectionSnapshot>,
         used_prompt_tokens: u64,
     },
-    /// No completed run exists beyond the latest applicable checkpoint.
     NoCompletedHistory,
-    /// The session revision or active leaf changed while facts were prepared.
     SessionChanged,
-    /// The shared execution clock could not grant useful checkpoint time.
     TimeUnavailable,
 }
 
@@ -159,14 +139,7 @@ impl Agent {
             .await
     }
 
-    /// Starts the model context over so `accepted_plan` is implemented in a
-    /// fresh context: the model keeps only the plan. The transcript keeps
-    /// everything. Call it while the agent is idle.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the session store is unavailable or the
-    /// checkpoint cannot be persisted.
+    /// Call it while the agent is idle.
     pub async fn start_fresh_context(
         &self,
         accepted_plan: &str,
