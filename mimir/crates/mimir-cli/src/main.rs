@@ -94,6 +94,10 @@ async fn run(studio: Option<runtime::studio_local::StudioLocal>) -> color_eyre::
             print!("{}", headless::usage());
             Ok(())
         }
+        headless::Command::PluginHelp => {
+            print!("{}", headless::plugin_usage());
+            Ok(())
+        }
         headless::Command::Version => {
             println!("{}", headless::version());
             Ok(())
