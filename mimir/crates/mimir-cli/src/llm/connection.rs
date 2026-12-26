@@ -795,27 +795,15 @@ async fn read_local_context_window(
     if !is_local_server(&provider.base_url) || !supports_live_model_listing(provider.api_format) {
         return None;
     }
-    let listed = if loopback_refuses(&provider.base_url).await {
-        None
-    } else {
-        let draft =
-            ConnectionDraft::new(provider.clone(), AuthStore::with_credentials(credentials));
-        tokio::time::timeout(LOCAL_CONTEXT_TIMEOUT, list_provider_models(&draft))
-            .await
-            .ok()
-            .and_then(Result::ok)
-    };
-    if let Some(listed) = listed {
+    let listed = list_local_models(&provider, credentials).await;
+    let failure = listed.as_ref().err().cloned();
+    if let Ok(listed) = listed {
         let model = Arc::make_mut(&mut provider.models)
             .iter_mut()
             .find(|model| model.id == model_id)?;
         let wire_id = model.api_model_id.as_deref().unwrap_or(&model.id);
-        let window = listed
-            .iter()
-            .find(|entry| entry.id == wire_id)
-            // A llama-server lists its one model by file name and serves any name.
-            .or_else(|| listed.first().filter(|_| listed.len() == 1))
-            .and_then(|entry| entry.metadata.context_length);
+        let entry = listed_model(&listed, wire_id);
+        let window = entry.and_then(|entry| entry.metadata.context_length);
         if window.is_some() {
             model.context_window = window;
             model.context_window_measured = true;
@@ -829,11 +817,81 @@ async fn read_local_context_window(
         .model(model_id)
         .is_some_and(|model| model.context_window.is_some());
     (!known).then(|| {
+        // A later turn asks again: see `ask_local_server`.
+        if let Some(failure) = failure {
+            let name = &provider.name;
+            return super::advice::next_step(&failure, Some(&provider.base_url)).map_or_else(
+                || format!("{name}: {failure}"),
+                |step| format!("{name}: {step}"),
+            );
+        }
         format!(
             "{provider_id}/{model_id}: the server does not say how large its context window is, so long sessions are only compressed after it refuses a request. Set limit.context for this model in {}.",
             store.models_path().display()
         )
     })
+}
+
+fn listed_model<'a>(listed: &'a [DiscoveredModel], wire_id: &str) -> Option<&'a DiscoveredModel> {
+    listed
+        .iter()
+        .find(|entry| entry.id == wire_id)
+        // A llama-server lists its one model by file name and serves any name.
+        .or_else(|| listed.first().filter(|_| listed.len() == 1))
+}
+
+async fn list_local_models(
+    provider: &ProviderSpec,
+    credentials: &HashMap<String, ProviderCredential>,
+) -> Result<Vec<DiscoveredModel>, String> {
+    if loopback_refuses(&provider.base_url).await {
+        return Err("connection refused".into());
+    }
+    let draft = ConnectionDraft::new(provider.clone(), AuthStore::with_credentials(credentials));
+    tokio::time::timeout(LOCAL_CONTEXT_TIMEOUT, list_provider_models(&draft))
+        .await
+        .map_err(|_| "the server does not answer in time".to_string())?
+        .map_err(|error| error.to_string())
+}
+
+/// What a local server says when asked before a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalServer {
+    Loading,
+    /// No answer; the turn itself reports that.
+    Silent,
+    /// Answered, or not a local server.
+    Ready {
+        window: Option<u64>,
+    },
+}
+
+/// Asks the selected local server whether its model is loaded.
+pub(crate) async fn ask_local_server(
+    session_config: &crate::session::SessionConfig,
+    credentials: &HashMap<String, ProviderCredential>,
+    provider_id: &str,
+    model_id: &str,
+) -> LocalServer {
+    let registry = registry_for_session(session_config);
+    let Some(provider) = registry.provider(provider_id).filter(|provider| {
+        provider_id != crate::runtime::studio_local::PROVIDER
+            && is_local_server(&provider.base_url)
+            && supports_live_model_listing(provider.api_format)
+    }) else {
+        return LocalServer::Ready { window: None };
+    };
+    let wire_id = provider
+        .model(model_id)
+        .and_then(|model| model.api_model_id.as_deref())
+        .unwrap_or(model_id);
+    match list_local_models(provider, credentials).await {
+        Ok(models) => LocalServer::Ready {
+            window: listed_model(&models, wire_id).and_then(|entry| entry.metadata.context_length),
+        },
+        Err(error) if super::advice::is_loading(&error) => LocalServer::Loading,
+        Err(_) => LocalServer::Silent,
+    }
 }
 
 /// Whether `base_url` names this machine or its private network.

@@ -6,8 +6,10 @@
 #[cfg(test)]
 mod studio_tests;
 use super::SessionController;
+use crate::llm::connection::{LocalServer, ask_local_server};
 use crate::runtime::config::{ConfigurationError, SessionConfiguration};
 use mimir_agent::SessionMode;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// Holds selection serialization through host-local admission and native start.
@@ -18,7 +20,70 @@ pub(super) struct ExecutionBoundary<'a> {
     _admission: crate::runtime::activity::OperationGuard<'a>,
 }
 
+/// How long a turn waits for a server that says it is loading its model.
+const LOADING_LIMIT: Duration = Duration::from_mins(30);
+const LOADING_POLL: Duration = Duration::from_secs(1);
+
 impl SessionController {
+    /// Waits while a local server loads its model, and reads the context window
+    /// of a server that was not ready when the session opened. A server is not
+    /// asked again once the window is known.
+    pub(super) async fn wait_for_local_server(
+        &self,
+        token: &CancellationToken,
+        remaining: Option<Duration>,
+    ) {
+        if self.context_window() != 0 {
+            return;
+        }
+        let configuration = self.configuration();
+        let selected = &configuration.selected;
+        let Some((provider, model)) = selected.provider.clone().zip(selected.model.clone()) else {
+            return;
+        };
+        let (credentials, _) = self.runtime.config_store().load_auth();
+        let deadline =
+            tokio::time::Instant::now() + remaining.unwrap_or(LOADING_LIMIT).min(LOADING_LIMIT);
+        let mut told = false;
+        loop {
+            let asked = tokio::select! {
+                biased;
+                () = token.cancelled() => return,
+                asked = ask_local_server(&configuration.settings, &credentials, &provider, &model) => asked,
+            };
+            match asked {
+                LocalServer::Loading if tokio::time::Instant::now() < deadline => {
+                    if !told {
+                        told = true;
+                        self.tell_loading();
+                    }
+                }
+                LocalServer::Ready { window } => {
+                    if window.is_some() {
+                        self.refresh_capabilities();
+                    }
+                    return;
+                }
+                LocalServer::Loading | LocalServer::Silent => return,
+            }
+            tokio::select! {
+                biased;
+                () = token.cancelled() => return,
+                () = tokio::time::sleep(LOADING_POLL) => {}
+            }
+        }
+    }
+
+    fn tell_loading(&self) {
+        let message =
+            "The server is still loading its model. The message is sent as soon as it is ready.";
+        if self.frontend == crate::runtime::SessionFrontend::Tui {
+            self.display(message);
+        } else {
+            eprintln!("{message}");
+        }
+    }
+
     /// Sole native model execution boundary, shared by direct and dequeued requests.
     /// A configure call linearizes either before this boundary (this request) or
     /// after native start (the next request). Command dispatch happens before it.
