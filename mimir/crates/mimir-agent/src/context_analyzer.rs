@@ -17,11 +17,46 @@ const CONSERVATIVE_IMAGE_TOKENS: u64 = 8_192;
 
 const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
 
+/// A context window and whether the running server reported it itself. Such a
+/// window is filled to the end, as it was while it was unknown: the server
+/// counts every request, and one it refuses is compacted and sent again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ContextWindow {
+    pub(crate) tokens: u64,
+    pub(crate) measured: bool,
+}
+
+impl ContextWindow {
+    pub(crate) fn of(model: &mimir_provider::catalog::ModelDescriptor) -> Self {
+        Self {
+            tokens: model.context_window.unwrap_or_default(),
+            measured: model.context_window_measured,
+        }
+    }
+
+    pub(crate) const fn is_small(self) -> bool {
+        is_small_window(self.tokens)
+    }
+}
+
+impl From<u64> for ContextWindow {
+    fn from(tokens: u64) -> Self {
+        Self {
+            tokens,
+            measured: false,
+        }
+    }
+}
+
 /// Reserve shared by request admission and proactive history checkpoints: a
 /// sixteenth of the window, capped so windows from 64k up keep the full reserve.
 /// New text held at most 6% of the window more than its estimate in real runs.
-pub(crate) const fn context_safety_tokens(context_window: u64) -> u64 {
-    let share = context_window / 16;
+pub(crate) fn context_safety_tokens(window: impl Into<ContextWindow>) -> u64 {
+    let window = window.into();
+    if window.measured && !window.is_small() {
+        return 0;
+    }
+    let share = window.tokens / 16;
     if share < CONTEXT_SAFETY_TOKENS {
         share
     } else {
@@ -272,6 +307,39 @@ mod tests {
     }
 
     #[test]
+    fn text_denser_than_the_estimate_is_counted_as_dense() {
+        // The provider counted twice the estimate: a page of numbers.
+        let page = "7,".repeat(16_000);
+        let used_in = |window, local| {
+            let mut answer = Message::assistant("read on");
+            if let Message::Assistant(message) = &mut answer {
+                message.request_token_anchor = Some(Box::new(RequestTokenAnchor {
+                    provider_id: Some("p".into()),
+                    model_id: Some("m".into()),
+                    local_accounting: Some(local_token_accounting(window).into()),
+                    confirmed_prompt_tokens: 16_000,
+                    local_prompt_tokens: 8_000,
+                    local_messages_tokens: 6_000,
+                }));
+            }
+            let page = Message::tool_result("c", "read_file", page.clone(), false);
+            reconcile_prompt_tokens(&[answer, page], local, "p", "m", window).used_prompt_tokens
+        };
+        // 8,000 estimated tokens came since, which are 16,000: with the old
+        // count of 24,000 the request went out and passed the 32k window.
+        let used = |local| used_in(32_768, local);
+        assert_eq!(used(16_000), 32_000);
+        // What a checkpoint takes away was dense too.
+        assert_eq!(used(4_000), 8_000);
+        assert_eq!(used(0), 0);
+        assert!(checkpoint_input_pressure(used(16_000), 32_768));
+        // A large window has room for the difference and compacts no earlier.
+        assert_eq!(used_in(65_536, 16_000), 24_000);
+    }
+
+    /// What a large window counts and when it compacts must not change with what
+    /// small windows need: these are the numbers from before they were tuned.
+    #[test]
     fn a_large_window_compacts_where_it_always_did() {
         let call = ContentBlock::ToolCall {
             raw_arguments: None,
@@ -309,38 +377,15 @@ mod tests {
             assert_eq!(used.used_prompt_tokens, 40_000 + local);
             assert!(!checkpoint_input_pressure(start - 1, window));
             assert!(checkpoint_input_pressure(start, window));
+            // A window the server reported was unknown before and filled up
+            // until the server refused.
+            let measured = ContextWindow {
+                tokens: window,
+                measured: true,
+            };
+            assert!(!checkpoint_input_pressure(window - 1_025, measured));
+            assert!(checkpoint_input_pressure(window - 1_024, measured));
         }
-    }
-
-    #[test]
-    fn text_denser_than_the_estimate_is_counted_as_dense() {
-        // The provider counted twice the estimate: a page of numbers.
-        let page = "7,".repeat(16_000);
-        let used_in = |window, local| {
-            let mut answer = Message::assistant("read on");
-            if let Message::Assistant(message) = &mut answer {
-                message.request_token_anchor = Some(Box::new(RequestTokenAnchor {
-                    provider_id: Some("p".into()),
-                    model_id: Some("m".into()),
-                    local_accounting: Some(local_token_accounting(window).into()),
-                    confirmed_prompt_tokens: 16_000,
-                    local_prompt_tokens: 8_000,
-                    local_messages_tokens: 6_000,
-                }));
-            }
-            let page = Message::tool_result("c", "read_file", page.clone(), false);
-            reconcile_prompt_tokens(&[answer, page], local, "p", "m", window).used_prompt_tokens
-        };
-        // 8,000 estimated tokens came since, which are 16,000: with the old
-        // count of 24,000 the request went out and passed the 32k window.
-        let used = |local| used_in(32_768, local);
-        assert_eq!(used(16_000), 32_000);
-        // What a checkpoint takes away was dense too.
-        assert_eq!(used(4_000), 8_000);
-        assert_eq!(used(0), 0);
-        assert!(checkpoint_input_pressure(used(16_000), 32_768));
-        // A large window has room for the difference and compacts no earlier.
-        assert_eq!(used_in(65_536, 16_000), 24_000);
     }
 
     #[test]
