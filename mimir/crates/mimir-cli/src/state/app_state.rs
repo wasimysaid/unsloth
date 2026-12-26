@@ -286,7 +286,11 @@ impl AppState {
 
     pub fn fail_stream(&mut self, message: impl Into<String>) {
         self.commit_assistant();
-        self.push_system(format!("Error: {}", message.into()));
+        // The run and the request that carried it report one failure each.
+        let text = format!("Error: {}", message.into());
+        if !self.transcript.ends_with_system(&text) {
+            self.push_system(text);
+        }
         self.view.finish_stream();
     }
 

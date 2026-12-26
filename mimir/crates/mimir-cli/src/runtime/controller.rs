@@ -734,9 +734,9 @@ impl SessionController {
         let host = host.as_ref().ok_or("session is closed")?;
         Ok((
             host.config().clone(),
-            host.connected_provider
-                .clone()
-                .ok_or("session has no connected model")?,
+            host.connected_provider.clone().ok_or(
+                "no model is set up. Start `mimir` in a terminal and choose one with /model",
+            )?,
         ))
     }
 

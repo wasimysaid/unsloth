@@ -275,7 +275,9 @@ async fn run_tui(
         Err(error) => {
             attachment.controller.detach_tui().await;
             let _ = attachment.release().await;
-            return Err(error.into());
+            return Err(color_eyre::eyre::eyre!(
+                "Mimir needs a terminal ({error}). In a script use `mimir run \"...\"`"
+            ));
         }
     };
     let events = EventHandler::new(terminal.event_reader());

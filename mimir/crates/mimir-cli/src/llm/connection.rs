@@ -888,17 +888,17 @@ pub async fn fetch_models_detailed(draft: ConnectionDraft) -> Result<FetchedMode
     {
         match bounded_list_provider_models(&draft, &CancellationToken::new()).await {
             Ok(models) => return Ok(FetchedModels { models, live: true }),
-            Err(error) if is_auth_error(&error) => {
-                return Err(format!(
-                    "Could not authenticate with {} while fetching models: {error}",
-                    draft.provider.name
-                ));
-            }
-            Err(error) if draft.models == ModelSource::Live => {
-                return Err(format!(
-                    "Could not list models from {}: {error}",
-                    draft.provider.name
-                ));
+            Err(error) if is_auth_error(&error) || draft.models == ModelSource::Live => {
+                return Err(super::advice::setup_error(
+                    &error.to_string(),
+                    &draft.provider.base_url,
+                )
+                .unwrap_or_else(|| {
+                    format!(
+                        "Could not list models from {}: {error}",
+                        draft.provider.name
+                    )
+                }));
             }
             Err(_) => {}
         }

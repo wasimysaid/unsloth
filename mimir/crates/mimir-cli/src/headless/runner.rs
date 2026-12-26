@@ -282,8 +282,26 @@ async fn run_prepared_headless(
         }
         Ok(())
     } else {
-        validate_terminal_state(&state)
+        with_next_step(validate_terminal_state(&state), &session, &connection)
     }
+}
+
+fn with_next_step(
+    result: Result<()>,
+    session: &SessionConfig,
+    connection: &Connection,
+) -> Result<()> {
+    result.map_err(|error| {
+        let registry = crate::llm::connection::registry_for_session(session);
+        let base_url = registry
+            .provider(connection.provider_id())
+            .map(|provider| provider.base_url.as_str());
+        if let Some(step) = crate::llm::advice::next_step(&error.to_string(), base_url) {
+            eyre!("{error}\n{step}")
+        } else {
+            error
+        }
+    })
 }
 
 fn write_headless_command_display(
@@ -638,8 +656,11 @@ impl<'a> RunOutput<'a> {
             .iter()
             .find(|entry| entry.entry_id == entry_id)
         {
+            // A failed reply holds the error, which goes to stderr.
+            let failed = matches!(message, mimir_types::Message::Assistant(reply)
+                if reply.stop_reason == Some(mimir_types::StopReason::Error));
             let text = mimir_types::proposed_plan::untagged(&message.display_text());
-            if !text.is_empty() {
+            if !failed && !text.is_empty() {
                 stdout.write_all(text.as_bytes())?;
                 if !text.ends_with('\n') {
                     writeln!(stdout)?;

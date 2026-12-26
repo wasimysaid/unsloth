@@ -280,7 +280,7 @@ impl App {
         }
         self.pending_turn_input_echo = None;
         match result {
-            Err(error) => self.state.fail_stream(error.to_string()),
+            Err(error) => self.fail_turn(&error.to_string()),
             Ok(outcome)
                 if outcome.stop_reason == mimir_types::StopReason::Cancelled
                     && self.state.view.is_streaming =>
