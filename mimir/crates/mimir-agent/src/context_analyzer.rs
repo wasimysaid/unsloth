@@ -272,6 +272,47 @@ mod tests {
     }
 
     #[test]
+    fn a_large_window_compacts_where_it_always_did() {
+        let call = ContentBlock::ToolCall {
+            raw_arguments: None,
+            invocation: None,
+            id: "c".into(),
+            name: "write_file".into(),
+            arguments: serde_json::json!({"content": "1234567 ".repeat(500)}),
+            provider_data: serde_json::Value::Null,
+            provider_metadata: mimir_types::ProviderMetadata::default(),
+        };
+        let mut reply = Message::assistant_blocks(vec![call]);
+        if let Message::Assistant(message) = &mut reply {
+            message.request_token_anchor = Some(Box::new(RequestTokenAnchor {
+                provider_id: Some("p".into()),
+                model_id: Some("m".into()),
+                local_accounting: Some("mimir_chars4_images8192_v1".into()),
+                confirmed_prompt_tokens: 40_000,
+                local_prompt_tokens: 20_000,
+                local_messages_tokens: 15_000,
+            }));
+        }
+        // Dense numbers, a written file, and a provider that counted twice the
+        // estimate: each of them once moved the start.
+        let page = "2025-04-01,12.50\n".repeat(1_000);
+        let history = [reply, Message::tool_result("c", "read_file", page, false)];
+        for (window, start) in [
+            (65_536, 49_152),
+            (131_072, 110_592),
+            (204_800, 180_634),
+            (1_048_576, 940_032),
+        ] {
+            let local = analyze_context(None, None, &history, window).total_tokens;
+            assert_eq!(local, 4_013_u64.div_ceil(4) + 17_000 / 4);
+            let used = reconcile_prompt_tokens(&history, 20_000 + local, "p", "m", window);
+            assert_eq!(used.used_prompt_tokens, 40_000 + local);
+            assert!(!checkpoint_input_pressure(start - 1, window));
+            assert!(checkpoint_input_pressure(start, window));
+        }
+    }
+
+    #[test]
     fn text_denser_than_the_estimate_is_counted_as_dense() {
         // The provider counted twice the estimate: a page of numbers.
         let page = "7,".repeat(16_000);
