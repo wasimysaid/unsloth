@@ -275,6 +275,20 @@ fn apply_thinking_options(
     }
 }
 
+/// Local servers hand the thinking switch to the chat template only from
+/// `chat_template_kwargs`. A value set in the model's body params stays.
+pub(crate) fn pass_thinking_to_template(body: &mut serde_json::Value) {
+    let Some(enabled) = body.get("enable_thinking").cloned() else {
+        return;
+    };
+    if body.get("chat_template_kwargs").is_none() {
+        body["chat_template_kwargs"] = serde_json::json!({});
+    }
+    if let Some(options) = body["chat_template_kwargs"].as_object_mut() {
+        options.entry("enable_thinking").or_insert(enabled);
+    }
+}
+
 fn apply_cache_hints(body: &mut serde_json::Value, request: &CompletionRequest) {
     let prompt_cache_key = request
         .options
@@ -398,6 +412,24 @@ fn assistant_reasoning(content: &MessageContent) -> String {
 mod tests {
     use super::*;
     use mimir_types::{ImageSource, ProviderMetadata, ThinkingKind};
+
+    #[test]
+    fn a_local_server_gets_the_thinking_switch_for_its_template() {
+        for (mut body, expected) in [
+            (
+                serde_json::json!({"enable_thinking": false}),
+                serde_json::json!({"enable_thinking": false}),
+            ),
+            (
+                serde_json::json!({"enable_thinking": true, "chat_template_kwargs": {"enable_thinking": false, "x": 1}}),
+                serde_json::json!({"enable_thinking": false, "x": 1}),
+            ),
+            (serde_json::json!({}), serde_json::Value::Null),
+        ] {
+            pass_thinking_to_template(&mut body);
+            assert_eq!(body["chat_template_kwargs"], expected);
+        }
+    }
 
     #[test]
     fn replay_reasoning_content_when_enabled() {

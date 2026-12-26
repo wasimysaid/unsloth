@@ -156,7 +156,7 @@ fn answer(mut stream: TcpStream, left: &AtomicUsize, prompts: &Mutex<Vec<String>
     );
 }
 
-/// The window comes from the server alone.
+/// The window and the thinking switch come from the server alone.
 fn local_model(base_url: &str) -> ProcessSandbox {
     let sandbox = ProcessSandbox::offline(base_url);
     let edit = |name: &str, change: &dyn Fn(&mut serde_json::Value)| {
@@ -177,6 +177,38 @@ fn local_model(base_url: &str) -> ProcessSandbox {
 
 fn body(request: &str) -> serde_json::Value {
     serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+#[test]
+fn effort_switches_the_thinking_of_a_local_server_once_it_is_used() {
+    let server = LoadingServer::start(0);
+    let sandbox = local_model(&server.address);
+    let mut tui = PtyProcess::spawn(&sandbox, &["--no-approve"], 34, 110);
+    tui.wait_for_screen("offline");
+    let ask = |tui: &mut PtyProcess, count: usize| {
+        tui.type_text("Hello");
+        tui.send(ENTER);
+        tui.wait_until(
+            |screen| {
+                screen.matches("LOADED_AT_LAST").count() == count
+                    && !screen.contains("Esc: interrupt")
+            },
+            "the answer",
+        );
+    };
+    ask(&mut tui, 1);
+    tui.type_text("/effort off");
+    tui.send(ENTER);
+    tui.wait_for_screen("switched to off");
+    tui.wait_for_screen("\u{2022} off");
+    ask(&mut tui, 2);
+    let prompts = server.prompts.lock().unwrap();
+    // Until then the server's own default holds.
+    assert!(body(&prompts[0]).get("enable_thinking").is_none());
+    assert_eq!(
+        body(&prompts[1])["chat_template_kwargs"],
+        json!({"enable_thinking": false})
+    );
 }
 
 #[test]

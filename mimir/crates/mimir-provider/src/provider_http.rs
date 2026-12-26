@@ -26,7 +26,7 @@ pub(crate) fn client_for(base_url: &str) -> reqwest::Client {
     }
 }
 
-fn is_loopback_url(base_url: &str) -> bool {
+pub(crate) fn is_loopback_url(base_url: &str) -> bool {
     match url::Url::parse(base_url.trim())
         .ok()
         .as_ref()

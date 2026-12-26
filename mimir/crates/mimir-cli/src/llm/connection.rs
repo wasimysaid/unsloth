@@ -804,12 +804,26 @@ async fn read_local_context_window(
         let wire_id = model.api_model_id.as_deref().unwrap_or(&model.id);
         let entry = listed_model(&listed, wire_id);
         let window = entry.and_then(|entry| entry.metadata.context_length);
-        if window.is_some() {
-            model.context_window = window;
-            model.context_window_measured = true;
+        if entry.and_then(|entry| entry.metadata.thinking_switch) == Some(true)
+            && !model.thinking_toggle
+            && model.thinking_level_map.is_none()
+        {
+            session_config.thinking_switch = Some((provider_id.into(), model_id.into()));
+            // Without a choice of the person the server's default holds.
+            if session_config.thinking_chosen {
+                enable_thinking_toggle(model);
+            }
+        }
+        if window.is_some() || model.thinking_toggle {
+            if window.is_some() {
+                model.context_window = window;
+                model.context_window_measured = true;
+            }
             session_config
                 .custom_providers
-                .insert(provider_id.to_string(), provider);
+                .insert(provider_id.to_string(), provider.clone());
+        }
+        if window.is_some() {
             return None;
         }
     }
@@ -830,6 +844,35 @@ async fn read_local_context_window(
             store.models_path().display()
         )
     })
+}
+
+/// Turns the thinking switch of a local server into the model's control, once
+/// the person uses it.
+pub(crate) fn use_thinking_switch(session_config: &mut crate::session::SessionConfig) {
+    session_config.thinking_chosen = true;
+    let Some((provider_id, model_id)) = session_config.thinking_switch.clone() else {
+        return;
+    };
+    let Some(mut provider) = registry_for_session(session_config)
+        .provider(&provider_id)
+        .cloned()
+    else {
+        return;
+    };
+    for model in Arc::make_mut(&mut provider.models) {
+        if model.id == model_id {
+            enable_thinking_toggle(model);
+        }
+    }
+    session_config
+        .custom_providers
+        .insert(provider_id, provider);
+}
+
+fn enable_thinking_toggle(model: &mut mimir_provider::registry::ModelSpec) {
+    model.thinking_toggle = true;
+    // Requests carry a thinking option only for a model that can think.
+    model.capabilities.thinking = true;
 }
 
 fn listed_model<'a>(listed: &'a [DiscoveredModel], wire_id: &str) -> Option<&'a DiscoveredModel> {
@@ -895,7 +938,7 @@ pub(crate) async fn ask_local_server(
 }
 
 /// Whether `base_url` names this machine or its private network.
-fn is_local_server(base_url: &str) -> bool {
+pub(crate) fn is_local_server(base_url: &str) -> bool {
     url::Url::parse(base_url).is_ok_and(|url| match url.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),

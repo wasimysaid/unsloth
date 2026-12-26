@@ -34,6 +34,8 @@ pub struct DiscoveredModelMetadata {
     pub output_modalities: Option<Vec<String>>,
     pub reasoning: Option<bool>,
     pub tool_call: Option<bool>,
+    /// Whether the chat template turns thinking on and off by `enable_thinking`.
+    pub thinking_switch: Option<bool>,
 }
 
 impl DiscoveredModelMetadata {
@@ -122,6 +124,14 @@ pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<Discover
                         .get("tool_call")
                         .or_else(|| fields.get("toolCall"))
                         .and_then(serde_json::Value::as_bool),
+                    // Unsloth Studio names the switch of the loaded model.
+                    thinking_switch: fields
+                        .pointer("/capabilities/reasoning_style")
+                        .map(|style| {
+                            style == "enable_thinking"
+                                && fields.pointer("/capabilities/reasoning_always_on")
+                                    != Some(&serde_json::Value::Bool(true))
+                        }),
                 },
             })
         })
