@@ -111,7 +111,7 @@ impl App {
         }
         if self.session.runtime_state.is_none() {
             self.state
-                .push_system("No agent is connected yet. Type / and choose /model.");
+                .push_system("No model is set up yet. Choose one with /model.");
             return false;
         }
         let lease = match self.controller().acquire_prompt() {
@@ -660,7 +660,7 @@ impl App {
                     self.present_submitted_input(input, false);
                 }
                 self.state
-                    .push_system("No agent is connected yet. Type / and choose /model.");
+                    .push_system("No model is set up yet. Choose one with /model.");
                 self.restore_unused_images(image_draft.as_ref());
             }
             Err(error) => {

@@ -23,6 +23,24 @@ const ESC: &[u8] = b"\x1b";
 const REFUSED_KEY: &str = r#"{"error":{"message":"Invalid API Key","code":401}}"#;
 
 #[test]
+fn a_prompt_without_a_model_opens_the_setup_and_stays_in_the_composer() {
+    let sandbox = ProcessSandbox::empty();
+    let mut tui = PtyProcess::spawn(&sandbox, &["--no-approve"], 34, 110);
+    tui.wait_for_screen("Ask anything");
+    tui.type_text("Fix the failing test");
+    tui.wait_for_screen("Fix the failing test");
+    tui.send(ENTER);
+    // The way to a local server is on the first page.
+    tui.wait_for_screen("+ Local server or custom");
+    tui.send(ESC);
+    let screen = tui.wait_until(
+        |screen| !screen.contains("+ Local server"),
+        "the setup closed",
+    );
+    assert!(screen.contains("> Fix the failing test"), "{screen}");
+}
+
+#[test]
 fn a_refused_key_is_reported_once_with_the_next_step() {
     let provider = ProviderServer::start();
     let sandbox = ProcessSandbox::offline(provider.base_url());

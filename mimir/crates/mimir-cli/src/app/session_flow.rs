@@ -561,7 +561,7 @@ impl App {
                 .restore_tree_overlay_after_operation("Connect a model before navigating the tree")
             {
                 self.state
-                    .push_system("No agent is connected yet. Type / and choose /model.");
+                    .push_system("No model is set up yet. Choose one with /model.");
             }
             return;
         }

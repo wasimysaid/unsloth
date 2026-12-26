@@ -67,6 +67,17 @@ impl App {
             if !self.prompt_submission_supported(&prompt) {
                 return;
             }
+            if self.session.runtime_state.is_none()
+                && !self.state.is_shell_mode()
+                && !prompt.text().trim_start().starts_with('/')
+            {
+                // The draft stays in the composer until a model can answer it.
+                self.state.push_system(
+                    "No model is set up yet. Choose one here; your message stays in the input box.",
+                );
+                self.open_model_settings();
+                return;
+            }
 
             if self.state.is_shell_mode() {
                 self.state.commit_input_submission(&prompt);
