@@ -306,6 +306,7 @@ impl AppState {
     pub fn abort_stream(&mut self) {
         self.clear_active_user_requests();
         self.commit_assistant();
+        self.push_system("Interrupted. The next message goes on from here.");
         self.view.finish_stream();
     }
 

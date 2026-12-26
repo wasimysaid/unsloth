@@ -61,6 +61,26 @@ fn a_refused_key_is_reported_once_with_the_next_step() {
     assert_eq!(screen.matches("HTTP 401").count(), 1, "{screen}");
 }
 
+#[test]
+fn a_stopped_answer_is_marked() {
+    let provider = ProviderServer::start();
+    let sandbox = ProcessSandbox::offline(provider.base_url());
+    let mut tui = PtyProcess::spawn(&sandbox, &["--no-approve"], 34, 110);
+    tui.wait_for_screen("offline");
+    tui.type_text("Tell a story");
+    tui.send(ENTER);
+    let stream = provider.request().begin_stream();
+    stream
+        .send(format!(
+            "data: {}\n\n",
+            json!({"choices":[{"delta":{"content":"ONCE_UPON_A_TIME"},"finish_reason":null}]})
+        ))
+        .unwrap();
+    tui.wait_for_screen("ONCE_UPON_A_TIME");
+    tui.send(ESC);
+    tui.wait_for_screen("Interrupted.");
+}
+
 /// Refuses like a server that loads its model until it was asked `refusals`
 /// times, then lists the model with its window and answers.
 struct LoadingServer {
