@@ -15,7 +15,7 @@ use super::{TOOL_OUTPUT_PROJECTION_DETAILS_KEY, usize_to_u64};
 
 use super::artifacts::{
     RawOutputArtifact, SAVED_OUTPUT_HINT, VerifiedArtifact, artifact_hint,
-    checkpoint_artifacts_from_details, runtime_artifact_hint_at_root, verified_artifact,
+    checkpoint_artifacts_from_details, runtime_artifact_hint, verified_artifact,
     write_raw_output_artifact_with_runtime,
 };
 use super::retention::{ToolRetentionFacts, retention_facts};
@@ -218,12 +218,12 @@ impl ToolOutputProjection {
         }
     }
 
-    fn runtime_model_text(&self, artifact_root: &ContainedDir) -> String {
+    fn runtime_model_text(&self, artifact_root: &ArtifactFilesystem) -> String {
         let Some(artifact) = self.raw_artifact.as_ref() else {
             return self.model_text.clone();
         };
         let persisted_hint = artifact_hint(artifact);
-        let Some(runtime_hint) = runtime_artifact_hint_at_root(artifact_root, artifact) else {
+        let Some(runtime_hint) = runtime_artifact_hint(artifact_root, artifact) else {
             return self.model_text.clone();
         };
         let runtime_hint_chars = runtime_hint.chars().count();
@@ -456,7 +456,7 @@ pub(in crate::runner) fn project_largest_file_read_for_pressure(
         .raw_artifact
         .as_ref()
         .expect("candidate was verified");
-    let hint = runtime_artifact_hint_at_root(&filesystem.root, artifact)
+    let hint = runtime_artifact_hint(filesystem, artifact)
         .ok_or_else(|| "an oversized file-read artifact could not be verified".to_string())?;
     let minimum = hint
         .chars()
@@ -715,7 +715,7 @@ pub(in crate::runner) fn hydrate_artifact_recovery_paths_from_filesystem(
                 else {
                     continue;
                 };
-                let runtime_text = projection.runtime_model_text(&filesystem.root);
+                let runtime_text = projection.runtime_model_text(filesystem);
                 if runtime_text != projection.model_text {
                     replace_tool_result_text(
                         &mut result.content,
@@ -727,9 +727,7 @@ pub(in crate::runner) fn hydrate_artifact_recovery_paths_from_filesystem(
             mimir_types::Message::User(user) => {
                 let hints = checkpoint_artifacts_from_details(&user.details)
                     .iter()
-                    .filter_map(|artifact| {
-                        runtime_artifact_hint_at_root(&filesystem.root, artifact)
-                    })
+                    .filter_map(|artifact| runtime_artifact_hint(filesystem, artifact))
                     .collect::<Vec<_>>();
                 if hints.is_empty() {
                     continue;

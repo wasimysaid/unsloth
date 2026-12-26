@@ -34,7 +34,7 @@ pub(crate) fn open_artifact_filesystem(
     ensure_session_marker(&root, &file, session_id)?;
     root.ensure_still_named()?;
     drop(file);
-    Ok(ArtifactFilesystem { root })
+    Ok(ArtifactFilesystem::new(root))
 }
 
 #[derive(Clone, Copy)]
@@ -127,7 +127,10 @@ fn recovery_candidate(
     if !has_valid_recovery_markers(&root, session_id)? {
         return Ok(None);
     }
-    Ok(Some((session_id.to_string(), ArtifactFilesystem { root })))
+    Ok(Some((
+        session_id.to_string(),
+        ArtifactFilesystem::new(root),
+    )))
 }
 
 fn open_recovery_root(
@@ -441,14 +444,29 @@ pub(super) fn checkpoint_artifacts_from_details(
 /// Starts the line that names the file with the whole output.
 pub(super) const SAVED_OUTPUT_HINT: &str = "The whole output is in `";
 
-pub(super) fn runtime_artifact_hint_at_root(
-    root: &ContainedDir,
+pub(super) fn runtime_artifact_hint(
+    filesystem: &ArtifactFilesystem,
     artifact: &RawOutputArtifact,
 ) -> Option<String> {
-    let verified = verified_artifact(root, artifact)?;
+    let relative = canonical_artifact_relative_path(artifact)?;
+    let root = &filesystem.root;
+    let metadata = root.metadata(relative).ok().flatten()?;
+    let stamp = metadata
+        .modified()
+        .ok()
+        .map(|modified| (metadata.len(), modified.into_std()));
+    if stamp.is_none() || filesystem.checked.lock().get(relative) != stamp.as_ref() {
+        verified_artifact(root, artifact)?;
+        if let Some(stamp) = stamp {
+            filesystem
+                .checked
+                .lock()
+                .insert(relative.to_path_buf(), stamp);
+        }
+    }
     Some(format!(
         "{SAVED_OUTPUT_HINT}{}`. To find the lines you need, use `search_contents_by_grep` with this file as `path`, or `read_file` with a line range.",
-        verified.path.display()
+        root.display_path().join(relative).display()
     ))
 }
 
