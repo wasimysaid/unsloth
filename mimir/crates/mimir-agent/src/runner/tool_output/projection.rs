@@ -230,11 +230,20 @@ impl ToolOutputProjection {
         if runtime_hint_chars.saturating_add(2) >= MAX_MODEL_TEXT_CHARS {
             return self.model_text.clone();
         }
-        let Some(hint_start) = self.model_text.find(&persisted_hint) else {
+        // This runs over every kept result in every request, so the usual case,
+        // the hint at the end, neither searches nor copies the text.
+        let Some(hint_start) = self.model_text.rfind(&persisted_hint) else {
             return self.model_text.clone();
         };
-        let mut body = self.model_text.clone();
-        body.replace_range(hint_start..hint_start + persisted_hint.len(), "");
+        let (before, after) = (
+            &self.model_text[..hint_start],
+            &self.model_text[hint_start + persisted_hint.len()..],
+        );
+        let body = if after.is_empty() {
+            std::borrow::Cow::Borrowed(before)
+        } else {
+            std::borrow::Cow::Owned(format!("{before}{after}"))
+        };
         let body_budget = MAX_MODEL_TEXT_CHARS - runtime_hint_chars - 2;
         let body = generic_excerpt(body.trim_end(), body_budget);
         format!("{body}\n\n{runtime_hint}")
@@ -565,8 +574,9 @@ fn both_ends(output: &str, savings: usize) -> Option<String> {
 pub(in crate::runner) fn clear_oldest_tool_output_for_pressure(
     messages: &mut [mimir_types::Message],
     required_tokens: u64,
-    context_window: u64,
+    context_window: impl Into<crate::context_analyzer::ContextWindow>,
 ) -> Option<crate::events::ToolResultCompaction> {
+    let context_window = context_window.into();
     let required_tokens = usize::try_from(required_tokens).unwrap_or(usize::MAX);
     for message in messages {
         let mimir_types::Message::ToolResult(result) = message else {
@@ -655,8 +665,9 @@ const REPLY_TAIL_BYTES: usize = 1_024;
 pub(in crate::runner) fn shorten_oldest_reply_for_pressure(
     messages: &mut [mimir_types::Message],
     required_tokens: u64,
-    context_window: u64,
+    context_window: impl Into<crate::context_analyzer::ContextWindow>,
 ) -> bool {
+    let context_window = context_window.into();
     use mimir_types::{ContentBlock, Message, MessageContent};
 
     let required_tokens = usize::try_from(required_tokens).unwrap_or(usize::MAX);
@@ -750,6 +761,9 @@ fn replace_tool_result_text(
     runtime_text: &str,
 ) {
     match content {
+        mimir_types::ToolResultContent::Text(text) if text == persisted_text => {
+            runtime_text.clone_into(text);
+        }
         mimir_types::ToolResultContent::Text(text) => {
             *text = text.replace(persisted_text, runtime_text);
         }
@@ -764,14 +778,14 @@ fn replace_tool_result_text(
 }
 
 fn generic_excerpt(content: &str, target: usize) -> String {
-    if content.chars().count() <= target {
+    let total_chars = content.chars().count();
+    if total_chars <= target {
         return content.to_string();
     }
     if target == 0 {
         return String::new();
     }
 
-    let total_chars = content.chars().count();
     let maximum_marker = format!("\n\n[... {total_chars} chars omitted ...]\n\n");
     let marker_budget = maximum_marker.chars().count();
     if marker_budget >= target {
@@ -833,6 +847,9 @@ fn file_read_excerpt(content: &str, target: usize) -> String {
 }
 
 fn byte_index_after_chars(content: &str, chars: usize) -> usize {
+    if content.is_ascii() {
+        return chars.min(content.len());
+    }
     content
         .char_indices()
         .nth(chars)

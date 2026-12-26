@@ -21,7 +21,7 @@ const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
 /// window is filled to the end, as it was while it was unknown: the server
 /// counts every request, and one it refuses is compacted and sent again.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ContextWindow {
+pub struct ContextWindow {
     pub(crate) tokens: u64,
     pub(crate) measured: bool,
 }
@@ -36,6 +36,12 @@ impl ContextWindow {
 
     pub(crate) const fn is_small(self) -> bool {
         is_small_window(self.tokens)
+    }
+
+    /// Whether every digit and the density the provider reported count: where a
+    /// wrong estimate has no room, and where a window is filled to its end.
+    const fn counts_closely(self) -> bool {
+        self.is_small() || (self.measured && self.tokens > 0)
     }
 }
 
@@ -74,8 +80,8 @@ pub(crate) const fn is_small_window(context_window: u64) -> bool {
 
 /// Identity of the local estimator used by persisted request-token anchors.
 #[must_use]
-pub const fn local_token_accounting(context_window: u64) -> &'static str {
-    if is_small_window(context_window) {
+pub fn local_token_accounting(context_window: impl Into<ContextWindow>) -> &'static str {
+    if context_window.into().counts_closely() {
         "mimir_chars4_digits1_images8192_v2"
     } else {
         "mimir_chars4_images8192_v1"
@@ -110,8 +116,9 @@ pub fn reconcile_prompt_tokens(
     local_prompt_tokens: u64,
     provider_id: &str,
     model_id: &str,
-    context_window: u64,
+    context_window: impl Into<ContextWindow>,
 ) -> PromptTokenUsage {
+    let context_window = context_window.into();
     reconcile_prompt_tokens_from_anchor(
         messages,
         local_prompt_tokens,
@@ -130,8 +137,9 @@ pub fn reconcile_prompt_tokens(
 #[must_use]
 pub fn reconcile_projected_prompt_tokens(
     messages: &[Message],
-    context_window: u64,
+    context_window: impl Into<ContextWindow>,
 ) -> PromptTokenUsage {
+    let context_window = context_window.into();
     let local_messages_tokens = analyze_context(None, None, messages, context_window).total_tokens;
     reconcile_prompt_tokens_from_anchor(
         messages,
@@ -150,7 +158,7 @@ pub fn reconcile_projected_prompt_tokens(
 fn reconcile_prompt_tokens_from_anchor(
     messages: &[Message],
     local_tokens: u64,
-    context_window: u64,
+    context_window: ContextWindow,
     anchor_tokens: impl FnOnce(&RequestTokenAnchor) -> u64,
     accepts_anchor: impl FnOnce(&RequestTokenAnchor) -> bool,
 ) -> PromptTokenUsage {
@@ -173,7 +181,7 @@ fn reconcile_prompt_tokens_from_anchor(
     let estimated = i128::from(anchor.local_prompt_tokens);
     let mut delta = i128::from(local_tokens) - i128::from(anchor_tokens(anchor));
     let mut floor = 0;
-    if is_small_window(context_window) && estimated > 0 && counted > estimated {
+    if context_window.counts_closely() && estimated > 0 && counted > estimated {
         delta = delta.saturating_mul(counted) / estimated;
         floor = i128::from(local_tokens);
     }
@@ -194,8 +202,8 @@ fn reconcile_prompt_tokens_from_anchor(
 
 /// Many tokenizers give every digit its own token, so a table of numbers or a
 /// log has about two characters a token, not four.
-pub(crate) fn estimate_tokens(text: &str, context_window: u64) -> u64 {
-    let digits = if is_small_window(context_window) {
+pub(crate) fn estimate_tokens(text: &str, context_window: impl Into<ContextWindow>) -> u64 {
+    let digits = if context_window.into().counts_closely() {
         text.bytes().filter(u8::is_ascii_digit).count()
     } else {
         0
@@ -212,8 +220,9 @@ pub fn analyze_context(
     system_prompt: Option<&str>,
     tool_defs_json: Option<&str>,
     messages: &[Message],
-    context_window: u64,
+    context_window: impl Into<ContextWindow>,
 ) -> ContextAnalysis {
+    let context_window = context_window.into();
     let estimate = |text: &str| estimate_tokens(text, context_window);
     let system_prompt_tokens = system_prompt.map_or(0, estimate);
     let tool_definitions_tokens = tool_defs_json.map_or(0, estimate);
@@ -256,14 +265,17 @@ pub fn analyze_context(
     }
 }
 
-fn estimate_tool_result_tokens(content: &ToolResultContent, context_window: u64) -> (u64, u64) {
+fn estimate_tool_result_tokens(
+    content: &ToolResultContent,
+    context_window: ContextWindow,
+) -> (u64, u64) {
     match content {
         ToolResultContent::Text(text) => (estimate_tokens(text, context_window), 0),
         ToolResultContent::Blocks(blocks) => estimate_content_blocks(blocks, context_window),
     }
 }
 
-fn estimate_content_blocks(blocks: &[ContentBlock], context_window: u64) -> (u64, u64) {
+fn estimate_content_blocks(blocks: &[ContentBlock], context_window: ContextWindow) -> (u64, u64) {
     blocks.iter().fold((0u64, 0u64), |(text, images), block| {
         if matches!(block, ContentBlock::Image { .. }) {
             (text, images.saturating_add(CONSERVATIVE_IMAGE_TOKENS))
@@ -276,7 +288,7 @@ fn estimate_content_blocks(blocks: &[ContentBlock], context_window: u64) -> (u64
     })
 }
 
-fn estimate_content_block_tokens(block: &ContentBlock, context_window: u64) -> u64 {
+fn estimate_content_block_tokens(block: &ContentBlock, context_window: ContextWindow) -> u64 {
     match block {
         ContentBlock::Text { text, .. } | ContentBlock::ModelContext { text } => {
             estimate_tokens(text, context_window)
@@ -385,6 +397,9 @@ mod tests {
             };
             assert!(!checkpoint_input_pressure(window - 1_025, measured));
             assert!(checkpoint_input_pressure(window - 1_024, measured));
+            // It has no reserve, so there the page counts as dense as it is.
+            let page = analyze_context(None, None, &history[1..], measured).total_tokens;
+            assert_eq!(page, 12_000 + 5_000 / 4);
         }
     }
 

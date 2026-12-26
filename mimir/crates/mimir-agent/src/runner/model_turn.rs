@@ -41,11 +41,7 @@ pub(super) fn request_input_tokens(
         analysis.total_tokens,
         &request_bundle.model_selection.provider_id,
         &request_bundle.model_selection.model.id,
-        request_bundle
-            .model_selection
-            .model
-            .context_window
-            .unwrap_or_default(),
+        ContextWindow::of(&request_bundle.model_selection.model),
     )
     .used_prompt_tokens
 }
@@ -189,19 +185,17 @@ async fn activate_request_frame(
         .model
         .context_window
         .unwrap_or_default();
-    *analysis =
-        super::context_events::request_context_analysis(&request_bundle.request, context_window);
+    *analysis = super::context_events::request_context_analysis(
+        &request_bundle.request,
+        window_of(request_bundle, context_window),
+    );
 
     let prompt = crate::context_analyzer::reconcile_prompt_tokens(
         &request_bundle.request.messages,
         analysis.total_tokens,
         &request_bundle.model_selection.provider_id,
         &request_bundle.model_selection.model.id,
-        request_bundle
-            .model_selection
-            .model
-            .context_window
-            .unwrap_or_default(),
+        ContextWindow::of(&request_bundle.model_selection.model),
     );
     fit_request_output_budget_or_error(request_bundle, prompt.used_prompt_tokens, context_window)?;
     // open_stream owns graceful versus hard cancellation outcomes. Do not
@@ -575,18 +569,18 @@ async fn fit_assembled_request(
             Ok(None) | Err(_) => tool_output::clear_oldest_tool_output_for_pressure(
                 &mut request_bundle.request.messages,
                 required_tokens.saturating_add(4),
-                context_window,
+                window,
             ),
         };
         let Some(compaction) = compaction else {
             if tool_output::shorten_oldest_reply_for_pressure(
                 &mut request_bundle.request.messages,
                 required_tokens.saturating_add(4),
-                context_window,
+                window,
             ) {
                 *analysis = super::context_events::request_context_analysis(
                     &request_bundle.request,
-                    context_window,
+                    window_of(request_bundle, context_window),
                 );
                 continue;
             }
@@ -607,7 +601,7 @@ async fn fit_assembled_request(
         .await;
         *analysis = super::context_events::request_context_analysis(
             &request_bundle.request,
-            context_window,
+            window_of(request_bundle, context_window),
         );
     }
 }
@@ -1287,11 +1281,7 @@ fn attach_request_token_anchor(
     if response.usage.input_tokens == 0 {
         return;
     }
-    let context_window = request_bundle
-        .model_selection
-        .model
-        .context_window
-        .unwrap_or_default();
+    let context_window = ContextWindow::of(&request_bundle.model_selection.model);
     if let mimir_types::Message::Assistant(message) = &mut response.message {
         message.request_token_anchor = Some(Box::new(RequestTokenAnchor {
             provider_id: Some(request_bundle.model_selection.provider_id.clone()),

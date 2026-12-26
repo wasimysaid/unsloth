@@ -926,10 +926,8 @@ impl HistoryProcessor {
         let load_started = Instant::now();
         let snapshot = load_snapshot(memory, agent.session_id()).await?;
         let load = load_started.elapsed();
-        let context_window =
-            agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
         if !crate::history_compression::checkpoint_input_pressure(
-            projected_prompt_tokens(&snapshot, context_window),
+            projected_prompt_tokens(&snapshot, agent.window()),
             agent.window(),
         ) {
             return Ok(());
@@ -940,7 +938,7 @@ impl HistoryProcessor {
             return Ok(());
         };
 
-        if !terminal_possible_savings(&snapshot, &terminal_run, context_window) {
+        if !terminal_possible_savings(&snapshot, &terminal_run, agent.window().tokens) {
             tracing::debug!(target: "mimir_agent", reason = "insufficient_possible_savings", "checkpoint preparation skipped");
             return Ok(());
         }
@@ -987,17 +985,15 @@ impl HistoryProcessor {
             return Ok(());
         };
         let snapshot = load_snapshot(memory, agent.session_id()).await?;
-        let context_window =
-            agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
         let prospective_tokens = crate::context_analyzer::analyze_context(
             None,
             None,
             std::slice::from_ref(prospective_user_message),
-            context_window,
+            agent.window(),
         )
         .total_tokens;
         if !crate::history_compression::checkpoint_input_pressure(
-            projected_prompt_tokens(&snapshot, context_window).saturating_add(prospective_tokens),
+            projected_prompt_tokens(&snapshot, agent.window()).saturating_add(prospective_tokens),
             agent.window(),
         ) {
             return Ok(());
@@ -1312,7 +1308,7 @@ impl HistoryProcessor {
         let before = load_snapshot(memory(agent)?, agent.session_id()).await?;
         let context_window =
             agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
-        let before_tokens = projected_prompt_tokens(&before, context_window);
+        let before_tokens = projected_prompt_tokens(&before, agent.window());
         // `terminal_candidate` only returns BelowFloor for automatic
         // checkpoints; manual compression forces the rewrite.
         let PreparedCandidate::Ready(prepared) = self
@@ -1351,7 +1347,7 @@ impl HistoryProcessor {
         )
         .await?;
 
-        let usage = projected_prompt_usage(&projection, context_window);
+        let usage = projected_prompt_usage(&projection, agent.window());
         emit(
             &event_tx,
             &SessionEvent::Context(ContextEvent::Projection {
@@ -1361,7 +1357,7 @@ impl HistoryProcessor {
             }),
         );
         Ok(crate::HistoryCompressionOutcome::Applied {
-            used_prompt_tokens: projected_prompt_tokens(&projection, context_window),
+            used_prompt_tokens: projected_prompt_tokens(&projection, agent.window()),
             projection,
         })
     }
@@ -1521,7 +1517,7 @@ impl HistoryProcessor {
             return Ok(PreparedCandidate::NotEligible);
         };
         if trigger == SessionCompactionTrigger::Automatic
-            && !terminal_possible_savings(&snapshot, &terminal_run, context_window)
+            && !terminal_possible_savings(&snapshot, &terminal_run, agent.window().tokens)
         {
             tracing::debug!(target: "mimir_agent", reason = "insufficient_possible_savings", "checkpoint preparation skipped");
             return Ok(PreparedCandidate::BelowFloor(
@@ -1666,7 +1662,7 @@ fn finish_applied_checkpoint(
     );
     let context_window =
         agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
-    let usage = projected_prompt_usage(&projection, context_window);
+    let usage = projected_prompt_usage(&projection, agent.window());
     emit(
         event_tx,
         &SessionEvent::Context(ContextEvent::Projection {
@@ -1684,7 +1680,7 @@ fn finish_applied_checkpoint(
 
 fn projected_prompt_usage(
     snapshot: &SessionProjectionSnapshot,
-    context_window: u64,
+    context_window: crate::context_analyzer::ContextWindow,
 ) -> crate::context_analyzer::PromptTokenUsage {
     crate::context_analyzer::reconcile_projected_prompt_tokens(
         &snapshot.model_messages,
@@ -1692,7 +1688,10 @@ fn projected_prompt_usage(
     )
 }
 
-fn projected_prompt_tokens(snapshot: &SessionProjectionSnapshot, context_window: u64) -> u64 {
+fn projected_prompt_tokens(
+    snapshot: &SessionProjectionSnapshot,
+    context_window: crate::context_analyzer::ContextWindow,
+) -> u64 {
     projected_prompt_usage(snapshot, context_window).used_prompt_tokens
 }
 

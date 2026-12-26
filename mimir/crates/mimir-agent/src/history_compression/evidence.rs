@@ -295,7 +295,7 @@ fn choose_lines(folded: &[Folded], requests: &[String], limit: Room) -> Vec<Opti
     }
     let mut uses = HashMap::<&str, usize>::new();
     // The newest result with a line, and the files or commands that show it.
-    let mut holders = HashMap::<&str, (usize, HashSet<&str>)>::new();
+    let mut holders = HashMap::<&str, (usize, Vec<&str>)>::new();
     let mut total = 0usize;
     let shared = folded
         .iter()
@@ -304,7 +304,11 @@ fn choose_lines(folded: &[Folded], requests: &[String], limit: Room) -> Vec<Opti
             for line in &result.lines {
                 let (newest, sources) = holders.entry(line).or_default();
                 *newest = index;
-                sources.insert(result.path.as_ref().unwrap_or(&result.source));
+                let source = result.path.as_deref().unwrap_or(&result.source);
+                // More than this many are all the same to `own`.
+                if sources.len() <= COMMON_SOURCES && !sources.contains(&source) {
+                    sources.push(source);
+                }
             }
             result
                 .lines

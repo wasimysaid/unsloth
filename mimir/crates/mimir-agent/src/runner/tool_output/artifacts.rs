@@ -450,11 +450,14 @@ pub(super) fn runtime_artifact_hint(
 ) -> Option<String> {
     let relative = canonical_artifact_relative_path(artifact)?;
     let root = &filesystem.root;
-    let metadata = root.metadata(relative).ok().flatten()?;
+    // Only compared with the stamp of a file that was read through the root, so
+    // a plain look at the path is enough.
+    let path = root.display_path().join(relative);
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
     let stamp = metadata
         .modified()
         .ok()
-        .map(|modified| (metadata.len(), modified.into_std()));
+        .map(|modified| (metadata.len(), modified));
     if stamp.is_none() || filesystem.checked.lock().get(relative) != stamp.as_ref() {
         verified_artifact(root, artifact)?;
         if let Some(stamp) = stamp {
@@ -466,7 +469,7 @@ pub(super) fn runtime_artifact_hint(
     }
     Some(format!(
         "{SAVED_OUTPUT_HINT}{}`. To find the lines you need, use `search_contents_by_grep` with this file as `path`, or `read_file` with a line range.",
-        root.display_path().join(relative).display()
+        path.display()
     ))
 }
 
