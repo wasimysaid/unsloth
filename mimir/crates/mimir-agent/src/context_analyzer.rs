@@ -2,17 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Context analyzer: token breakdown by category.
-
 use mimir_types::{ContentBlock, Message, MessageContent, RequestTokenAnchor, ToolResultContent};
 
-// The fallback estimator uses a chars/4 heuristic when provider usage is
-// unavailable. Keep Mimir aligned so fallback estimates do not trigger
-// compaction far earlier than provider-reported usage would.
+// Fallback when provider usage is missing; a lower value would trigger compaction early.
 const APPROX_CHARS_PER_TOKEN: u64 = 4;
 
-// Provider image tokenization varies substantially. A fixed upper-biased estimate keeps context
-// pressure useful without coupling the core analyzer to provider or model naming conventions.
+// Deliberately high: provider image tokenization varies substantially.
 const CONSERVATIVE_IMAGE_TOKENS: u64 = 8_192;
 
 const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
@@ -88,9 +83,6 @@ pub fn local_token_accounting(context_window: impl Into<ContextWindow>) -> &'sta
     }
 }
 
-// ─── Context analysis ────────────────────────────────────────────────────────
-
-/// Token count breakdown of the current context.
 #[derive(Debug, Clone, Default)]
 pub struct ContextAnalysis {
     pub system_prompt_tokens: u64,
@@ -109,7 +101,6 @@ pub struct PromptTokenUsage {
     pub provider_confirmed: bool,
 }
 
-/// Reconciles a fully assembled local prompt with a matching provider-confirmed boundary.
 #[must_use]
 pub fn reconcile_prompt_tokens(
     messages: &[Message],
@@ -133,7 +124,6 @@ pub fn reconcile_prompt_tokens(
     )
 }
 
-/// Reconciles a persisted message projection when its anchor has known local provenance.
 #[must_use]
 pub fn reconcile_projected_prompt_tokens(
     messages: &[Message],
@@ -174,9 +164,7 @@ fn reconcile_prompt_tokens_from_anchor(
             provider_confirmed: false,
         };
     };
-    // Text denser than the estimate stays that dense: scale what changed since
-    // by what the provider counted, so a page of numbers is not taken for half
-    // its size.
+    // Text denser than the estimate stays dense: scale the change by the provider's count.
     let counted = i128::from(anchor.confirmed_prompt_tokens);
     let estimated = i128::from(anchor.local_prompt_tokens);
     let mut delta = i128::from(local_tokens) - i128::from(anchor_tokens(anchor));
@@ -214,7 +202,6 @@ pub(crate) fn estimate_tokens(text: &str, context_window: impl Into<ContextWindo
         .saturating_add(count(digits))
 }
 
-/// Analyze context window usage by category.
 #[must_use]
 pub fn analyze_context(
     system_prompt: Option<&str>,
@@ -301,8 +288,6 @@ fn estimate_content_block_tokens(block: &ContentBlock, context_window: ContextWi
         _ => 10,
     }
 }
-
-// ─── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -411,7 +396,6 @@ mod tests {
         for window in [65_536, 131_072, 1_048_576] {
             assert_eq!(context_safety_tokens(window), CONTEXT_SAFETY_TOKENS);
         }
-        // A small window fills up until a reply of 1,024 tokens just fits.
         for (window, input) in [(8_192, 6_656), (16_384, 14_336), (32_768, 29_696)] {
             assert!(!checkpoint_input_pressure(input - 1, window));
             assert!(checkpoint_input_pressure(input, window));

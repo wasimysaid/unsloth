@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Background structural history preparation and checkpoint application.
-
 mod evidence;
 mod processor;
 
@@ -65,10 +63,7 @@ pub(crate) fn bounded_issue_updates(authored: impl IntoIterator<Item = String>) 
         .collect()
 }
 
-/// Output room a turn keeps before history is checkpointed: three sixteenths
-/// of the window up to this cap, and never less than a tenth of the usable
-/// window. Below the trigger a request still gets this room plus the
-/// admission safety budget as `max_tokens`.
+/// The room is 3/16 of the window up to this cap, and at least a tenth of the usable window.
 const CHECKPOINT_OUTPUT_ROOM_CAP: u64 = 16_384;
 
 /// A reply shorter than this cannot carry a tool call or an answer: an eighth
@@ -127,19 +122,14 @@ fn checkpoint_output_room(window: ContextWindow) -> u64 {
     share.min(CHECKPOINT_OUTPUT_ROOM_CAP).max(usable / 10)
 }
 
-/// Result of an idle manual history-compression request.
 #[derive(Debug, Clone)]
 pub enum HistoryCompressionOutcome {
-    /// A hard checkpoint replaced the model projection.
     Applied {
         projection: std::sync::Arc<mimir_memory::SessionProjectionSnapshot>,
         used_prompt_tokens: u64,
     },
-    /// No completed run exists beyond the latest applicable checkpoint.
     NoCompletedHistory,
-    /// The session revision or active leaf changed while facts were prepared.
     SessionChanged,
-    /// The shared execution clock could not grant useful checkpoint time.
     TimeUnavailable,
 }
 
@@ -160,14 +150,7 @@ impl Agent {
             .await
     }
 
-    /// Starts the model context over so `accepted_plan` is implemented in a
-    /// fresh context: the model keeps only the plan. The transcript keeps
-    /// everything. Call it while the agent is idle.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the session store is unavailable or the
-    /// checkpoint cannot be persisted.
+    /// Call it while the agent is idle.
     pub async fn start_fresh_context(
         &self,
         accepted_plan: &str,
