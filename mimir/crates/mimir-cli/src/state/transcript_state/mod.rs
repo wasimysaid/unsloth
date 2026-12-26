@@ -442,6 +442,18 @@ impl TranscriptState {
             vec![TurnPart::Text(TextPart::from(content.into()))],
         );
     }
+
+    pub(crate) fn has_user_turn(&self) -> bool {
+        self.turns.iter().any(|turn| turn.role == TurnRole::User)
+    }
+
+    pub(crate) fn ends_with_system(&self, content: &str) -> bool {
+        self.turns.last().is_some_and(|turn| {
+            turn.role == TurnRole::System
+                && matches!(turn.parts.as_slice(), [TurnPart::Text(text)] if text.content() == content)
+        })
+    }
+
     pub(crate) fn push_keymaps(&mut self) {
         if !self
             .turns
@@ -1583,6 +1595,11 @@ impl ProgressingTranscript {
         };
         match (existing.kind, kind) {
             (previous, ThinkingKind::Hidden) if previous.is_visible() => false,
+            (ThinkingKind::Hidden, ThinkingKind::Full) => {
+                // Streamed whole: the wait before it was not thinking.
+                *existing = ThinkingPart::streaming(thinking, kind, Instant::now());
+                true
+            }
             (ThinkingKind::Hidden, visible) if visible.is_visible() => {
                 existing.content = thinking.to_string();
                 existing.kind = kind;

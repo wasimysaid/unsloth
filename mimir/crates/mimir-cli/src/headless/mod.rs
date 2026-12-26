@@ -8,9 +8,9 @@ mod args;
 mod events;
 mod runner;
 
-use args::USAGE;
 #[allow(unused_imports)]
 pub(crate) use args::{Command, PluginStatePurgeArgs, ResumeRequest, RunArgs};
+use args::{PLUGIN_USAGE, USAGE};
 
 pub(crate) use runner::run;
 
@@ -22,6 +22,10 @@ pub(crate) fn version() -> &'static str {
 
 pub(crate) fn usage() -> &'static str {
     USAGE
+}
+
+pub(crate) fn plugin_usage() -> &'static str {
+    PLUGIN_USAGE
 }
 
 pub(crate) fn parse_env() -> Result<Command> {

@@ -28,6 +28,9 @@ pub struct ModelDescriptor {
     pub id: String,
     pub name: Option<String>,
     pub context_window: Option<u64>,
+    /// Whether the running server reported this window itself, so that it holds
+    /// to the last token.
+    pub context_window_measured: bool,
     pub max_output_tokens: Option<u32>,
     pub capabilities: ProviderCapabilities,
     pub thinking_level_map: Option<crate::registry::ThinkingLevelMap>,
@@ -92,6 +95,7 @@ impl NativeProviderFactory {
             .map(|(id, provider)| {
                 let descriptor = ModelDescriptor {
                     context_window: Some(provider.context_window(&id)),
+                    context_window_measured: false,
                     capabilities: provider.capabilities(&id),
                     thinking_level_map: None,
                     thinking_toggle: false,

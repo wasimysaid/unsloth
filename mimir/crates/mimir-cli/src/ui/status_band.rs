@@ -48,6 +48,9 @@ pub(super) fn scene_lines(
     if state.is_empty() || height == 0 {
         return Vec::new();
     }
+    if state.is_left_open() {
+        return vec![truncate_line(left_open_line(state), usize::from(width))];
+    }
     if compact {
         return vec![compact_status_line(state, metrics, usize::from(width))];
     }
@@ -133,6 +136,16 @@ fn compact_status_line(
     let task = candidates.pop().unwrap_or_default();
     spans.extend(truncate_line(Line::from(task), task_width).spans);
     Line::from(spans)
+}
+
+/// The turn is over, so nothing is in progress any more.
+fn left_open_line(state: &StatusState) -> Line<'static> {
+    let (open, total) = (state.open_count(), state.total_count());
+    let noun = if total == 1 { "task" } else { "tasks" };
+    Line::from(Span::styled(
+        format!("{open} of {total} {noun} left open by the last turn"),
+        Style::default().fg(subtle_color()).bg(app_bg()),
+    ))
 }
 
 fn task_header_line(state: &StatusState) -> Line<'static> {

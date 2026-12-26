@@ -583,7 +583,6 @@ impl SessionController {
         answered
     }
 
-    #[cfg(test)]
     pub(crate) fn context_window(&self) -> u64 {
         self.context_window
             .load(std::sync::atomic::Ordering::Acquire)
@@ -718,9 +717,9 @@ impl SessionController {
         let host = host.as_ref().ok_or("session is closed")?;
         Ok((
             host.config().clone(),
-            host.connected_provider
-                .clone()
-                .ok_or("session has no connected model")?,
+            host.connected_provider.clone().ok_or(
+                "no model is set up. Start `mimir` in a terminal and choose one with /model",
+            )?,
         ))
     }
 
@@ -1153,6 +1152,13 @@ impl SessionController {
             use_outer_window = false;
         }
 
+        self.wait_for_local_server(
+            token,
+            execution_window
+                .as_ref()
+                .map(mimir_agent::ExecutionWindow::remaining),
+        )
+        .await;
         let execution = match self.prepare_execution(token, command_mode).await {
             Ok(execution) => execution,
             Err(_) if token.is_cancelled() => {

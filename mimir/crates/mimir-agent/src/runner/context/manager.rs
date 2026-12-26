@@ -54,11 +54,7 @@ impl<'a> ContextManager<'a> {
         )?;
         let analysis = request_context_analysis(
             &request_bundle.request,
-            request_bundle
-                .model_selection
-                .model
-                .context_window
-                .unwrap_or_default(),
+            crate::context_analyzer::ContextWindow::of(&request_bundle.model_selection.model),
         );
 
         Ok(ContextRequestFrame {

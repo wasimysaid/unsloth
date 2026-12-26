@@ -41,6 +41,12 @@ impl App {
         self.apply_prompt_effect(effect).await;
     }
 
+    pub(in crate::app) fn show_keymaps(&mut self) {
+        self.state.transcript.push_keymaps();
+        self.state.scroll_to_bottom();
+        self.state.request_redraw();
+    }
+
     async fn submit_current_input(&mut self, queue: bool) {
         self.disarm_quit();
         if queue && self.state.is_shell_mode() {
@@ -65,6 +71,17 @@ impl App {
 
         if let Some(prompt) = self.state.prepare_input_submission() {
             if !self.prompt_submission_supported(&prompt) {
+                return;
+            }
+            if self.session.runtime_state.is_none()
+                && !self.state.is_shell_mode()
+                && !prompt.text().trim_start().starts_with('/')
+            {
+                // The draft stays in the composer until a model can answer it.
+                self.state.push_system(
+                    "No model is set up yet. Choose one here; your message stays in the input box.",
+                );
+                self.open_model_settings();
                 return;
             }
 
@@ -147,9 +164,7 @@ impl App {
             }
             Effect::OpenKeymaps => {
                 self.disarm_quit();
-                self.state.transcript.push_keymaps();
-                self.state.scroll_to_bottom();
-                self.state.request_redraw();
+                self.show_keymaps();
             }
             Effect::EnterShellMode => {
                 self.disarm_quit();

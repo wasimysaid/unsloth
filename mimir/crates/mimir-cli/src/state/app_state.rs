@@ -284,7 +284,11 @@ impl AppState {
 
     pub fn fail_stream(&mut self, message: impl Into<String>) {
         self.commit_assistant();
-        self.push_system(format!("Error: {}", message.into()));
+        // The run and the request that carried it report one failure each.
+        let text = format!("Error: {}", message.into());
+        if !self.transcript.ends_with_system(&text) {
+            self.push_system(text);
+        }
         self.view.finish_stream();
     }
 
@@ -300,6 +304,7 @@ impl AppState {
     pub fn abort_stream(&mut self) {
         self.clear_active_user_requests();
         self.commit_assistant();
+        self.push_system("Interrupted. The next message goes on from here.");
         self.view.finish_stream();
     }
 
@@ -342,6 +347,9 @@ impl AppState {
             .update_cumulative_usage_from_usage(&projection.usage);
         if history_replaced {
             self.status = StatusState::from_items(status_items.unwrap_or_default());
+            if !self.view.is_streaming {
+                self.status.leave_open();
+            }
         } else if let Some(status_items) = status_items {
             self.status.set_items(
                 status_items,

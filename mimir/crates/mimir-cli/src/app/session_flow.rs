@@ -398,8 +398,14 @@ impl App {
                 .unwrap_or_else(|| format!("Thinking effort switched to {}", effort.as_str())),
             Err(error) => format!("Settings · save error: {error}"),
         };
+        let settings = self.server_offers_thinking_switch().then(|| {
+            let mut config = self.controller().configuration().settings;
+            crate::llm::connection::use_thinking_switch(&mut config);
+            config
+        });
         self.configure_in_background(
             SessionConfigChange {
+                settings,
                 reasoning: Some(effort),
                 ..Default::default()
             },
@@ -553,7 +559,7 @@ impl App {
                 .restore_tree_overlay_after_operation("Connect a model before navigating the tree")
             {
                 self.state
-                    .push_system("No agent is connected yet. Type / and choose /model.");
+                    .push_system("No model is set up yet. Choose one with /model.");
             }
             return;
         }

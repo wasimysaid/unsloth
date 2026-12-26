@@ -242,6 +242,7 @@ impl Connection {
             id: model.clone(),
             name: Some(model),
             context_window: resolved.context_window(),
+            context_window_measured: resolved.model.context_window_measured,
             max_output_tokens: resolved.max_output_tokens(),
             capabilities: resolved.capabilities(),
             thinking_level_map: resolved.model.thinking_level_map.clone(),
@@ -515,6 +516,7 @@ pub async fn prepare_session_catalog<SAuth: BuildHasher>(
             id: row.model_id,
             name: row.model_name,
             context_window: resolved.context_window(),
+            context_window_measured: resolved.model.context_window_measured,
             max_output_tokens: resolved.max_output_tokens(),
             capabilities,
             thinking_level_map: resolved.model.thinking_level_map.clone(),
@@ -777,32 +779,35 @@ async fn read_local_context_window(
     if !is_local_server(&provider.base_url) || !supports_live_model_listing(provider.api_format) {
         return None;
     }
-    let listed = if loopback_refuses(&provider.base_url).await {
-        None
-    } else {
-        let draft =
-            ConnectionDraft::new(provider.clone(), AuthStore::with_credentials(credentials));
-        tokio::time::timeout(LOCAL_CONTEXT_TIMEOUT, list_provider_models(&draft))
-            .await
-            .ok()
-            .and_then(Result::ok)
-    };
-    if let Some(listed) = listed {
+    let listed = list_local_models(&provider, credentials).await;
+    let failure = listed.as_ref().err().cloned();
+    if let Ok(listed) = listed {
         let model = Arc::make_mut(&mut provider.models)
             .iter_mut()
             .find(|model| model.id == model_id)?;
         let wire_id = model.api_model_id.as_deref().unwrap_or(&model.id);
-        let window = listed
-            .iter()
-            .find(|entry| entry.id == wire_id)
-            // A llama-server lists its one model by file name and serves any name.
-            .or_else(|| listed.first().filter(|_| listed.len() == 1))
-            .and_then(|entry| entry.metadata.context_length);
-        if window.is_some() {
-            model.context_window = window;
+        let entry = listed_model(&listed, wire_id);
+        let window = entry.and_then(|entry| entry.metadata.context_length);
+        if entry.and_then(|entry| entry.metadata.thinking_switch) == Some(true)
+            && !model.thinking_toggle
+            && model.thinking_level_map.is_none()
+        {
+            session_config.thinking_switch = Some((provider_id.into(), model_id.into()));
+            // Without a choice of the person the server's default holds.
+            if session_config.thinking_chosen {
+                enable_thinking_toggle(model);
+            }
+        }
+        if window.is_some() || model.thinking_toggle {
+            if window.is_some() {
+                model.context_window = window;
+                model.context_window_measured = true;
+            }
             session_config
                 .custom_providers
-                .insert(provider_id.to_string(), provider);
+                .insert(provider_id.to_string(), provider.clone());
+        }
+        if window.is_some() {
             return None;
         }
     }
@@ -810,6 +815,14 @@ async fn read_local_context_window(
         .model(model_id)
         .is_some_and(|model| model.context_window.is_some());
     (!known).then(|| {
+        // A later turn asks again: see `ask_local_server`.
+        if let Some(failure) = failure {
+            let name = &provider.name;
+            return super::advice::next_step(&failure, Some(&provider.base_url)).map_or_else(
+                || format!("{name}: {failure}"),
+                |step| format!("{name}: {step}"),
+            );
+        }
         format!(
             "{provider_id}/{model_id}: the server does not say how large its context window is, so long sessions are only compressed after it refuses a request. Set limit.context for this model in {}.",
             store.models_path().display()
@@ -817,7 +830,99 @@ async fn read_local_context_window(
     })
 }
 
-fn is_local_server(base_url: &str) -> bool {
+/// Turns the thinking switch of a local server into the model's control, once
+/// the person uses it.
+pub(crate) fn use_thinking_switch(session_config: &mut crate::session::SessionConfig) {
+    session_config.thinking_chosen = true;
+    let Some((provider_id, model_id)) = session_config.thinking_switch.clone() else {
+        return;
+    };
+    let Some(mut provider) = registry_for_session(session_config)
+        .provider(&provider_id)
+        .cloned()
+    else {
+        return;
+    };
+    for model in Arc::make_mut(&mut provider.models) {
+        if model.id == model_id {
+            enable_thinking_toggle(model);
+        }
+    }
+    session_config
+        .custom_providers
+        .insert(provider_id, provider);
+}
+
+fn enable_thinking_toggle(model: &mut mimir_provider::registry::ModelSpec) {
+    model.thinking_toggle = true;
+    // Requests carry a thinking option only for a model that can think.
+    model.capabilities.thinking = true;
+}
+
+fn listed_model<'a>(listed: &'a [DiscoveredModel], wire_id: &str) -> Option<&'a DiscoveredModel> {
+    listed
+        .iter()
+        .find(|entry| entry.id == wire_id)
+        // A llama-server lists its one model by file name and serves any name.
+        .or_else(|| listed.first().filter(|_| listed.len() == 1))
+}
+
+async fn list_local_models(
+    provider: &ProviderSpec,
+    credentials: &HashMap<String, ProviderCredential>,
+) -> Result<Vec<DiscoveredModel>, String> {
+    if loopback_refuses(&provider.base_url).await {
+        return Err("connection refused".into());
+    }
+    let draft = ConnectionDraft::new(provider.clone(), AuthStore::with_credentials(credentials));
+    tokio::time::timeout(LOCAL_CONTEXT_TIMEOUT, list_provider_models(&draft))
+        .await
+        .map_err(|_| "the server does not answer in time".to_string())?
+        .map_err(|error| error.to_string())
+}
+
+/// What a local server says when asked before a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalServer {
+    Loading,
+    /// No answer; the turn itself reports that.
+    Silent,
+    /// Answered, or not a local server.
+    Ready {
+        window: Option<u64>,
+    },
+}
+
+/// Asks the selected local server whether its model is loaded.
+pub(crate) async fn ask_local_server(
+    session_config: &crate::session::SessionConfig,
+    credentials: &HashMap<String, ProviderCredential>,
+    provider_id: &str,
+    model_id: &str,
+) -> LocalServer {
+    let registry = registry_for_session(session_config);
+    let Some(provider) = registry.provider(provider_id).filter(|provider| {
+        provider_id != crate::runtime::studio_local::PROVIDER
+            && is_local_server(&provider.base_url)
+            && supports_live_model_listing(provider.api_format)
+    }) else {
+        return LocalServer::Ready { window: None };
+    };
+    let wire_id = provider
+        .model(model_id)
+        .and_then(|model| model.api_model_id.as_deref())
+        .unwrap_or(model_id);
+    match list_local_models(provider, credentials).await {
+        Ok(models) => LocalServer::Ready {
+            window: listed_model(&models, wire_id).and_then(|entry| entry.metadata.context_length),
+        },
+        Err(error) if super::advice::is_loading(&error) => LocalServer::Loading,
+        Err(_) => LocalServer::Silent,
+    }
+}
+
+/// Whether `base_url` names this machine or its private network.
+pub(crate) fn is_local_server(base_url: &str) -> bool {
     url::Url::parse(base_url).is_ok_and(|url| match url.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
@@ -867,17 +972,17 @@ pub async fn fetch_models_detailed(draft: ConnectionDraft) -> Result<FetchedMode
     {
         match bounded_list_provider_models(&draft, &CancellationToken::new()).await {
             Ok(models) => return Ok(FetchedModels { models, live: true }),
-            Err(error) if is_auth_error(&error) => {
-                return Err(format!(
-                    "Could not authenticate with {} while fetching models: {error}",
-                    draft.provider.name
-                ));
-            }
-            Err(error) if draft.models == ModelSource::Live => {
-                return Err(format!(
-                    "Could not list models from {}: {error}",
-                    draft.provider.name
-                ));
+            Err(error) if is_auth_error(&error) || draft.models == ModelSource::Live => {
+                return Err(super::advice::setup_error(
+                    &error.to_string(),
+                    &draft.provider.base_url,
+                )
+                .unwrap_or_else(|| {
+                    format!(
+                        "Could not list models from {}: {error}",
+                        draft.provider.name
+                    )
+                }));
             }
             Err(_) => {}
         }
@@ -1105,6 +1210,10 @@ mod tests {
             let connection =
                 connection_for_saved_model("local", "m", &session, &credentials).unwrap();
             assert_eq!(connection.context_window(), window, "{entry}");
+            let measured = session.custom_providers["local"]
+                .model("m")
+                .is_some_and(|model| model.context_window_measured);
+            assert_eq!(measured, window > 0 && limit.is_none(), "{entry}");
         }
     }
 }

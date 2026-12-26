@@ -137,7 +137,7 @@ pub(super) async fn emit_projected_context_snapshot(
 ) {
     let messages = agent.messages();
     let model = agent.model.model.as_deref().unwrap_or_default();
-    let context_window = agent.model_context_window(model);
+    let context_window = agent.window();
     let analysis = crate::context_analyzer::analyze_context(None, None, &messages, context_window);
     let prompt =
         crate::context_analyzer::reconcile_projected_prompt_tokens(&messages, context_window);
@@ -146,7 +146,7 @@ pub(super) async fn emit_projected_context_snapshot(
 
 pub(super) fn request_context_analysis(
     request: &CompletionRequest,
-    context_window: u64,
+    context_window: crate::context_analyzer::ContextWindow,
 ) -> ContextAnalysis {
     let tool_defs = serde_json::to_string(&request.tools).ok();
     let mut messages = request.messages.clone();

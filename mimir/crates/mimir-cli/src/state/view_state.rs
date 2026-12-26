@@ -38,6 +38,7 @@ pub(crate) struct ModelRetryView {
     pub(crate) max_attempts: u32,
     pub(crate) delay: Duration,
     pub(crate) scheduled_at: Instant,
+    pub(crate) loading: bool,
 }
 
 impl ModelRetryView {
@@ -73,6 +74,8 @@ pub struct ViewState {
     pub(crate) text_selection: TextSelection,
     pub(crate) cancelling_stream: bool,
     pub(crate) stream_started_at: Option<Instant>,
+    /// When the request went out that has no answer yet.
+    pub(crate) unanswered_since: Option<Instant>,
     pub(crate) model_retry: Option<ModelRetryView>,
     /// Oldest first; `AppState::add_warning` is the only writer.
     pub(crate) warnings: Vec<String>,
@@ -98,6 +101,7 @@ impl Default for ViewState {
             text_selection: TextSelection::default(),
             cancelling_stream: false,
             stream_started_at: None,
+            unanswered_since: None,
             model_retry: None,
             warnings: Vec::new(),
         }
@@ -109,6 +113,7 @@ impl ViewState {
         self.is_streaming = true;
         self.cancelling_stream = false;
         self.stream_started_at = Some(Instant::now());
+        self.unanswered_since = self.stream_started_at;
         self.model_retry = None;
         self.dirty = true;
     }
@@ -135,12 +140,25 @@ impl ViewState {
         self.is_streaming = false;
         self.cancelling_stream = false;
         self.stream_started_at = None;
+        self.unanswered_since = None;
         self.model_retry = None;
         self.dirty = true;
     }
 
-    pub(crate) fn set_model_retry(&mut self, attempt: u32, max_attempts: u32, delay: Duration) {
+    pub(crate) fn waits_for_model(&self, at_least: Duration) -> bool {
+        self.unanswered_since
+            .is_some_and(|since| since.elapsed() >= at_least)
+    }
+
+    pub(crate) fn set_model_retry(
+        &mut self,
+        attempt: u32,
+        max_attempts: u32,
+        delay: Duration,
+        loading: bool,
+    ) {
         self.model_retry = Some(ModelRetryView {
+            loading,
             attempt,
             max_attempts,
             delay,

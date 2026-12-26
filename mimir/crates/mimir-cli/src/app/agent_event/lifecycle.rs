@@ -36,7 +36,19 @@ impl App {
         self.state.plan.restore_review_after_revision();
         self.subagent_wait_eligible = false;
         self.state.transcript.set_subagent_waiting(0);
-        self.state.fail_stream(message);
+        self.fail_turn(message);
+    }
+
+    /// Shows a failed turn with what to do about it.
+    pub(in crate::app) fn fail_turn(&mut self, message: &str) {
+        let base_url = self.session.connection.as_ref().and_then(|connection| {
+            crate::llm::connection::registry_for_session(&self.session.config)
+                .provider(connection.provider_id())
+                .map(|provider| provider.base_url.clone())
+        });
+        let text = crate::llm::advice::next_step(message, base_url.as_deref())
+            .map_or_else(|| message.to_string(), |step| format!("{message}\n{step}"));
+        self.state.fail_stream(text);
     }
 
     pub(super) fn handle_run_complete(

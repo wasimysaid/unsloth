@@ -22,17 +22,30 @@ pub enum ApiFormat {
     GoogleGenerativeAi,
 }
 
+/// Normalizes an OpenAI Chat Completions base URL to its `/v1` root. An
+/// address without a scheme is plain HTTP when it names an IP or `localhost`.
+///
+/// # Errors
+/// Returns a configuration error when `raw` is empty.
 pub fn normalize_openai_chat_base_url(raw: &str) -> Result<String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
         return Err(MimirError::Config("Base URL is required".to_string()));
     }
 
-    if trimmed.ends_with("/v1") {
-        Ok(trimmed.to_string())
+    let trimmed = trimmed.strip_suffix("/chat/completions").unwrap_or(trimmed);
+    let scheme = if trimmed.contains("://") {
+        ""
     } else {
-        Ok(format!("{trimmed}/v1"))
-    }
+        let authority = trimmed.split('/').next().unwrap_or(trimmed);
+        let host = authority.split(':').next().unwrap_or(authority);
+        let local = authority.starts_with('[')
+            || host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::Ipv4Addr>().is_ok();
+        if local { "http://" } else { "https://" }
+    };
+    let root = if trimmed.ends_with("/v1") { "" } else { "/v1" };
+    Ok(format!("{scheme}{trimmed}{root}"))
 }
 
 impl ApiFormat {
@@ -310,6 +323,9 @@ pub struct ModelSpec {
     pub catalog_model_id: Option<String>,
     pub api_format: Option<ApiFormat>,
     pub context_window: Option<u64>,
+    /// Whether the running server reported this window itself.
+    pub context_window_measured: bool,
+    /// Maximum output tokens.
     pub max_output_tokens: Option<u32>,
     pub input_modalities: Option<Vec<String>>,
     pub capabilities: ProviderCapabilities,
@@ -330,6 +346,7 @@ impl ModelSpec {
             catalog_model_id: None,
             api_format: None,
             context_window: None,
+            context_window_measured: false,
             max_output_tokens: None,
             input_modalities: None,
             capabilities: ProviderCapabilities {
@@ -521,5 +538,27 @@ fn extract_host_port(api_base: &str) -> Option<String> {
             80
         };
         Some(format!("{authority}:{port}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_address_becomes_the_v1_root() {
+        for (typed, root) in [
+            ("127.0.0.1:8080", "http://127.0.0.1:8080/v1"),
+            ("localhost:8888/", "http://localhost:8888/v1"),
+            ("[::1]:8080", "http://[::1]:8080/v1"),
+            ("api.example.com", "https://api.example.com/v1"),
+            (
+                "http://127.0.0.1:8080/v1/chat/completions",
+                "http://127.0.0.1:8080/v1",
+            ),
+            ("https://api.example.com/v1/", "https://api.example.com/v1"),
+        ] {
+            assert_eq!(normalize_openai_chat_base_url(typed).unwrap(), root);
+        }
     }
 }

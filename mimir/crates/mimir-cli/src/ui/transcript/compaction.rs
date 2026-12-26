@@ -64,29 +64,20 @@ fn summary_line(notice: &HistoryCheckpointNotice, details: bool) -> Line<'static
         mimir_agent::HistoryCheckpointPhase::Applied => {
             match (notice.before_request_tokens, notice.after_request_tokens) {
                 (Some(before), Some(after)) => {
-                    let qualifier = match notice.measurement_basis {
-                        Some(
-                            mimir_memory::SessionCompactionMeasurementBasis::ProjectedMessages,
-                        ) => "projected estimate ",
-                        Some(mimir_memory::SessionCompactionMeasurementBasis::AssembledRequest)
-                        | None => "",
-                    };
-                    format!(
-                        "context compressed from {before} tokens to {after} tokens ({qualifier}measurement)"
-                    )
+                    format!("context compressed from {before} to {after} tokens to make room")
                 }
                 _ => "context has been compressed".to_string(),
             }
         }
-        phase => notice.reason.as_deref().map_or_else(
-            || format!("context compression {}", phase_label(phase)),
-            |reason| format!("context compression {}: {reason}", phase_label(phase)),
-        ),
+        phase => format!("context compression {}", phase_label(phase)),
     };
-    let hint = if notice.phase == mimir_agent::HistoryCheckpointPhase::Applied
-        && !notice.messages.is_empty()
-        && !details
+    let hint = if details {
+        ""
+    } else if notice.phase != mimir_agent::HistoryCheckpointPhase::Applied
+        && notice.reason.is_some()
     {
+        " (ctrl+o for the reason)"
+    } else if !notice.messages.is_empty() {
         " (ctrl+o to expand)"
     } else {
         ""

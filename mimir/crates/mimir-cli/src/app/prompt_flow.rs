@@ -110,7 +110,7 @@ impl App {
         }
         if self.session.runtime_state.is_none() {
             self.state
-                .push_system("No agent is connected yet. Type / and choose /model.");
+                .push_system("No model is set up yet. Choose one with /model.");
             return false;
         }
         let lease = match self.controller().acquire_prompt() {
@@ -559,6 +559,7 @@ impl App {
             TuiCommand::Mcp(command) => self.run_mcp_command(command),
             TuiCommand::Ps => self.show_retained_terminals(),
             TuiCommand::Warnings => self.toggle_warnings(),
+            TuiCommand::Help => self.show_keymaps(),
             TuiCommand::Effort(effort) => {
                 self.handle_thinking_effort_command(effort.as_deref().unwrap_or_default());
             }
@@ -656,7 +657,7 @@ impl App {
                     self.present_submitted_input(input, false);
                 }
                 self.state
-                    .push_system("No agent is connected yet. Type / and choose /model.");
+                    .push_system("No model is set up yet. Choose one with /model.");
                 self.restore_unused_images(image_draft.as_ref());
             }
             Err(error) => {
@@ -719,8 +720,7 @@ impl App {
 
     fn cycle_thinking_effort_from_command(&mut self) {
         let Some(effort) = self.next_thinking_effort_for_current_model() else {
-            self.state
-                .push_system("This model has no declared reasoning controls.");
+            self.say_no_reasoning_controls();
             return;
         };
         self.set_thinking_effort_from_command(effort);
@@ -728,12 +728,42 @@ impl App {
 
     fn set_thinking_effort_from_command(&mut self, requested: ThinkingEffort) {
         let Some(effort) = self.clamp_thinking_effort_for_current_model(requested) else {
-            self.state
-                .push_system("This model has no declared reasoning controls.");
+            self.say_no_reasoning_controls();
             return;
         };
         let message = thinking_effort_command_message(requested, effort);
         self.set_thinking_effort(effort, Some(message));
+    }
+
+    /// The chat template of the selected local server has a thinking switch that
+    /// nobody has used yet.
+    pub(super) fn server_offers_thinking_switch(&self) -> bool {
+        self.session
+            .connection
+            .as_ref()
+            .zip(self.session.config.thinking_switch.as_ref())
+            .is_some_and(|(connection, (provider, model))| {
+                connection.provider_id() == provider
+                    && connection.model() == model
+                    && !connection.thinking_toggle()
+            })
+    }
+
+    fn say_no_reasoning_controls(&mut self) {
+        let local = self.session.connection.as_ref().is_some_and(|connection| {
+            crate::llm::connection::registry_for_session(&self.session.config)
+                .provider(connection.provider_id())
+                .is_some_and(|provider| crate::llm::connection::is_local_server(&provider.base_url))
+        });
+        let message = if local {
+            format!(
+                "Mimir does not know how to switch thinking for this model. For a local server, add this to the model in {}:\n\"reasoning\": true, \"reasoningOptions\": [{{\"type\": \"toggle\"}}]\nThen /effort off and /effort high work in the next session.",
+                self.config_store.config_store().models_path().display()
+            )
+        } else {
+            "This model has no declared reasoning controls.".to_string()
+        };
+        self.state.push_system(message);
     }
 
     fn next_thinking_effort_for_current_model(&self) -> Option<ThinkingEffort> {
@@ -742,7 +772,7 @@ impl App {
             return Some(current.next());
         };
         current.next_for_model(
-            connection.thinking_toggle(),
+            connection.thinking_toggle() || self.server_offers_thinking_switch(),
             connection.thinking_level_map(),
         )
     }
@@ -755,7 +785,7 @@ impl App {
             return Some(effort);
         };
         effort.clamp_to(&ThinkingEffort::supported_for_model(
-            connection.thinking_toggle(),
+            connection.thinking_toggle() || self.server_offers_thinking_switch(),
             connection.thinking_level_map(),
         ))
     }

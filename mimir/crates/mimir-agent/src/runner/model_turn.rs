@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Agent, ExecutionController, SessionMode,
-    context_analyzer::{ContextAnalysis, context_safety_tokens},
+    context_analyzer::{ContextAnalysis, ContextWindow, context_safety_tokens},
     contract::RequestGuidance,
     events::{AgentControl, SessionEvent},
     history_compression::ActiveCut,
@@ -41,13 +41,19 @@ pub(super) fn request_input_tokens(
         analysis.total_tokens,
         &request_bundle.model_selection.provider_id,
         &request_bundle.model_selection.model.id,
-        request_bundle
-            .model_selection
-            .model
-            .context_window
-            .unwrap_or_default(),
+        ContextWindow::of(&request_bundle.model_selection.model),
     )
     .used_prompt_tokens
+}
+
+fn window_of(
+    request_bundle: &request::CompletionRequestBundle,
+    context_window: u64,
+) -> ContextWindow {
+    ContextWindow {
+        tokens: context_window,
+        measured: request_bundle.model_selection.model.context_window_measured,
+    }
 }
 
 pub(super) fn request_needs_checkpoint(
@@ -57,7 +63,7 @@ pub(super) fn request_needs_checkpoint(
 ) -> bool {
     crate::history_compression::checkpoint_input_pressure(
         request_input_tokens(request_bundle, analysis),
-        context_window,
+        window_of(request_bundle, context_window),
     )
 }
 
@@ -70,9 +76,13 @@ fn fit_request_output_budget(
         return true;
     }
 
-    let available = context_window
-        .saturating_sub(input_tokens)
-        .saturating_sub(context_safety_tokens(context_window));
+    let available =
+        context_window
+            .saturating_sub(input_tokens)
+            .saturating_sub(context_safety_tokens(window_of(
+                request_bundle,
+                context_window,
+            )));
     let Ok(available) = u32::try_from(available) else {
         return true;
     };
@@ -84,24 +94,24 @@ fn fit_request_output_budget(
     true
 }
 
-fn missing_reply_tokens(input_tokens: u64, context_window: u64) -> u64 {
-    if context_window == 0 {
+/// Tokens the input must give up so that the smallest useful reply fits.
+fn missing_reply_tokens(input_tokens: u64, window: impl Into<ContextWindow>) -> u64 {
+    let window = window.into();
+    if window.tokens == 0 {
         return 0;
     }
     input_tokens
-        .saturating_add(context_safety_tokens(context_window))
-        .saturating_add(crate::history_compression::smallest_reply_tokens(
-            context_window,
-        ))
-        .saturating_sub(context_window)
+        .saturating_add(context_safety_tokens(window))
+        .saturating_add(crate::history_compression::smallest_reply_tokens(window))
+        .saturating_sub(window.tokens)
 }
 
-pub(super) fn local_context_overflow_error(input_tokens: u64, context_window: u64) -> MimirError {
-    let reserve = context_safety_tokens(context_window);
+fn local_context_overflow_error(input_tokens: u64, window: ContextWindow) -> MimirError {
+    let reserve = context_safety_tokens(window);
     let used = input_tokens.saturating_add(reserve);
     MimirError::ContextOverflow {
         used,
-        limit: context_window,
+        limit: window.tokens,
         breakdown: mimir_types::ContextTokenBreakdown {
             total_tokens: used,
             output_reserve_tokens: reserve,
@@ -118,7 +128,10 @@ pub(super) fn fit_request_output_budget_or_error(
     if fit_request_output_budget(request_bundle, input_tokens, context_window) {
         Ok(())
     } else {
-        Err(local_context_overflow_error(input_tokens, context_window))
+        Err(local_context_overflow_error(
+            input_tokens,
+            window_of(request_bundle, context_window),
+        ))
     }
 }
 
@@ -172,19 +185,17 @@ async fn activate_request_frame(
         .model
         .context_window
         .unwrap_or_default();
-    *analysis =
-        super::context_events::request_context_analysis(&request_bundle.request, context_window);
+    *analysis = super::context_events::request_context_analysis(
+        &request_bundle.request,
+        window_of(request_bundle, context_window),
+    );
 
     let prompt = crate::context_analyzer::reconcile_prompt_tokens(
         &request_bundle.request.messages,
         analysis.total_tokens,
         &request_bundle.model_selection.provider_id,
         &request_bundle.model_selection.model.id,
-        request_bundle
-            .model_selection
-            .model
-            .context_window
-            .unwrap_or_default(),
+        ContextWindow::of(&request_bundle.model_selection.model),
     );
     fit_request_output_budget_or_error(request_bundle, prompt.used_prompt_tokens, context_window)?;
     // Do not publish a new update when cancellation already won admission.
@@ -426,6 +437,7 @@ struct ModelTurnState {
     context_window: u64,
     retry_count: u32,
     stream_retry_count: u32,
+    loading_since: Option<tokio::time::Instant>,
     overflow_checkpoint_attempted: bool,
     empty_replies: u32,
 }
@@ -529,7 +541,8 @@ async fn fit_assembled_request(
     };
     loop {
         let input_tokens = request_input_tokens(request_bundle, analysis).saturating_add(uncounted);
-        let required_tokens = missing_reply_tokens(input_tokens, context_window);
+        let window = window_of(request_bundle, context_window);
+        let required_tokens = missing_reply_tokens(input_tokens, window);
         if required_tokens == 0 {
             fit_request_output_budget(request_bundle, input_tokens, context_window);
             return Ok(());
@@ -547,18 +560,18 @@ async fn fit_assembled_request(
             Ok(None) | Err(_) => tool_output::clear_oldest_tool_output_for_pressure(
                 &mut request_bundle.request.messages,
                 required_tokens.saturating_add(4),
-                context_window,
+                window,
             ),
         };
         let Some(compaction) = compaction else {
             if tool_output::shorten_oldest_reply_for_pressure(
                 &mut request_bundle.request.messages,
                 required_tokens.saturating_add(4),
-                context_window,
+                window,
             ) {
                 *analysis = super::context_events::request_context_analysis(
                     &request_bundle.request,
-                    context_window,
+                    window_of(request_bundle, context_window),
                 );
                 continue;
             }
@@ -567,7 +580,7 @@ async fn fit_assembled_request(
             }
             return Err(assembled_overflow_error(
                 input_tokens,
-                context_window,
+                window,
                 "nothing is left to shorten",
             ));
         };
@@ -579,15 +592,18 @@ async fn fit_assembled_request(
         .await;
         *analysis = super::context_events::request_context_analysis(
             &request_bundle.request,
-            context_window,
+            window_of(request_bundle, context_window),
         );
     }
 }
 
-/// With little reply room, accept any reduction, or the reply is cut short or the turn fails.
-fn checkpoint_cut(input_tokens: u64, context_window: u64) -> ActiveCut {
-    if missing_reply_tokens(input_tokens, context_window) == 0
-        && crate::history_compression::keeps_half_output_room(input_tokens, context_window)
+/// A request with little room for the reply accepts any reduction, as provider
+/// overflow recovery does; otherwise the reply is cut short, the turn fails
+/// before it is sent, or old output is shortened anew in each request.
+fn checkpoint_cut(input_tokens: u64, window: impl Into<ContextWindow>) -> ActiveCut {
+    let window = window.into();
+    if missing_reply_tokens(input_tokens, window) == 0
+        && crate::history_compression::keeps_half_output_room(input_tokens, window)
     {
         ActiveCut::Proactive
     } else {
@@ -595,8 +611,9 @@ fn checkpoint_cut(input_tokens: u64, context_window: u64) -> ActiveCut {
     }
 }
 
-fn assembled_overflow_error(input_tokens: u64, context_window: u64, reason: &str) -> MimirError {
-    let reserve = context_safety_tokens(context_window);
+fn assembled_overflow_error(input_tokens: u64, window: ContextWindow, reason: &str) -> MimirError {
+    let reserve = context_safety_tokens(window);
+    let context_window = window.tokens;
     MimirError::Provider(format!(
         "Assembled request needs an estimated {input_tokens} input tokens plus {reserve} safety tokens, exceeding the {context_window}-token context window; recovery stopped because {reason}"
     ))
@@ -667,13 +684,17 @@ async fn prepare_model_turn(
         context_window,
         retry_count: 0,
         stream_retry_count: 0,
+        loading_since: None,
         overflow_checkpoint_attempted: false,
         empty_replies: 0,
     };
 
     let before_checkpoint_tokens = request_input_tokens(&state.request_bundle, &state.analysis);
     if request_needs_checkpoint(&state.request_bundle, &state.analysis, state.context_window) {
-        let cut = checkpoint_cut(before_checkpoint_tokens, state.context_window);
+        let cut = checkpoint_cut(
+            before_checkpoint_tokens,
+            window_of(&state.request_bundle, state.context_window),
+        );
         let Some(outcome) = process_active_checkpoint(
             agent,
             event_tx,
@@ -1079,11 +1100,19 @@ async fn recover_failed_attempt(
         .await?;
     }
 
+    let loading = error.is_model_loading()
+        && !semantic_output
+        && state
+            .loading_since
+            .get_or_insert_with(tokio::time::Instant::now)
+            .elapsed()
+            < retry::LOADING_LIMIT;
     let retry_plan = retry::retry_plan(
         &error,
         semantic_output,
         state.retry_count,
         state.stream_retry_count,
+        loading,
     );
     if let Some(reason) =
         retry_plan.and_then(|plan| retry::retry_refusal_reason(execution, &error, plan))
@@ -1252,11 +1281,7 @@ fn attach_request_token_anchor(
     if response.usage.input_tokens == 0 {
         return;
     }
-    let context_window = request_bundle
-        .model_selection
-        .model
-        .context_window
-        .unwrap_or_default();
+    let context_window = ContextWindow::of(&request_bundle.model_selection.model);
     if let mimir_types::Message::Assistant(message) = &mut response.message {
         message.request_token_anchor = Some(Box::new(RequestTokenAnchor {
             provider_id: Some(request_bundle.model_selection.provider_id.clone()),

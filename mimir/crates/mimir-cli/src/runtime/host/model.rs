@@ -441,6 +441,7 @@ fn native_model_descriptor(
         id: model.id.clone(),
         name: model.name.clone(),
         context_window: model.context_window,
+        context_window_measured: model.context_window_measured,
         max_output_tokens: model.max_output_tokens,
         capabilities: model.capabilities,
         thinking_level_map: model.thinking_level_map.clone(),
@@ -692,6 +693,7 @@ fn native_model_from_wit(
         catalog_model_id: None,
         api_format: None,
         context_window: descriptor.context_window,
+        context_window_measured: false,
         max_output_tokens: descriptor.max_output_tokens,
         input_modalities: None,
         capabilities: mimir_provider::ProviderCapabilities {
@@ -733,6 +735,7 @@ fn provider_model_from_wit(
         id: model.id,
         name: model.name,
         context_window: model.context_window,
+        context_window_measured: false,
         max_output_tokens: model.max_output_tokens,
         capabilities: mimir_provider::ProviderCapabilities {
             streaming: model.capabilities.streaming,

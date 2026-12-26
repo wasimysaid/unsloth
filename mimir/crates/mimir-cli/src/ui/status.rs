@@ -31,6 +31,8 @@ const SNAKE_FPS: u128 = 8;
 const SNAKE_FRAME_NANOS: u128 = 1_000_000_000 / SNAKE_FPS;
 const GIT_BRANCH_ICON: &str = "";
 const CONTEXT_GAUGE_WIDTH: usize = 8;
+/// A request without an answer for this long says that it waits for the model.
+const WAITING_AFTER: Duration = Duration::from_secs(3);
 const SEGMENT_SEPARATOR: &str = " • ";
 
 pub(super) fn render_header(app: &App, area: Rect, buf: &mut Buffer) {
@@ -163,11 +165,17 @@ fn working_spans(app: &App) -> Vec<Span<'static>> {
         .or_else(|| app.state.stream_elapsed())
         .unwrap_or_default();
     let message = if app.is_compressing_context() {
-        "Compressing… · send disabled".to_string()
+        format!(
+            "Compressing {} · send disabled",
+            crate::duration::format_live_duration(elapsed)
+        )
     } else if let Some(checkpoint) = app.state.checkpoint.active() {
         match checkpoint.phase {
             mimir_agent::HistoryCheckpointPhase::Running => {
-                "Compressing context before task...".to_string()
+                format!(
+                    "Compressing older messages to make room {}",
+                    crate::duration::format_live_duration(elapsed)
+                )
             }
             mimir_agent::HistoryCheckpointPhase::Applied
             | mimir_agent::HistoryCheckpointPhase::Skipped
@@ -175,6 +183,17 @@ fn working_spans(app: &App) -> Vec<Span<'static>> {
                 format!("Working {}", crate::duration::format_live_duration(elapsed))
             }
         }
+    } else if app
+        .state
+        .view
+        .model_retry
+        .as_ref()
+        .is_some_and(|retry| retry.loading)
+    {
+        format!(
+            "The server is loading its model {}",
+            crate::duration::format_live_duration(elapsed)
+        )
     } else if let Some(retry) = &app.state.view.model_retry {
         let remaining = retry.remaining_delay(std::time::Instant::now());
         format!(
@@ -191,7 +210,14 @@ fn working_spans(app: &App) -> Vec<Span<'static>> {
             |record| crate::goal::band(&record, app.goal_timing()),
         )
     } else {
-        let label = super::transcript::hidden_running_title(app).unwrap_or("Working");
+        // Name a wait the transcript does not show, such as a quiet tool or background poll.
+        // A local model may read a long prompt for minutes before its first word.
+        let idle = if app.state.view.waits_for_model(WAITING_AFTER) {
+            "Waiting for the model"
+        } else {
+            "Working"
+        };
+        let label = super::transcript::hidden_running_title(app).unwrap_or(idle);
         format!("{label} {}", crate::duration::format_live_duration(elapsed))
     };
 

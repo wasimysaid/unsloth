@@ -92,6 +92,10 @@ async fn run(studio: Option<runtime::studio_local::StudioLocal>) -> color_eyre::
             print!("{}", headless::usage());
             Ok(())
         }
+        headless::Command::PluginHelp => {
+            print!("{}", headless::plugin_usage());
+            Ok(())
+        }
         headless::Command::Version => {
             println!("{}", headless::version());
             Ok(())
@@ -272,7 +276,9 @@ async fn run_tui(
         Err(error) => {
             attachment.controller.detach_tui().await;
             let _ = attachment.release().await;
-            return Err(error.into());
+            return Err(color_eyre::eyre::eyre!(
+                "Mimir needs a terminal ({error}). In a script use `mimir run \"...\"`"
+            ));
         }
     };
     let events = EventHandler::new(terminal.event_reader());

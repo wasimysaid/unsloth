@@ -445,7 +445,8 @@ fn render_model_list(
 fn empty_model_message(model: &ModelOverlay, row: &ProviderRow<'_>) -> String {
     match (&row.key, row.status) {
         (ProviderKey::Custom, _) => {
-            "Add an OpenAI-compatible endpoint. Enter starts setup.".to_string()
+            "llama-server, Unsloth Studio, vLLM or any OpenAI-compatible address. Enter starts setup."
+                .to_string()
         }
         (_, Some(ProviderStatus::Unconfigured)) => {
             format!(
@@ -487,14 +488,25 @@ fn model_line(model: &ModelOverlay, choice: &ModelChoice, width: u16) -> Line<'s
     row_line(
         vec![
             Span::styled(glyph, Style::default().fg(glyph_color).bg(modal_bg())),
-            Span::styled(choice.display_name().to_string(), name_style),
+            Span::styled(short_name(choice.display_name()).to_string(), name_style),
         ],
         right,
         width,
     )
 }
 
-/// The last row is the exact highlighted identity.
+/// A llama-server without an alias names its model by the path of the file. The
+/// last row of the overlay shows it whole.
+fn short_name(name: &str) -> &str {
+    if name.to_ascii_lowercase().ends_with(".gguf") {
+        name.rsplit(['/', '\\']).next().unwrap_or(name)
+    } else {
+        name
+    }
+}
+
+/// A notice when there is one; otherwise the single-pane layout gets the provider context the
+/// search strip cannot show. The last row is the exact highlighted identity.
 fn render_band(
     model: &ModelOverlay,
     row: Option<&ProviderRow<'_>>,
@@ -581,3 +593,15 @@ fn subtle_style() -> Style {
 }
 
 mod details;
+
+#[cfg(test)]
+mod tests {
+    use super::short_name;
+
+    #[test]
+    fn a_model_file_is_shown_by_its_name() {
+        assert_eq!(short_name("/models/a/b-Q4.gguf"), "b-Q4.gguf");
+        assert_eq!(short_name(r"C:\models\b.gguf"), "b.gguf");
+        assert_eq!(short_name("unsloth/b-GGUF"), "unsloth/b-GGUF");
+    }
+}
