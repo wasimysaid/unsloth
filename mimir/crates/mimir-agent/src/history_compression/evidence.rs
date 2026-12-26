@@ -266,11 +266,13 @@ fn choose_lines(
         .collect::<Vec<Option<Vec<usize>>>>();
     chosen.reverse();
 
-    let asked = requests
-        .iter()
-        .flat_map(|text| words(text))
-        .collect::<HashSet<_>>();
-    let mut uses = HashMap::<String, usize>::new();
+    let mut asked = HashSet::<String>::new();
+    for text in requests {
+        each_word(text, |word| {
+            asked.insert(word.to_string());
+        });
+    }
+    let mut uses = HashMap::<&str, usize>::new();
     // The newest result with a line, and the files or commands that show it.
     let mut holders = HashMap::<&str, (usize, HashSet<&str>)>::new();
     let mut total = 0usize;
@@ -288,17 +290,23 @@ fn choose_lines(
                 .iter()
                 .map(|line| {
                     total += 1;
-                    let mut shared = words(line);
-                    shared.retain(|word| asked.contains(word));
+                    let mut shared = Vec::new();
+                    each_word(line, |word| {
+                        if let Some(word) = asked.get(word)
+                            && !shared.contains(&word.as_str())
+                        {
+                            shared.push(word.as_str());
+                        }
+                    });
                     for word in &shared {
-                        *uses.entry(word.clone()).or_default() += 1;
+                        *uses.entry(*word).or_default() += 1;
                     }
                     shared
                 })
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let weight = |word: &String| {
+    let weight = |word: &&str| {
         let uses = uses[word];
         if uses > 3 && uses * COMMON_SHARE > total {
             return 0;
@@ -380,23 +388,30 @@ fn shape(line: &str) -> String {
     shape
 }
 
-/// Distinct lower-case words and numbers; scripts without spaces give pairs of
-/// characters.
-fn words(text: &str) -> HashSet<String> {
-    let mut found = HashSet::new();
+/// Calls `found` with every word and number in lower case; scripts without
+/// spaces give pairs of characters. One buffer serves all words, as this runs
+/// over the whole history.
+fn each_word(text: &str, mut found: impl FnMut(&str)) {
+    let mut word = String::new();
     for run in text.split(|ch: char| !ch.is_alphanumeric()) {
-        let run = run.to_lowercase();
-        let chars = run.chars().collect::<Vec<_>>();
-        if chars
-            .iter()
-            .any(|ch| ('\u{2E80}'..='\u{D7FF}').contains(ch))
+        word.clear();
+        word.extend(run.chars().flat_map(char::to_lowercase));
+        if word
+            .chars()
+            .any(|ch| ('\u{2E80}'..='\u{D7FF}').contains(&ch))
         {
-            found.extend(chars.windows(2).map(|pair| pair.iter().collect::<String>()));
-        } else if chars.len() > 1 {
-            found.insert(run);
+            let starts = word
+                .char_indices()
+                .map(|(start, _)| start)
+                .chain([word.len()])
+                .collect::<Vec<_>>();
+            for pair in starts.windows(3) {
+                found(&word[pair[0]..pair[2]]);
+            }
+        } else if word.chars().nth(1).is_some() {
+            found(&word);
         }
     }
-    found
 }
 
 #[cfg(test)]
