@@ -27,7 +27,8 @@ pub enum ApiFormat {
     GoogleGenerativeAi,
 }
 
-/// Normalizes an OpenAI Chat Completions base URL to its `/v1` root.
+/// Normalizes an OpenAI Chat Completions base URL to its `/v1` root. An
+/// address without a scheme is plain HTTP when it names an IP or `localhost`.
 ///
 /// # Errors
 /// Returns a configuration error when `raw` is empty.
@@ -37,11 +38,19 @@ pub fn normalize_openai_chat_base_url(raw: &str) -> Result<String> {
         return Err(MimirError::Config("Base URL is required".to_string()));
     }
 
-    if trimmed.ends_with("/v1") {
-        Ok(trimmed.to_string())
+    let trimmed = trimmed.strip_suffix("/chat/completions").unwrap_or(trimmed);
+    let scheme = if trimmed.contains("://") {
+        ""
     } else {
-        Ok(format!("{trimmed}/v1"))
-    }
+        let authority = trimmed.split('/').next().unwrap_or(trimmed);
+        let host = authority.split(':').next().unwrap_or(authority);
+        let local = authority.starts_with('[')
+            || host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::Ipv4Addr>().is_ok();
+        if local { "http://" } else { "https://" }
+    };
+    let root = if trimmed.ends_with("/v1") { "" } else { "/v1" };
+    Ok(format!("{scheme}{trimmed}{root}"))
 }
 
 impl ApiFormat {
@@ -628,5 +637,27 @@ fn extract_host_port(api_base: &str) -> Option<String> {
             80
         };
         Some(format!("{authority}:{port}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_address_becomes_the_v1_root() {
+        for (typed, root) in [
+            ("127.0.0.1:8080", "http://127.0.0.1:8080/v1"),
+            ("localhost:8888/", "http://localhost:8888/v1"),
+            ("[::1]:8080", "http://[::1]:8080/v1"),
+            ("api.example.com", "https://api.example.com/v1"),
+            (
+                "http://127.0.0.1:8080/v1/chat/completions",
+                "http://127.0.0.1:8080/v1",
+            ),
+            ("https://api.example.com/v1/", "https://api.example.com/v1"),
+        ] {
+            assert_eq!(normalize_openai_chat_base_url(typed).unwrap(), root);
+        }
     }
 }

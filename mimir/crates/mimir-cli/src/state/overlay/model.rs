@@ -164,7 +164,9 @@ struct ProviderMemory {
     top: ListTop<String>,
 }
 
-const CUSTOM_PROVIDER_LABEL: &str = "+ Custom provider";
+const CUSTOM_PROVIDER_LABEL: &str = "+ Local server or custom";
+/// Words that find the custom row in the search.
+const CUSTOM_PROVIDER_WORDS: &str = "local server or custom provider llama.cpp llama-server unsloth studio vllm lm studio sglang openai compatible";
 
 #[derive(Debug, Clone)]
 pub struct ModelOverlay {
@@ -292,17 +294,28 @@ impl ModelOverlay {
         {
             rows.push(row);
         }
-        if query.is_empty() || "custom provider".contains(&query) {
-            rows.push(ProviderRow {
-                key: ProviderKey::Custom,
-                name: CUSTOM_PROVIDER_LABEL,
-                id: "",
-                status: None,
-                eligible: true,
-                models: Vec::new(),
-                visible: 0,
-                hidden: 0,
-            });
+        if query.is_empty() || CUSTOM_PROVIDER_WORDS.contains(&query) {
+            // Until a model is chosen, the way to a local server comes first
+            // instead of below every provider that needs an account.
+            let chosen = self.inventory.current.is_some() || self.inventory.default.is_some();
+            let place = if chosen || self.staged.is_some() {
+                rows.len()
+            } else {
+                0
+            };
+            rows.insert(
+                place,
+                ProviderRow {
+                    key: ProviderKey::Custom,
+                    name: CUSTOM_PROVIDER_LABEL,
+                    id: "",
+                    status: None,
+                    eligible: true,
+                    models: Vec::new(),
+                    visible: 0,
+                    hidden: 0,
+                },
+            );
         }
         rows
     }

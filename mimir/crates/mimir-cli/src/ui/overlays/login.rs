@@ -18,7 +18,7 @@ use crate::state::{LoginField, LoginOverlay, LoginStage, OAuthLoginMethod};
 use super::super::theme::{error_color, modal_bg, subtle_color, text_color};
 use super::shell::{RowFocus, render_editor, render_field_label, render_rows, row_line};
 
-const OPENAI_CHAT_DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+const BASE_URL_EXAMPLE: &str = "http://127.0.0.1:8080/v1";
 
 pub(super) fn setup_hints(login: &LoginOverlay) -> Vec<(&'static str, &'static str)> {
     match login.stage {
@@ -84,12 +84,12 @@ fn render_api_key(login: &LoginOverlay, area: Rect, cursor_visible: bool, buf: &
 /// The three fields scroll so the focused one stays visible on short terminals.
 fn render_custom(login: &LoginOverlay, area: Rect, cursor_visible: bool, buf: &mut Buffer) {
     let fields = [
-        ("Name", LoginField::Name, &login.name, Some("provider name")),
+        ("Name", LoginField::Name, &login.name, Some("optional")),
         (
             "Base URL",
             LoginField::BaseUrl,
             &login.base_url,
-            Some(OPENAI_CHAT_DEFAULT_BASE_URL),
+            Some(BASE_URL_EXAMPLE),
         ),
         (
             "API Key",
@@ -98,7 +98,7 @@ fn render_custom(login: &LoginOverlay, area: Rect, cursor_visible: bool, buf: &m
             Some(if login.editing.is_some() {
                 "unchanged"
             } else {
-                "optional"
+                "only if the server asks for one"
             }),
         ),
     ];

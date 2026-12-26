@@ -93,7 +93,10 @@ pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<Discover
                 id: entry.id,
                 metadata: DiscoveredModelMetadata {
                     name: None,
-                    rank: None,
+                    rank: fields
+                        .get("loaded")
+                        .and_then(serde_json::Value::as_bool)
+                        .map(|loaded| u32::from(!loaded)),
                     reasoning_efforts: None,
                     // llama-server reports the context of one slot as `meta.n_ctx`,
                     // vLLM and SGLang as `max_model_len`.
@@ -138,12 +141,28 @@ pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<Discover
         .collect::<Vec<_>>();
     models.sort_by(|a, b| a.id.cmp(&b.id));
     models.dedup_by(|a, b| a.id == b.id);
+    // A server that lists every downloaded model says which one is loaded.
+    models.sort_by_key(|model| model.metadata.rank);
     models
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_loaded_model_comes_first() {
+        let models = parse_discovered_models(
+            [("a", false), ("c", true), ("b", false)]
+                .into_iter()
+                .map(|(id, loaded)| {
+                    serde_json::from_value(serde_json::json!({"id": id, "loaded": loaded})).unwrap()
+                })
+                .collect(),
+        );
+        let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
+        assert_eq!(ids, ["c", "a", "b"]);
+    }
 
     #[test]
     fn local_servers_report_the_context_they_run_with() {

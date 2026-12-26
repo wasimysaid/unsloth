@@ -189,11 +189,21 @@ impl LoginOverlay {
     pub fn custom_provider_name(&self) -> Result<String, String> {
         let name_text = self.name.text();
         let name = name_text.trim();
-        if name.is_empty() {
-            Err("Name is required".to_string())
-        } else {
-            Ok(name.to_string())
+        if !name.is_empty() {
+            return Ok(name.to_string());
         }
+        let base_url = normalize_openai_chat_base_url(&self.base_url.text())
+            .map_err(|error| error.to_string())?;
+        let url = url::Url::parse(&base_url).map_err(|error| format!("Base URL: {error}"))?;
+        let host = url.host_str().unwrap_or("server");
+        // The port keeps two servers on one machine apart.
+        Ok(match url.port() {
+            Some(port) if crate::llm::connection::is_local_server(&base_url) => {
+                format!("Local {port}")
+            }
+            Some(port) => format!("{host} {port}"),
+            None => host.to_string(),
+        })
     }
 
     pub fn custom_provider_id(&self) -> Result<String, String> {
