@@ -563,6 +563,7 @@ impl App {
             TuiCommand::Mcp(command) => self.run_mcp_command(command),
             TuiCommand::Ps => self.show_retained_terminals(),
             TuiCommand::Warnings => self.toggle_warnings(),
+            TuiCommand::Help => self.show_keymaps(),
             TuiCommand::Effort(effort) => {
                 self.handle_thinking_effort_command(effort.as_deref().unwrap_or_default());
             }

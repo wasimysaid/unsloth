@@ -694,6 +694,7 @@ impl App {
                 self.pending_clipboard_paste = None;
                 self.cancel_composer_completion();
                 let draft = std::mem::take(&mut self.state.prompt);
+                let left_a_conversation = self.state.transcript.has_user_turn();
                 let earlier_warnings = std::mem::take(&mut self.state.view.warnings);
                 let overlay = std::mem::take(&mut self.state.view.overlay);
                 let command_palette_return = self.state.view.command_palette_return.take();
@@ -744,6 +745,11 @@ impl App {
                 }
                 self.prepared_transcript_cache = render_cache;
                 self.finish_session_projection(&projection);
+                if left_a_conversation && !self.state.transcript.has_user_turn() {
+                    self.state.push_system(
+                        "New session. The previous one is saved; /sessions reopens it.",
+                    );
+                }
                 self.reconcile_delivery_checkpoint(&self.updates.checkpoint());
                 if let Some(connection) = &self.session.connection {
                     self.state.stats.context_window = connection.context_window();

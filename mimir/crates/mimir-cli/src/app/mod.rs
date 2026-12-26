@@ -592,7 +592,14 @@ impl App {
         let shutdown = shutdown.and(transitions.map_err(color_eyre::eyre::Error::msg));
         match (result, restore, shutdown) {
             (Err(error), _, _) | (Ok(()), Err(error), _) => Err(error),
-            (Ok(()), Ok(()), result) => result.map(|()| self.exit_notice.take()),
+            (Ok(()), Ok(()), result) => result.map(|()| {
+                self.exit_notice.take().or_else(|| {
+                    self.state
+                        .transcript
+                        .has_user_turn()
+                        .then(|| "Continue this conversation with: mimir -c".to_string())
+                })
+            }),
         }
     }
 

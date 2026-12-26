@@ -15,7 +15,7 @@ use std::{
 use serde_json::json;
 
 use super::{
-    process::{ENTER, ProcessSandbox, PtyProcess},
+    process::{CTRL_C, ENTER, ProcessSandbox, PtyProcess},
     provider::{ProviderServer, text_completion},
 };
 
@@ -79,6 +79,30 @@ fn a_stopped_answer_is_marked() {
     tui.wait_for_screen("ONCE_UPON_A_TIME");
     tui.send(ESC);
     tui.wait_for_screen("Interrupted.");
+}
+
+#[test]
+fn help_and_new_say_what_they_did() {
+    let provider = ProviderServer::start();
+    let sandbox = ProcessSandbox::offline(provider.base_url());
+    let mut tui = PtyProcess::spawn(&sandbox, &["--no-approve"], 40, 110);
+    tui.wait_for_screen("offline");
+    tui.type_text("/help");
+    tui.send(ENTER);
+    tui.wait_for_screen("Keymaps");
+    tui.type_text("Hello");
+    tui.send(ENTER);
+    provider.request().text("FIRST_ANSWER");
+    tui.wait_until(
+        |screen| screen.contains("FIRST_ANSWER") && !screen.contains("Esc: interrupt"),
+        "the end of the turn",
+    );
+    tui.type_text("/clear");
+    tui.send(ENTER);
+    tui.wait_for_screen("/sessions reopens it");
+    tui.send(CTRL_C);
+    tui.send(CTRL_C);
+    tui.finish();
 }
 
 /// Refuses like a server that loads its model until it was asked `refusals`

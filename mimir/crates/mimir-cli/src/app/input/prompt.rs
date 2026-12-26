@@ -41,6 +41,12 @@ impl App {
         self.apply_prompt_effect(effect).await;
     }
 
+    pub(in crate::app) fn show_keymaps(&mut self) {
+        self.state.transcript.push_keymaps();
+        self.state.scroll_to_bottom();
+        self.state.request_redraw();
+    }
+
     async fn submit_current_input(&mut self, queue: bool) {
         self.disarm_quit();
         if queue && self.state.is_shell_mode() {
@@ -158,9 +164,7 @@ impl App {
             }
             Effect::OpenKeymaps => {
                 self.disarm_quit();
-                self.state.transcript.push_keymaps();
-                self.state.scroll_to_bottom();
-                self.state.request_redraw();
+                self.show_keymaps();
             }
             Effect::EnterShellMode => {
                 self.disarm_quit();

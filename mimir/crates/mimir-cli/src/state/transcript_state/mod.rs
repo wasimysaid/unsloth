@@ -448,6 +448,10 @@ impl TranscriptState {
         );
     }
 
+    pub(crate) fn has_user_turn(&self) -> bool {
+        self.turns.iter().any(|turn| turn.role == TurnRole::User)
+    }
+
     pub(crate) fn ends_with_system(&self, content: &str) -> bool {
         self.turns.last().is_some_and(|turn| {
             turn.role == TurnRole::System
