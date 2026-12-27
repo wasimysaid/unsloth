@@ -52,8 +52,7 @@ fn request_token_usage(
     )
 }
 
-/// The size of a request if what is new in it is as dense as what the provider
-/// counted. A large window goes by the plain estimate, which can be a third low.
+/// Request size if its new part is as dense as what the provider counted. The plain estimate of a large window can be a third low.
 fn dense_input_tokens(usage: PromptTokenUsage, local_tokens: u64) -> u64 {
     let new = u64::try_from(usage.estimated_tail_tokens).unwrap_or(0);
     let counted = usage.confirmed_prompt_tokens;
@@ -551,8 +550,7 @@ async fn fit_assembled_request(
     refused: bool,
 ) -> Result<()> {
     let uncounted = if refused {
-        // How much more than a window it holds is not known. Without a reserve
-        // that would cover it, a sixteenth.
+        // The excess over the window is unknown: a sixteenth, unless a reserve covers it.
         let more = match context_safety_tokens(window_of(request_bundle, context_window)) {
             0 => (context_window / 16).min(4_096),
             _ => 0,
@@ -621,9 +619,7 @@ async fn fit_assembled_request(
     }
 }
 
-/// A request with little room for the reply accepts any reduction, as provider
-/// overflow recovery does; otherwise the reply is cut short, the turn fails
-/// before it is sent, or old output is shortened anew in each request.
+/// With little room for the reply any reduction counts, or the reply is cut short, the turn fails, or old output is shortened each time.
 fn checkpoint_cut(
     input_tokens: u64,
     dense_tokens: u64,
@@ -1388,8 +1384,7 @@ mod tests {
             estimated_tail_tokens: new,
             provider_confirmed: counted > 0,
         };
-        // 57,500 estimated, 82,800 counted, then files of 36,000 estimated:
-        // 118,800 by the plain count, but the server counts more than 131,072.
+        // 57,500 estimated, 82,800 counted, then 36,000 estimated: 118,800 by the plain count, over 131,072 for the server.
         assert_eq!(dense_input_tokens(usage(82_800, 36_000), 93_500), 134_640);
         // Text with fewer tokens than estimated is not scaled down.
         assert_eq!(dense_input_tokens(usage(40_000, 10_000), 60_000), 50_000);

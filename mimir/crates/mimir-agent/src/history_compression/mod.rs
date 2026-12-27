@@ -66,9 +66,7 @@ pub(crate) fn bounded_issue_updates(authored: impl IntoIterator<Item = String>) 
 /// The room is 3/16 of the window up to this cap, and at least a tenth of the usable window.
 const CHECKPOINT_OUTPUT_ROOM_CAP: u64 = 16_384;
 
-/// A shorter reply is not worth its request: most calls and short answers fit,
-/// and a longer reply goes on after the checkpoint. A large window starts its
-/// checkpoint long before, so there any reply goes out.
+/// A shorter reply is not worth its request; a longer one goes on after the checkpoint. A large window starts its checkpoint long before.
 pub(crate) fn smallest_reply_tokens(window: impl Into<ContextWindow>) -> u64 {
     let window = window.into();
     if window.is_small() {
@@ -84,8 +82,7 @@ pub(crate) fn checkpoint_input_pressure(
     input_tokens: u64,
     window: impl Into<ContextWindow>,
 ) -> bool {
-    // Reserve admission's safety budget before applying the proactive margin.
-    // Otherwise small windows can fail admission before checkpoint pressure.
+    // Reserve admission's safety budget first, or small windows fail admission before checkpoint pressure.
     let window = window.into();
     let usable = window
         .tokens
@@ -93,9 +90,7 @@ pub(crate) fn checkpoint_input_pressure(
     window.tokens > 0 && input_tokens >= usable.saturating_sub(checkpoint_output_room(window))
 }
 
-/// Whether a request that is under pressure still leaves half of the output
-/// room. Below that a checkpoint is worth any saving. A large window waits for
-/// that until nothing fits.
+/// Below half of the output room a checkpoint is worth any saving; a large window waits until nothing fits.
 pub(crate) fn keeps_half_output_room(input_tokens: u64, window: impl Into<ContextWindow>) -> bool {
     let window = window.into();
     if !window.is_small() {
@@ -108,19 +103,14 @@ pub(crate) fn keeps_half_output_room(input_tokens: u64, window: impl Into<Contex
 }
 
 fn checkpoint_output_room(window: ContextWindow) -> u64 {
-    // A small or measured window keeps history whole while the smallest useful
-    // reply fits. Work that just fills the window needs what a checkpoint would
-    // take out, and a longer reply goes on after the checkpoint that follows it.
+    // A small or measured window keeps history whole while the smallest useful reply fits; a longer one goes on after the checkpoint.
     if window.is_small() || window.measured {
         return smallest_reply_tokens(window);
     }
     let usable = window
         .tokens
         .saturating_sub(crate::context_analyzer::context_safety_tokens(window));
-    // A fixed tenth left about 2.9k of output in a 32k window and turns ended
-    // at the output limit; a quarter left a checkpoint only a quarter of the
-    // window of working room. DeepSeek's completions at 32k were 1.5k at the
-    // 95th and 2.8k at the 99th percentile, so 6k at 32k covers them.
+    // At 32k a tenth (2.9k) cut turns off and a quarter left too little room. DeepSeek completions there: 1.5k at p95, 2.8k at p99.
     let share = window.tokens / 16 * 3;
     share.min(CHECKPOINT_OUTPUT_ROOM_CAP).max(usable / 10)
 }
