@@ -439,7 +439,7 @@ def run_reading_scenarios(page, context, base, provider, first, second_id,
         request = provider.request()
         result = request.tool_result(call)
         assert FILE_PATH in result if name != "shell" else "READING_REAL_NATIVE_TOOL_OUTPUT" in result
-    assert (first / FILE_PATH).read_text() == "phase=three\n"
+    assert (first / FILE_PATH).read_text(encoding="utf-8") == "phase=three\n"
     # Keep this 100-line native record within the plugin's 4KiB serialized entry
     # bound. Larger presentation records are explicitly clipped by the native
     # projection; the labelled synthetic phase exercises larger supplied content.

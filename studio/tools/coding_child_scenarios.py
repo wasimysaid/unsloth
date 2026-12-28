@@ -204,7 +204,7 @@ def run_child_scenarios(page, context, base, provider, first, second_id, report,
 
     # This file is a known disposable input, not an expected child result.
     # Native child read_file will execute and journal its actual bounded output.
-    (first / "child-large-input.txt").write_text("CHILD_LARGE_INPUT_BEGIN\n" + "x" * 40000 + "\nCHILD_LARGE_INPUT_TAIL\n")
+    (first / "child-large-input.txt").write_text("CHILD_LARGE_INPUT_BEGIN\n" + "x" * 40000 + "\nCHILD_LARGE_INPUT_TAIL\n", encoding="utf-8")
     provider.request().tool("child-launch", "agent", {
         "operation": {"kind": "launch", "agent": "explore"}, "brief": {"objective": FIRST_OBJECTIVE, "scope": "Read child-large-input.txt in this disposable project; no edits"},
         "description": "Inspect oversized native content", "run_in_background": True})

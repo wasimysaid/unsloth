@@ -250,23 +250,23 @@ def main() -> None:
     # No credentials are installed; any provider or catalog HTTP traffic fails the final check.
     (agent / "settings.json").write_text(json.dumps({
         "defaultProvider": "studio-offline", "defaultModel": "global-model",
-        "defaultProjectTrust": "always", "model": {"thinkingEffort": "high"}}))
+        "defaultProjectTrust": "always", "model": {"thinkingEffort": "high"}}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"studio-offline": {
         "name": "Offline metadata only", "baseUrl": f"http://127.0.0.1:{server.server_port}",
         "api": "openai-chat-completions", "auth": "none",
         "models": {name: {"name": name, "limit": {"context": 128000},
                           "input": ["text"], "reasoning": True,
                           "thinkingLevelMap": {"high": "high", "low": "low"}}
-                   for name in ["global-model", "project-model"]}}}}))
+                   for name in ["global-model", "project-model"]}}}}), encoding="utf-8")
     (first / ".mimir").mkdir()
     (first / ".mimir/settings.json").write_text(json.dumps({
         "defaultModel": "project-model", "model": {"thinkingEffort": "low"},
         "hiddenModels": {"studio-offline": ["global-model"]},
-        "skills": {"studio-disabled": {"enabled": False}}}))
+        "skills": {"studio-disabled": {"enabled": False}}}), encoding="utf-8")
     for project, name in [(first, "studio-enabled"), (first, "studio-disabled"), (second, "studio-second")]:
         skill = project / ".agents/skills" / name
         skill.mkdir(parents = True)
-        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: native fixture\n---\nPRIVATE_SKILL_BODY")
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: native fixture\n---\nPRIVATE_SKILL_BODY", encoding="utf-8")
     trust_file = agent / "trust.json"
     trust_bytes = json.dumps({str(first.parent): False}).encode()
     trust_file.write_bytes(trust_bytes)
@@ -296,7 +296,7 @@ def main() -> None:
         owner.call("skills", {"conversation_id": "not-open", "load_body": True}, error = "invalid")
         owner.call("catalog", {"cwd": str(first / "absent")}, error = "not_found")
         file = first / "file.txt"
-        file.write_text("preserve me")
+        file.write_text("preserve me", encoding="utf-8")
         owner.call("create", {"cwd": str(file)}, error = "invalid")
         denied = first / "os-denied"
         denied.mkdir(mode = 0o700)
@@ -437,7 +437,7 @@ def main() -> None:
         checked("native creation without configured models or credentials; disconnected configuration remains null")
         assert trust_file.read_bytes() == trust_bytes
         assert (agent / "settings.json").read_bytes() == before_settings
-        assert file.read_text() == "preserve me"
+        assert file.read_text(encoding="utf-8") == "preserve me"
         assert requests == [], requests
         checked("no global/trust mutation, preserved project file, zero provider HTTP requests and no prompt workload")
         report["status"] = "passed"
@@ -454,8 +454,8 @@ def main() -> None:
         server.server_close()
         thread.join(timeout = 5)
         report["provider_requests"] = requests
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2))
-        (out / "report.json").write_text(json.dumps(report, indent = 2))
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding="utf-8")
         print(json.dumps({"workload_id": workload, "status": report["status"], "report": str(out / "report.json")}))
 
 

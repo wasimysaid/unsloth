@@ -205,14 +205,14 @@ def main():
            "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
            "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
            "TERM": "xterm-256color", "NO_COLOR": "1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "reconnect-test", "defaultModel": "offline"}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "reconnect-test", "defaultModel": "offline"}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"reconnect-test": {
         "name": "Deterministic reconnect fixture", "baseUrl": provider.url,
         "api": "openai-chat-completions", "auth": "none", "models": {"offline": {
-            "name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}))
-    (agent / "trust.json").write_text(json.dumps({str(project.parent): False}))
+            "name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}), encoding="utf-8")
+    (agent / "trust.json").write_text(json.dumps({str(project.parent): False}), encoding="utf-8")
     saved_policy = {name: (agent / name).read_bytes() for name in ["settings.json", "trust.json"]}
-    (project / "preserved.txt").write_text("preserve saved project data\n")
+    (project / "preserved.txt").write_text("preserve saved project data\n", encoding="utf-8")
 
     def launch(label):
         frontend = Consumer(binary, env, home, out, label, trace)
@@ -409,7 +409,7 @@ def main():
                                   "recovering_cut": recovering_cut, "saved_entry": reset_answers[0]["entry_id"]}
         checked("actual pipe-backpressured slow reader resets recovering, immutable incomplete cut, ordered checkpoint and one saved lossless response")
         final.finish()
-        assert (project / "preserved.txt").read_text() == "preserve saved project data\n"
+        assert (project / "preserved.txt").read_text(encoding="utf-8") == "preserve saved project data\n"
         for name, data in saved_policy.items():
             assert (agent / name).read_bytes() == data
         assert len(provider.calls) == 4, provider.calls
@@ -425,10 +425,10 @@ def main():
         for frontend in processes:
             frontend.cleanup()
         provider.close()
-        (out / "provider.json").write_text(json.dumps(provider.calls, indent = 2))
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2))
+        (out / "provider.json").write_text(json.dumps(provider.calls, indent = 2), encoding="utf-8")
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding="utf-8")
         report["provider_requests"] = len(provider.calls)
-        (out / "report.json").write_text(json.dumps(report, indent = 2))
+        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding="utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}))
 
 

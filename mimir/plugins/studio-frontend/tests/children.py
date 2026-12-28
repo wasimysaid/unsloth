@@ -80,16 +80,16 @@ def main():
     env = {"HOME": str(home), "PATH": os.environ.get("PATH", ""), "MIMIR_CODING_AGENT_DIR": str(agent),
         "MIMIR_DISABLE_MODELS_FETCH": "1", "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
         "TERM": "xterm-256color", "NO_COLOR": "1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "child-test", "defaultModel": "offline", "model": {"thinkingEffort": "high"}, "subagents": {"enabled": True}}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "child-test", "defaultModel": "offline", "model": {"thinkingEffort": "high"}, "subagents": {"enabled": True}}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"child-test": {
         "name": "Deterministic child fixture", "baseUrl": provider.url, "api": "openai-chat-completions", "auth": "none",
-        "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}))
+        "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}), encoding="utf-8")
     approvals = out / "approval-package"
     approvals.mkdir()
     shutil.copyfile(args.interceptor_guest, approvals / "plugin.wasm")
     (approvals / "mimir-plugin.toml").write_text('manifest_version = 1\nid = "dev.mimir.ask-before-writes"\n'
-        'version = "1.0.0"\nartifact = "plugin.wasm"\nconfiguration = { askBeforeWrites = true }\n')
-    (project / "oversized.txt").write_text("PUBLIC_TOOL_DETAIL\n" + ("x" * 100 + "\n") * 400)
+        'version = "1.0.0"\nartifact = "plugin.wasm"\nconfiguration = { askBeforeWrites = true }\n', encoding="utf-8")
+    (project / "oversized.txt").write_text("PUBLIC_TOOL_DETAIL\n" + ("x" * 100 + "\n") * 400, encoding="utf-8")
 
     def launch(label):
         frontend = Consumer(binary, env, home, out, label, trace)
@@ -107,8 +107,8 @@ def main():
         for index, plugin in enumerate([package, approvals]):
             installed = subprocess.run([str(binary), "plugin", "install", str(plugin)], env=env, cwd=home,
                 capture_output=True, text=True, timeout=180)
-            (out / f"install-{index}.stdout.log").write_text(installed.stdout)
-            (out / f"install-{index}.stderr.log").write_text(installed.stderr)
+            (out / f"install-{index}.stdout.log").write_text(installed.stdout, encoding="utf-8")
+            (out / f"install-{index}.stderr.log").write_text(installed.stderr, encoding="utf-8")
             assert installed.returncode == 0, installed.stderr
         frontend = launch("owner")
         conversation = frontend.call("create", {"cwd": str(project)})["info"]["id"]
@@ -291,8 +291,8 @@ def main():
         for frontend in processes:
             frontend.cleanup()
         provider.close()
-        (out / "stdio.json").write_text(json.dumps(trace, indent=2))
-        (out / "report.json").write_text(json.dumps(report, indent=2))
+        (out / "stdio.json").write_text(json.dumps(trace, indent=2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}, sort_keys=True))
 
 

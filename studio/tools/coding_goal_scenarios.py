@@ -260,7 +260,7 @@ def run_goal_scenarios(page, context, base, provider, first, report, scenario, s
     shows("verified")
     open_card()
     expect(card).to_contain_text("GOAL_NATIVE_EVIDENCE")
-    assert (first / "goal-evidence.txt").read_text() == "GOAL_NATIVE_EVIDENCE\n"
+    assert (first / "goal-evidence.txt").read_text(encoding="utf-8") == "GOAL_NATIVE_EVIDENCE\n"
     state = native_state()
     assert state["goal"]["completion"]["checklist"]
     assert state["goal"]["done_when"] == [{"text": check, "evidence": "read_file returned GOAL_NATIVE_EVIDENCE"}], state["goal"]

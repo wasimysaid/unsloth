@@ -112,7 +112,7 @@ def main() -> None:
     evidence.mkdir(parents = True, exist_ok = True)
     if args.mimir_source:
         source = args.mimir_source.resolve()
-        with (evidence / "paired-build.log").open("w") as build_log:
+        with (evidence / "paired-build.log").open("w", encoding="utf-8") as build_log:
             build = ["cargo", "build", "--locked", "-p", "mimir-cli", "--bin", "mimir"]
             subprocess.run(build, cwd = source,
                            stdout = build_log, stderr = subprocess.STDOUT, check = True, timeout = 1200)
@@ -149,11 +149,11 @@ def main() -> None:
     if not alias.exists():
         alias.symlink_to(first, target_is_directory = True)
     file_path = projects / "not-a-directory.txt"
-    file_path.write_text("directory validation fixture\n")
+    file_path.write_text("directory validation fixture\n", encoding="utf-8")
     denied.chmod(0)
     trust_path = native / "trust.json"
     if not live:
-        trust_path.write_text(json.dumps({str(projects.resolve()): False}) + "\n")
+        trust_path.write_text(json.dumps({str(projects.resolve()): False}) + "\n", encoding="utf-8")
     shared_trust = shared_trust_path()
     def fingerprint(path):
         return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
@@ -198,7 +198,7 @@ def main() -> None:
         report["artifacts"].append(str(path))
     # No shared configuration or trust records are modified by installation.
     try:
-        with (evidence / "plugin-install.log").open("w") as output:
+        with (evidence / "plugin-install.log").open("w", encoding="utf-8") as output:
             subprocess.run([str(args.mimir.resolve()), "plugin", "install", str(args.plugin_package.resolve())],
                            env = env, stdout = output, stderr = subprocess.STDOUT, check = True, timeout = 240)
     except BaseException as exc:
@@ -210,10 +210,10 @@ def main() -> None:
         report.update(status="failed", setup_stage="product-plugin-install", error=str(exc),
                       cleanup={"hosted_runtime_started": False,
                                "provider_thread_settled": not provider.thread.is_alive() if provider else None})
-        (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         raise
     if args.workload == "commands":
-        with (evidence / "commands-install.log").open("w") as output:
+        with (evidence / "commands-install.log").open("w", encoding="utf-8") as output:
             subprocess.run([str(args.mimir.resolve()), "plugin", "install", str(args.commands_package.resolve())],
                            env = env, stdout = output, stderr = subprocess.STDOUT, check = True, timeout = 240)
         report["commands_fixture_sha256"] = fingerprint(args.commands_package.resolve() / "plugin.wasm")
@@ -221,7 +221,7 @@ def main() -> None:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    output = (evidence / "server.log").open("w")
+    output = (evidence / "server.log").open("w", encoding="utf-8")
     server_args = [sys.executable, "-m", "uvicorn", "tests.coding_acceptance_app:create_app", "--factory",
                    "--host", "127.0.0.1", "--port", str(port)]
     server = subprocess.Popen(server_args, cwd = root / "studio" / "backend", env = env,
@@ -564,7 +564,7 @@ def main() -> None:
             # A separate actual native process owns a third conversation. The Studio
             # process must refuse it, leave its current owner alone, then open only
             # after that other process confirms EOF cleanup.
-            with (evidence / "foreign-owner.log").open("w") as foreign_log:
+            with (evidence / "foreign-owner.log").open("w", encoding="utf-8") as foreign_log:
                 foreign = subprocess.Popen([str(args.mimir.resolve()), "plugin", "run", "studio.frontend"],
                                            env = env, stdin = subprocess.PIPE, stdout = subprocess.PIPE,
                                            stderr = foreign_log)
@@ -738,7 +738,7 @@ def main() -> None:
         if cleanup_failed:
             report["status"] = "failed"
             report["limitations"].append("Acceptance cleanup did not confirm native settlement and a closed server port.")
-        (evidence / "report.json").write_text(json.dumps(report, indent = 2) + "\n")
+        (evidence / "report.json").write_text(json.dumps(report, indent = 2) + "\n", encoding="utf-8")
         if cleanup_failed:
             raise RuntimeError("Acceptance cleanup failed; inspect report.json and server.log")
     if report.get("status") in ("blocked", "failed"):

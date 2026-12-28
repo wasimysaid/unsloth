@@ -249,10 +249,10 @@ class ProviderFixture:
             "defaultProvider": PICKER_PROVIDER_A if picker else "coding-acceptance",
             "defaultModel": PICKER_MODEL if picker else "offline",
             **({"subagents": {"enabled": True}} if subagents else {}),
-            "model": {"thinkingEffort": "high"}}) + "\n")
+            "model": {"thinkingEffort": "high"}}) + "\n", encoding="utf-8")
         providers = picker_providers(self.base_url) if picker else {"coding-acceptance": {
             "name": "Deterministic acceptance HTTP provider", "baseUrl": self.base_url,
             "api": "openai-chat-completions", "auth": "none", "models": {"offline": {
                 "name": "Deterministic protocol (not a live model)", "limit": {"context": 128000},
                 "input": ["text", "image"] if images else ["text"], "reasoning": True, "thinkingLevelMap": {"high": "high"}}}}}
-        (native / "models.json").write_text(json.dumps({"providers": providers}) + "\n")
+        (native / "models.json").write_text(json.dumps({"providers": providers}) + "\n", encoding="utf-8")

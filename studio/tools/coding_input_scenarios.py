@@ -44,10 +44,10 @@ def prepare_input_project(project: Path, *, live: bool = False) -> None:
         body = f"---\nname: {name}\ndescription: Coding input fixture {name}\n---\n{SKILL_SENTINEL}\nUse the supplied visual context.\n"
         if live and name == SKILL_NAME:
             body += LIVE_SKILL_INSTRUCTION + "\n"
-        path.write_text(body)
+        path.write_text(body, encoding="utf-8")
     config = project / ".mimir" / "settings.json"
     config.parent.mkdir(parents = True, exist_ok = True)
-    config.write_text(json.dumps({"skills": {SKILL_NAME: {"enabled": True}, "project-disabled": {"enabled": False}}}) + "\n")
+    config.write_text(json.dumps({"skills": {SKILL_NAME: {"enabled": True}, "project-disabled": {"enabled": False}}}) + "\n", encoding="utf-8")
 
 
 def input_scenarios(page, context, base, provider, project, report, scenario, snapshot):
@@ -288,7 +288,7 @@ def live_input_scenario(page, context, base, project, report, scenario, snapshot
         report["scenarios"][-1]["status"] = "blocked"
         report["limitations"].append(evidence["incomplete_reason"])
         return
-    result = json.loads(outcome.read_text())
+    result = json.loads(outcome.read_text(encoding="utf-8"))
     assert str(result["dominant_color"]).lower() == "red", result
     assert result["skill_marker"] == "SKILL242_LOADED_FROM_NATIVE_BODY", result
     # Settled activity is folded; rows show native verbs ("Write …", "Read …").

@@ -72,7 +72,7 @@ def process_identity(pid):
     if not stat.exists():
         return None
     try:
-        return stat.read_text().rsplit(") ", 1)[1].split()[19]
+        return stat.read_text(encoding="utf-8", errors="surrogateescape").rsplit(") ", 1)[1].split()[19]
     except FileNotFoundError:
         return None
 
@@ -86,7 +86,7 @@ def tool(provider, stream, project, call_id):
     provider.send(stream, ("data: " + json.dumps(payload) + "\n\ndata: [DONE]\n\n").encode())
     stream.put(None)
     wait(lambda: (project / "tool.pid").exists(), "native shell did not start")
-    pid = int((project / "tool.pid").read_text())
+    pid = int((project / "tool.pid").read_text(encoding="utf-8"))
     identity = process_identity(pid)
     assert identity is not None, "tool process vanished before concurrent evidence"
     return {"pid": pid, "start_ticks": identity, "project": str(project)}
@@ -118,7 +118,7 @@ Path('finished').write_text('native tool completed\\n')
 print('NATIVE_TOOL_COMPLETED')
 """
     for project in [first, second]:
-        (project / "held.py").write_text(held_script)
+        (project / "held.py").write_text(held_script, encoding="utf-8")
     provider, capacity = Provider(), CapacityProvider()
     processes, trace = [], []
     report = {"status": "running", "evidence": "deterministic loopback providers; real native processes and production Wasm",
@@ -131,12 +131,12 @@ print('NATIVE_TOOL_COMPLETED')
            "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
            "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
            "TERM": "xterm-256color", "NO_COLOR": "1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "concurrency-test", "defaultModel": "offline"}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "concurrency-test", "defaultModel": "offline"}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {
         name: {"name": name, "baseUrl": url, "api": "openai-chat-completions", "auth": "none",
                "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}
-        for name, url in [("concurrency-test", provider.url), ("capacity-test", capacity.url)]}}))
-    (agent / "trust.json").write_text(json.dumps({str(first.parent): False}))
+        for name, url in [("concurrency-test", provider.url), ("capacity-test", capacity.url)]}}), encoding="utf-8")
+    (agent / "trust.json").write_text(json.dumps({str(first.parent): False}), encoding="utf-8")
     policy = {name: (agent / name).read_bytes() for name in ["settings.json", "trust.json"]}
 
     def launch(label):
@@ -240,7 +240,7 @@ print('NATIVE_TOOL_COMPLETED')
         previews = {r["id"]: r["pending_follow_up"] for r in state["requests"] if r.get("pending_follow_up")}
         assert previews == {steer: {"delivery": "steer", "preview": steer_text},
                             queued: {"delivery": "queue", "preview": queue_text}}, previews
-        (second / "release").write_text("finish independently\n")
+        (second / "release").write_text("finish independently\n", encoding="utf-8")
         resumed = provider.request()
         messages = json.dumps(provider.calls[-1]["body"]["messages"])
         assert steer_text in messages and queue_text not in messages
@@ -319,8 +319,8 @@ print('NATIVE_TOOL_COMPLETED')
         report["process_exits"] = {frontend.label: frontend.process.poll() for frontend in processes}
         report["provider_requests"] = len(provider.calls)
         report["capacity_provider_requests"] = len(capacity.calls)
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2) + "\n")
-        (out / "report.json").write_text(json.dumps(report, indent = 2) + "\n")
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2) + "\n", encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent = 2) + "\n", encoding="utf-8")
         print(json.dumps({"report": str(out / "report.json"), "status": report["status"]}))
 
 

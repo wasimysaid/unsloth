@@ -35,24 +35,24 @@ def main():
     report = {"status": "running", "project": str(project), "checks": [],
               "plugin_sha256": hashlib.sha256((package / "plugin.wasm").read_bytes()).hexdigest()}
     (project / "src").mkdir()
-    (project / "src/naïve file.rs").write_text('fn main() { println!("🦙"); }\n')
-    (project / "README.md").write_text("# Project fixture\n\nReadable **Markdown**.\n")
-    (project / ".hidden").write_text("hidden")
+    (project / "src/naïve file.rs").write_text('fn main() { println!("🦙"); }\n', encoding="utf-8")
+    (project / "README.md").write_text("# Project fixture\n\nReadable **Markdown**.\n", encoding="utf-8")
+    (project / ".hidden").write_text("hidden", encoding="utf-8")
     (project / ".git").mkdir()
-    (project / ".git/private-marker").write_text("excluded")
+    (project / ".git/private-marker").write_text("excluded", encoding="utf-8")
     (project / "binary.bin").write_bytes(b"binary\0bytes")
     (project / "invalid.txt").write_bytes(b"invalid\xff")
     large = "a🦙line\n" * 40000
-    (project / "large.rs").write_text(large)
-    (project / "newlines.txt").write_text("\n" * 12000)
-    (out / "private.txt").write_text("outside-root")
+    (project / "large.rs").write_text(large, encoding="utf-8")
+    (project / "newlines.txt").write_text("\n" * 12000, encoding="utf-8")
+    (out / "private.txt").write_text("outside-root", encoding="utf-8")
     (project / "outside-link").symlink_to(out / "private.txt")
     (project / "outside-dir").symlink_to(out, target_is_directory = True)
     os.mkfifo(project / "pipe")
     many = project / "many"
     many.mkdir()
     for index in range(520):
-        (many / f"item-{index:04}.txt").write_text("bounded")
+        (many / f"item-{index:04}.txt").write_text("bounded", encoding="utf-8")
     root = {"project_path": str(project)}
     try:
         installed = subprocess.run([str(binary), "plugin", "install", str(package)], cwd = project, env = env,
@@ -94,11 +94,11 @@ def main():
         assert boundary["text"] == "a" and boundary["next_offset"] == 1
         lines = frontend.call("project_file", {**root, "path": "newlines.txt"})
         assert len(lines["text"]) == 4096 and lines["next_offset"] == 4096
-        (project / "large.rs").write_text("changed\n")
+        (project / "large.rs").write_text("changed\n", encoding="utf-8")
         frontend.call("project_file", {**root, "path": "large.rs", "offset": first["next_offset"], "revision": first["revision"]}, error = "conflict")
         current = frontend.call("project_file", {**root, "path": "large.rs", "limit": 4})
         previous_stat = (project / "large.rs").stat()
-        (project / "large.rs").write_text("updated\n")
+        (project / "large.rs").write_text("updated\n", encoding="utf-8")
         os.utime(project / "large.rs", ns = (previous_stat.st_atime_ns, previous_stat.st_mtime_ns + 1_000_000_000))
         frontend.call("project_file", {**root, "path": "large.rs", "offset": current["next_offset"], "revision": current["revision"]}, error = "conflict")
         report["checks"].append("UTF-8 byte and line bounded sections preserve content; truncation and equal-size edits with changed mtime require reload")
@@ -115,8 +115,8 @@ def main():
     finally:
         if frontend is not None:
             frontend.cleanup()
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2))
-        (out / "report.json").write_text(json.dumps(report, indent = 2))
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding="utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}))
 
 

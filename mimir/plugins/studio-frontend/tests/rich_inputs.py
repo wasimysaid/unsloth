@@ -95,19 +95,19 @@ def main() -> None:
            "MIMIR_DISABLE_MODELS_FETCH": "1", "MIMIR_MODELS_PATH": str(agent / "no-live-models.json"),
            "TERM": "xterm-256color", "NO_COLOR": "1", "RAYON_NUM_THREADS": "4"}
     (agent / "settings.json").write_text(json.dumps({"defaultProvider": "offline-inputs", "defaultModel": "vision-fixture",
-                                                    "defaultProjectTrust": "always", "model": {"thinkingEffort": "high"}}))
+                                                    "defaultProjectTrust": "always", "model": {"thinkingEffort": "high"}}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"offline-inputs": {
         "name": "Deterministic loopback input fixture", "baseUrl": f"http://127.0.0.1:{server.server_port}",
         "api": "openai-chat-completions", "auth": "none", "models": {"vision-fixture": {
             "name": "Vision fixture", "input": ["text", "image"], "limit": {"context": 128000},
-            "reasoning": True, "thinkingLevelMap": {"high": "high"}}}}}}))
+            "reasoning": True, "thinkingLevelMap": {"high": "high"}}}}}}), encoding="utf-8")
     skill = project / ".agents/skills/project-visual"
     disabled = project / ".agents/skills/project-disabled"
     for directory, name in [(skill, "project-visual"), (disabled, "project-disabled")]:
         directory.mkdir(parents = True)
-        (directory / "SKILL.md").write_text(f"---\nname: {name}\ndescription: rich input fixture\n---\n{SKILL_MARKER}: Follow native fixture instructions.")
+        (directory / "SKILL.md").write_text(f"---\nname: {name}\ndescription: rich input fixture\n---\n{SKILL_MARKER}: Follow native fixture instructions.", encoding="utf-8")
     (project / ".mimir").mkdir()
-    (project / ".mimir/settings.json").write_text(json.dumps({"skills": {"project-visual": {"enabled": True}, "project-disabled": {"enabled": False}}}))
+    (project / ".mimir/settings.json").write_text(json.dumps({"skills": {"project-visual": {"enabled": True}, "project-disabled": {"enabled": False}}}), encoding="utf-8")
 
     def launch(label: str) -> Frontend:
         frontend = Frontend(binary, env, project, out, label, trace)
@@ -125,11 +125,11 @@ def main() -> None:
         conversation = state["info"]["id"]
         descriptions = frontend.call("skills", {"conversation_id": conversation})["skills"]
         selected = next(skill for skill in descriptions if skill["qualified_name"] == "project-visual")
-        (project / "file with spaces.txt").write_text(FILE_MARKER)
-        (project / ".env").write_text("NEVER_DISCLOSE_THIS")
+        (project / "file with spaces.txt").write_text(FILE_MARKER, encoding="utf-8")
+        (project / ".env").write_text("NEVER_DISCLOSE_THIS", encoding="utf-8")
         (project / ".git/info").mkdir(parents = True)
-        (project / ".git/info/exclude").write_text("ignored.txt\n")
-        (project / "ignored.txt").write_text("NEVER_DISCLOSE_IGNORED_FILE")
+        (project / ".git/info/exclude").write_text("ignored.txt\n", encoding="utf-8")
+        (project / "ignored.txt").write_text("NEVER_DISCLOSE_IGNORED_FILE", encoding="utf-8")
         files = frontend.call("files", {"conversation_id": conversation, "query": "file with spaces", "max_results": 40})
         assert files == {"files": [{"path": "file with spaces.txt", "kind": "file", "mention": '@"file with spaces.txt"'}], "truncated": False}, files
         assert FILE_MARKER not in json.dumps(files)
@@ -245,9 +245,9 @@ def main() -> None:
         thread.join(timeout = 5)
         report["provider_request_count"] = len(provider_requests)
         report["provider_errors"] = provider_errors
-        (out / "provider-requests.json").write_text(json.dumps(provider_requests, indent = 2))
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2))
-        (out / "report.json").write_text(json.dumps(report, indent = 2))
+        (out / "provider-requests.json").write_text(json.dumps(provider_requests, indent = 2), encoding="utf-8")
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding="utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}))
 
 

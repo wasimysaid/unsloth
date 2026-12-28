@@ -169,7 +169,7 @@ def run_maintenance_scenarios(page, context, base, provider, first, second_id,
     provider.request().tool("maintenance-effect", "write_file", {"path": "maintenance-once.txt", "content": "NATIVE_EFFECT_ONCE\n"})
     held = provider.request()
     assert "maintenance-once.txt" in held.tool_result("maintenance-effect")
-    assert (first / "maintenance-once.txt").read_text() == "NATIVE_EFFECT_ONCE\n"
+    assert (first / "maintenance-once.txt").read_text(encoding="utf-8") == "NATIVE_EFFECT_ONCE\n"
     replacement.kill()
     replacement.wait(timeout=30)
     expect(page.get_by_test_id("coding-event-status")).to_contain_text("work may still be running", timeout=60000)
@@ -227,7 +227,7 @@ def run_maintenance_scenarios(page, context, base, provider, first, second_id,
     wait_native_terminal(base, headers, conversation, continued["request_id"])
     expect(page.get_by_test_id("coding-run-status")).to_have_text("Completed", timeout=60000)
     expect(page.get_by_test_id("coding-transcript")).to_contain_text("EXPLICIT_CONTINUATION_COMPLETED", timeout=60000)
-    assert (first / "maintenance-once.txt").read_text() == "NATIVE_EFFECT_ONCE\n"
+    assert (first / "maintenance-once.txt").read_text(encoding="utf-8") == "NATIVE_EFFECT_ONCE\n"
     snapshot(page, "maintenance-explicit-continuation")
     scenario("A7-explicit-continuation", "Keyboard Continue on the interrupted-work control created one separate native admission/new key only after explicit activation; real request reached completed/settled terminal state. Prior tool effect was not replayed.")
     report["supervised_pid"] = owned_process().pid

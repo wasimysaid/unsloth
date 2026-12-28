@@ -50,11 +50,11 @@ def main():
            "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
            "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
            "TERM": "xterm-256color", "NO_COLOR": "1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "questions-test", "defaultModel": "offline"}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "questions-test", "defaultModel": "offline"}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"questions-test": {
         "name": "Deterministic question fixture", "baseUrl": provider.url,
         "api": "openai-chat-completions", "auth": "none", "models": {"offline": {
-            "name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}))
+            "name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}), encoding="utf-8")
 
     def checked(label):
         report["checks"].append(label)
@@ -193,8 +193,8 @@ def main():
         for process in processes:
             process.cleanup()
         report["provider_requests"] = provider.calls
-        (out / "stdio.json").write_text(json.dumps(trace, indent=2))
-        (out / "report.json").write_text(json.dumps(report, indent=2))
+        (out / "stdio.json").write_text(json.dumps(trace, indent=2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}))
 
 

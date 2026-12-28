@@ -269,7 +269,7 @@ def run_plan_scenarios(page, context, base, provider, first, second_id, report,
         assert label in followup.tool_result(label + "-read")
         followup.text(label + "_COMPLETED")
         settled(label + "_COMPLETED")
-        assert (first / filename).read_text() == label + "\n"
+        assert (first / filename).read_text(encoding="utf-8") == label + "\n"
         tool_row(label + "-write", "write_file", filename)
         tool_row(label + "-read", "read_file", label)
 
@@ -540,7 +540,7 @@ def run_plan_scenarios(page, context, base, provider, first, second_id, report,
         assert "PLAN_LOST_ACK_NATIVE_239" in followup.tool_result("PLAN_LOST_ACK_239-read")
         followup.text("PLAN_LOST_ACK_COMPLETED_239")
         wait_native_terminal(base, headers, conversation, deliveries[0]["request_id"])
-        assert (first / "plan-lost-ack.txt").read_text() == "PLAN_LOST_ACK_NATIVE_239\n"
+        assert (first / "plan-lost-ack.txt").read_text(encoding="utf-8") == "PLAN_LOST_ACK_NATIVE_239\n"
         page.evaluate("window.codingDropView = false")
         outage["active"] = False
         expect_connected(page)

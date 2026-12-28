@@ -86,7 +86,7 @@ def run_scenarios(page, context, base, provider, first, second_id, report, scena
             return
         settled()
         expect(status).to_have_text("Completed", timeout=60000)
-        assert (first / "studio-live-evidence.txt").read_text() == "STUDIO_LIVE_FILE_EVIDENCE\n"
+        assert (first / "studio-live-evidence.txt").read_text(encoding="utf-8") == "STUDIO_LIVE_FILE_EVIDENCE\n"
         unfold_activity(page)
         live_rows = page.get_by_test_id("coding-tool-row")
         def live_row(name):
@@ -100,7 +100,7 @@ def run_scenarios(page, context, base, provider, first, second_id, report, scena
         scenario("A9-live-provider", f"Existing native provider profile completed rendered request {identifier}, real terminal/file/read outcomes; no credentials in browser prompt")
         return
 
-    (first / "unrelated.txt").write_text("preserve me\n")
+    (first / "unrelated.txt").write_text("preserve me\n", encoding="utf-8")
     initial_prompt = "ACCEPTANCE_REAL_TOOLS: write evidence.txt, read it and verify with a real terminal; leave unrelated.txt unchanged"
     identifier, body = submit(initial_prompt)
     request = provider.request()
@@ -127,8 +127,8 @@ def run_scenarios(page, context, base, provider, first, second_id, report, scena
     assert "REAL_NATIVE_TERMINAL_EVIDENCE" in request.tool_result("acceptance-shell")
     request.text("ACCEPTANCE_COMPLETE: verified native file and terminal")
     settled()
-    assert (first / "evidence.txt").read_text() == "REAL_NATIVE_TOOL_EVIDENCE\n"
-    assert (first / "unrelated.txt").read_text() == "preserve me\n"
+    assert (first / "evidence.txt").read_text(encoding="utf-8") == "REAL_NATIVE_TOOL_EVIDENCE\n"
+    assert (first / "unrelated.txt").read_text(encoding="utf-8") == "preserve me\n"
     expect(transcript).to_contain_text("ACCEPTANCE_COMPLETE", timeout=60000)
     expect(transcript.get_by_text(initial_prompt, exact=True)).to_have_count(1)
     expect(transcript).not_to_contain_text("Must reject busy without provider replay")
@@ -238,7 +238,7 @@ def run_scenarios(page, context, base, provider, first, second_id, report, scena
     while not (first / "cancellation.pid").is_file() and time.monotonic() < deadline:
         page.wait_for_timeout(50)
     assert (first / "cancellation.pid").is_file(), "Native shell never started"
-    pid = int((first / "cancellation.pid").read_text())
+    pid = int((first / "cancellation.pid").read_text(encoding="utf-8"))
     process = psutil.Process(pid)
     assert "sleep" in process.name() and "120" in process.cmdline(), "PID identity did not match acceptance shell"
     created = process.create_time()

@@ -131,8 +131,8 @@ def main() -> int:
     base = ""
 
     def persist():
-        (run / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-        (evidence_root / "latest.json").write_text(json.dumps({"report": str(run / "report.json"), "status": report["status"]}, indent=2) + "\n")
+        (run / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        (evidence_root / "latest.json").write_text(json.dumps({"report": str(run / "report.json"), "status": report["status"]}, indent=2) + "\n", encoding="utf-8")
 
     def scenario(name: str, detail):
         report["scenarios"].append({"id": name, "status": "passed", "detail": detail})
@@ -172,15 +172,15 @@ def main() -> int:
             report["compilation_cache"] = str(cache)
         skill = project / ".agents/skills" / SKILL / "SKILL.md"
         skill.parent.mkdir(parents=True)
-        skill.write_text(f"---\nname: {SKILL}\ndescription: Refresh image acceptance skill\n---\n{SKILL_MARKER}\nRead supplied image context. Use native tools for requested file changes.\n")
-        (native / "trust.json").write_text(json.dumps({str(project): True}) + "\n")
+        skill.write_text(f"---\nname: {SKILL}\ndescription: Refresh image acceptance skill\n---\n{SKILL_MARKER}\nRead supplied image context. Use native tools for requested file changes.\n", encoding="utf-8")
+        (native / "trust.json").write_text(json.dumps({str(project): True}) + "\n", encoding="utf-8")
         provider = ProviderFixture()
         provider.configure(native, images=True)
         catalog_path = native / "models.json"
-        catalog = json.loads(catalog_path.read_text())
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
         models = catalog["providers"]["coding-acceptance"]["models"]
         models["alternate"] = {**models["offline"], "name": "Refresh alternate model", "apiModel": "refresh-alternate"}
-        catalog_path.write_text(json.dumps(catalog) + "\n")
+        catalog_path.write_text(json.dumps(catalog) + "\n", encoding="utf-8")
         image = args.image or run / "refresh-large.png"
         if args.image is None:
             image.write_bytes(large_png())
@@ -196,7 +196,7 @@ def main() -> int:
         for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MIMIR_SKILLS_DIR"):
             env.pop(key, None)
         stage("install-product-plugin")
-        with (run / "plugin-install.log").open("w") as install_log:
+        with (run / "plugin-install.log").open("w", encoding="utf-8") as install_log:
             subprocess.run([str(mimir), "plugin", "install", str(package)], env=env, cwd=project,
                            stdout=install_log, stderr=subprocess.STDOUT, check=True, timeout=args.install_timeout)
         scenario("installed-product-plugin", {"native_sha256": report["artifacts"][str(mimir)]["sha256"],
@@ -206,7 +206,7 @@ def main() -> int:
             port = sock.getsockname()[1]
         base = f"http://127.0.0.1:{port}"
         report["base_url"] = base
-        output = (run / "server.log").open("w")
+        output = (run / "server.log").open("w", encoding="utf-8")
         server = subprocess.Popen([sys.executable, "-m", "uvicorn", "tests.coding_acceptance_app:create_app", "--factory",
                                    "--host", "127.0.0.1", "--port", str(port)],
                                   cwd=root / "studio/backend", env=env, stdout=output, stderr=subprocess.STDOUT)
@@ -348,7 +348,7 @@ def main() -> int:
                 request = provider.request()
                 write_output = request.tool_result("refresh-write")
                 assert "refresh-result.txt" in write_output
-                assert (project / "refresh-result.txt").read_text() == RESULT
+                assert (project / "refresh-result.txt").read_text(encoding="utf-8") == RESULT
                 request.tool("refresh-read", "read_file", {"paths": ["refresh-result.txt"]})
                 request = provider.request()
                 read_output = request.tool_result("refresh-read")
@@ -414,7 +414,7 @@ def main() -> int:
 
                 stage("saved-reopen")
                 history_before = api("post", prefix + "/entries", data={"cut": capture["root"]["cut"], "anchor": "latest", "max_entries": 128, "max_bytes": 262144})
-                (run / "history-before.json").write_text(json.dumps(history_before, indent=2) + "\n")
+                (run / "history-before.json").write_text(json.dumps(history_before, indent=2) + "\n", encoding="utf-8")
                 # Deliberate same-ID reopen: click the open conversation's saved row.
                 open_saved(page, base, conversation)
                 expect(transcript).to_contain_text(expected_text)
@@ -422,7 +422,7 @@ def main() -> int:
                 expect(transcript).to_contain_text(FINAL)
                 reopened_capture = native_capture(base, headers, conversation)
                 history_after = api("post", prefix + "/entries", data={"cut": reopened_capture["root"]["cut"], "anchor": "latest", "max_entries": 128, "max_bytes": 262144})
-                (run / "history-after.json").write_text(json.dumps(history_after, indent=2) + "\n")
+                (run / "history-after.json").write_text(json.dumps(history_after, indent=2) + "\n", encoding="utf-8")
                 users = [row for row in history_after["rows"] if row["kind"] == "user"]
                 assert len(users) == 1 and users[0]["image_count"] == 1
                 assert users[0]["text"] == expected_text + "\n[Image: image/png]"
@@ -468,7 +468,7 @@ def main() -> int:
                 if page is not None:
                     try:
                         snapshot("failure")
-                        (run / "failure-body.txt").write_text(page.locator("body").inner_text())
+                        (run / "failure-body.txt").write_text(page.locator("body").inner_text(), encoding="utf-8")
                     except Exception:
                         pass
                 raise

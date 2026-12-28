@@ -41,10 +41,10 @@ def main():
     env = {"HOME": str(home), "PATH": os.environ.get("PATH", ""), "MIMIR_CODING_AGENT_DIR": str(agent),
         "MIMIR_DISABLE_MODELS_FETCH": "1", "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
         "TERM": "xterm-256color", "NO_COLOR": "1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "terminal-test", "defaultModel": "offline", "subagents": {"enabled": True}}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "terminal-test", "defaultModel": "offline", "subagents": {"enabled": True}}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"terminal-test": {
         "name": "Terminal fixture", "baseUrl": provider.url, "api": "openai-chat-completions", "auth": "none",
-        "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}))
+        "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}), encoding="utf-8")
     try:
         installed = subprocess.run([str(binary), "plugin", "install", str(package)], env=env, cwd=home,
             capture_output=True, text=True, timeout=180)
@@ -169,8 +169,8 @@ def main():
         for frontend in processes:
             frontend.cleanup()
         provider.close()
-        (out / "stdio.json").write_text(json.dumps(trace, indent=2))
-        (out / "report.json").write_text(json.dumps(report, indent=2))
+        (out / "stdio.json").write_text(json.dumps(trace, indent=2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}, sort_keys=True))
 
 

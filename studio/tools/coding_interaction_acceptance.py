@@ -208,8 +208,8 @@ class InteractionRun:
         self.live_tool_processes = []
 
     def persist(self):
-        (self.run / "report.json").write_text(json.dumps(self.report, indent=2) + "\n")
-        (self.run.parent / "latest.json").write_text(json.dumps({"report": str(self.run / "report.json"), "status": self.report["status"]}, indent=2) + "\n")
+        (self.run / "report.json").write_text(json.dumps(self.report, indent=2) + "\n", encoding="utf-8")
+        (self.run.parent / "latest.json").write_text(json.dumps({"report": str(self.run / "report.json"), "status": self.report["status"]}, indent=2) + "\n", encoding="utf-8")
 
     def stage(self, name):
         self.report["stage"] = name
@@ -244,14 +244,14 @@ class InteractionRun:
             (self.native / "cache").mkdir()
             (self.native / "cache/wasmtime").symlink_to(cache, target_is_directory=True)
             self.report["compilation_cache"] = str(cache)
-        (self.native / "trust.json").write_text(json.dumps({str(project): True for project in self.projects}) + "\n")
+        (self.native / "trust.json").write_text(json.dumps({str(project): True for project in self.projects}) + "\n", encoding="utf-8")
         file = self.projects[0] / FILE_PATH
         file.parent.mkdir()
-        file.write_text(FILE_BODY)
-        (file.parent / DIRECTORY_CHILD).write_text("Native directory reference member.\n")
+        file.write_text(FILE_BODY, encoding="utf-8")
+        (file.parent / DIRECTORY_CHILD).write_text("Native directory reference member.\n", encoding="utf-8")
         skill = self.projects[0] / f".agents/skills/{SKILL}/SKILL.md"
         skill.parent.mkdir(parents=True)
-        skill.write_text(f"---\nname: {SKILL}\ndescription: Isolated interaction acceptance\n---\nOnly use the disposable project.\n")
+        skill.write_text(f"---\nname: {SKILL}\ndescription: Isolated interaction acceptance\n---\nOnly use the disposable project.\n", encoding="utf-8")
         self.provider = ProviderFixture()
         # The landing draft's image is sent by the created conversation, so the
         # deterministic model accepts image input.
@@ -267,7 +267,7 @@ class InteractionRun:
         for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MIMIR_SKILLS_DIR"):
             env.pop(key, None)
         self.stage("install-product")
-        with (self.run / "plugin-install.log").open("w") as output:
+        with (self.run / "plugin-install.log").open("w", encoding="utf-8") as output:
             subprocess.run([str(mimir), "plugin", "install", str(package)], cwd=self.projects[0], env=env,
                            stdout=output, stderr=subprocess.STDOUT, check=True, timeout=args.install_timeout)
         with socket.socket() as sock:
@@ -275,7 +275,7 @@ class InteractionRun:
             port = sock.getsockname()[1]
         self.base = f"http://127.0.0.1:{port}"
         self.report["base_url"] = self.base
-        self.log = (self.run / "server.log").open("w")
+        self.log = (self.run / "server.log").open("w", encoding="utf-8")
         self.server = subprocess.Popen([sys.executable, "-m", "uvicorn", "tests.coding_acceptance_app:create_app", "--factory", "--host", "127.0.0.1", "--port", str(port)],
                                        cwd=self.root / "studio/backend", env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.report["server_pid"] = self.server.pid
@@ -555,7 +555,7 @@ class InteractionRun:
         history = self.api("post", prefix + "/entries", data={"cut": capture["root"]["cut"], "anchor": "latest"})
         assert any(row["kind"] == "reasoning" and THINKING in row.get("text", "") for row in history["rows"])
         assert OPAQUE not in json.dumps(history)
-        (self.run / "reasoning-history.json").write_text(json.dumps(history, indent=2) + "\n")
+        (self.run / "reasoning-history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
         self.open_saved(identifier, self.projects[0])
         self.show_reasoning()
         expect(page.get_by_test_id("coding-transcript")).to_contain_text(expected)
@@ -571,7 +571,7 @@ class InteractionRun:
         request.tool(marker, "shell", {"command": command, "timeout_seconds": 180, "yield_time_ms": 30000})
         pid_file = self.projects[0] / (marker + ".pid")
         wait_until(self.page, pid_file.exists, "Native shell never wrote its own process identity")
-        process = psutil.Process(int(pid_file.read_text().strip()))
+        process = psutil.Process(int(pid_file.read_text(encoding="utf-8").strip()))
         assert process.uids().real == os.getuid() and Path(process.cwd()) == self.projects[0]
         assert command in " ".join(process.cmdline())
         wait_until(self.page, lambda: bool(process.children()), "Native shell wait child never started")
@@ -828,7 +828,7 @@ def main() -> int:
                 if run.page is not None:
                     try:
                         run.snapshot("failure")
-                        (run.run / "failure-body.txt").write_text(run.page.locator("body").inner_text())
+                        (run.run / "failure-body.txt").write_text(run.page.locator("body").inner_text(), encoding="utf-8")
                     except Exception as error:
                         run.report["failure_capture_error"] = str(error)
                 raise

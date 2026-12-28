@@ -181,7 +181,7 @@ def run_recovery_scenarios(page, context, base, provider, first, second_id, repo
     assert "recovery.txt" in request.tool_result("recovery-write")
     request.text("RECOVERY_NATIVE_COMPLETED")
     settled("RECOVERY_NATIVE_COMPLETED")
-    assert (first / "recovery.txt").read_text() == "RECOVERY_NATIVE_FILE\n"
+    assert (first / "recovery.txt").read_text(encoding="utf-8") == "RECOVERY_NATIVE_FILE\n"
     # A settled turn folds its activity group; the native call identity and
     # status stay on the chronological row once the group is expanded.
     rows = page.locator('[data-testid="coding-tool-row"][data-call-id="recovery-write"]')

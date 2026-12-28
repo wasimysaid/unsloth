@@ -83,7 +83,7 @@ def run_concurrency_scenarios(page, context, base, provider, first, second, seco
         })
         wait_file(folder / f"{marker}.pid")
         wait_file(folder / f"{marker}.started")
-        process = psutil.Process(int((folder / f"{marker}.pid").read_text()))
+        process = psutil.Process(int((folder / f"{marker}.pid").read_text(encoding="utf-8")))
         assert marker in " ".join(process.cmdline()), "Tool PID identity mismatch"
         return process
 
@@ -266,7 +266,7 @@ def run_concurrency_scenarios(page, context, base, provider, first, second, seco
     choose(second_id)
     running(second_id, second_ack["request_id"])
     # The gate is test input; only the real native shell creates completed output.
-    (second / "CONCURRENT_B.release").write_text("release\n")
+    (second / "CONCURRENT_B.release").write_text("release\n", encoding="utf-8")
     wait_file(second / "CONCURRENT_B.completed")
     final = receive("CONCURRENT_B")
     tool_output = final.tool_result("CONCURRENT_B")
@@ -280,7 +280,7 @@ def run_concurrency_scenarios(page, context, base, provider, first, second, seco
     final.text("CONCURRENT_B_SETTLED: verified real native shell output")
     expect(status).to_have_text("Completed", timeout=60000)
     assert not process_b.is_running()
-    assert (second / "CONCURRENT_B.completed").read_text() == "NATIVE_COMPLETED"
+    assert (second / "CONCURRENT_B.completed").read_text(encoding="utf-8") == "NATIVE_COMPLETED"
     # Any first-session follow-up that raced cancellation has no remaining owner.
     for item in parked:
         item.text("Cancelled request settled; do not resume")

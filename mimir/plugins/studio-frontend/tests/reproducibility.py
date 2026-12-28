@@ -46,7 +46,7 @@ def main() -> None:
             record = {"name": name, "argv": command, "cwd": str(repo),
                       "cargo_home": str(home), "target": str(target), "log": str(log)}
             report["builds"].append(record)
-            with log.open("w") as stream:
+            with log.open("w", encoding="utf-8") as stream:
                 result = subprocess.run(command, cwd=repo, env=env, stdout=stream,
                                         stderr=subprocess.STDOUT, timeout=1000)
             record["exit_code"] = result.returncode
@@ -64,7 +64,7 @@ def main() -> None:
         raise
     finally:
         path = out / "report.json"
-        path.write_text(json.dumps(report, indent=2))
+        path.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(json.dumps({"workload_id": workload, "status": report["status"],
                           "report": str(path)}), flush=True)
 

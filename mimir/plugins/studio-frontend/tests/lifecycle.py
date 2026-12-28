@@ -79,9 +79,9 @@ def main():
     models = {"providers":{"lifecycle-test":{"name":"Lifecycle fixture", "baseUrl":provider.url,
               "api":"openai-chat-completions", "auth":"none", "models":{"offline":{"name":"Offline",
               "limit":{"context":128000}, "input":["text"]}}}}}
-    (agent / "settings.json").write_text(json.dumps(settings))
-    (agent / "models.json").write_text(json.dumps(models))
-    (agent / "trust.json").write_text(json.dumps({str(project.parent):False}))
+    (agent / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    (agent / "models.json").write_text(json.dumps(models), encoding="utf-8")
+    (agent / "trust.json").write_text(json.dumps({str(project.parent):False}), encoding="utf-8")
     policy = {name:(agent / name).read_bytes() for name in ["settings.json", "trust.json"]}
     trace, processes = [], []
     report = {"status":"running", "evidence":"real native processes and production component; deterministic loopback provider",
@@ -155,7 +155,7 @@ def main():
         command = "echo $$ > shell.pid; touch shell.active; while [ ! -f shell.release ]; do sleep 0.05; done"
         tool_response(provider, stream, "shell", {"command":command,"timeout_seconds":120,"yield_time_ms":30000}, "shell-call")
         wait_file(project / "shell.active")
-        shell_pid = int((project / "shell.pid").read_text())
+        shell_pid = int((project / "shell.pid").read_text(encoding="utf-8"))
         report["ownership"].append({"shell_pid":shell_pid,"conversation_id":conversation})
         refused(owner, conversation, request, "active actual native shell process")
         stop(owner, conversation, request)
@@ -188,9 +188,9 @@ def main():
         mcp_dir = project / ".mimir"
         mcp_dir.mkdir()
         mcp_script = project / "mcp-fixture.py"
-        mcp_script.write_text(MCP_PROGRAM)
+        mcp_script.write_text(MCP_PROGRAM, encoding="utf-8")
         (mcp_dir / "mcp.json").write_text(json.dumps({"mcpServers":{"maintenance":{
-            "command":sys.executable,"args":[str(mcp_script),str(project)]}}}))
+            "command":sys.executable,"args":[str(mcp_script),str(project)]}}}), encoding="utf-8")
         owner = launch("mcp-tool")
         conversation = create(owner)
         request, stream = start(owner, conversation, "held-mcp")
@@ -199,7 +199,7 @@ def main():
         mcp_tool = "mcp"
         tool_response(provider, stream, mcp_tool, {"action":"call_tool","server":"maintenance","tool":"hold","arguments":{}}, "mcp-call")
         wait_file(project / "mcp.active")
-        mcp_pid = int((project / "mcp.pid").read_text())
+        mcp_pid = int((project / "mcp.pid").read_text(encoding="utf-8"))
         report["ownership"].append({"mcp_pid":mcp_pid,"conversation_id":conversation,"tool":mcp_tool})
         refused(owner, conversation, request, "active actual MCP stdio server call")
         drain(owner, [conversation], "shutdown")
@@ -219,7 +219,7 @@ def main():
         required["providers"]["lifecycle-test"]["auth"] = "required"
         for label, unavailable_models in [("unavailable-model", replacement),
                                           ("unavailable-model-credentials", required)]:
-            (agent / "models.json").write_text(json.dumps(unavailable_models))
+            (agent / "models.json").write_text(json.dumps(unavailable_models), encoding="utf-8")
             owner = launch(label)
             before = len(provider.calls)
             state = owner.call("open", {"conversation_id":question})
@@ -233,7 +233,7 @@ def main():
             assert saved.read_bytes() == history, "unavailable selection cannot rewrite saved history"
             owner.finish()
             report["checks"].append(label + ": readable exact saved identity, actionable unavailable state, no fallback/inference or journal mutation")
-        (agent / "models.json").write_text(json.dumps(models))
+        (agent / "models.json").write_text(json.dumps(models), encoding="utf-8")
         owner = launch("restored-model")
         state = owner.call("open", {"conversation_id":question})
         assert state["configuration"]["provider"] == "lifecycle-test", state
@@ -306,9 +306,9 @@ def main():
             owner.cleanup()
         provider.close()
         report["processes"] = [{"label":owner.label,"pid":owner.process.pid,"exit":owner.process.poll()} for owner in processes]
-        (out / "stdio.json").write_text(json.dumps(trace, indent=2) + "\n")
-        (out / "provider-requests.json").write_text(json.dumps(provider.calls, indent=2) + "\n")
-        (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        (out / "stdio.json").write_text(json.dumps(trace, indent=2) + "\n", encoding="utf-8")
+        (out / "provider-requests.json").write_text(json.dumps(provider.calls, indent=2) + "\n", encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
 
 

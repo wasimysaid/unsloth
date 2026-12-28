@@ -92,10 +92,10 @@ def pin(mimir):
     if not output(["git", "branch", "-r", "--contains", revision], mimir):
         raise DevError(f"Push Mimir {revision[:12]} first; launchers fetch the pinned commit from GitHub.")
     _, package = build(mimir, release=False)
-    lock = json.loads(LOCK.read_text())
+    lock = json.loads(LOCK.read_text(encoding="utf-8"))
     lock["mimir"]["revision"] = revision
     lock["frontend"]["artifacts"] = {path.name: sha256(path) for path in sorted(package.iterdir()) if path.is_file()}
-    LOCK.write_text(json.dumps(lock, indent=2) + "\n")
+    LOCK.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     print(f"Pinned Mimir {revision} in {LOCK.relative_to(STUDIO)} ({output(['rustc', '--version'], mimir)}).")
 
 

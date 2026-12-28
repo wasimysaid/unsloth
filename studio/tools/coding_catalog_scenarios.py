@@ -23,8 +23,8 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     headers["X-Mimir-Runtime-Generation"] = str(context.request.get(base + "/api/coding/runtime", headers=headers).json()["generation"])
     endpoint = base + f"/api/coding/conversations/{conversation}"
     path = native / "models.json"
-    original = json.loads(path.read_text())
-    changed = json.loads(path.read_text())
+    original = json.loads(path.read_text(encoding="utf-8"))
+    changed = json.loads(path.read_text(encoding="utf-8"))
     added_id = "refresh-added"
     identity = f"{PICKER_PROVIDER_A}/{added_id}"
     added = {"name": "Added during coding", "apiModel": "refresh-wire-1", "limit": {"context": 128000},
@@ -129,7 +129,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     expect(status).to_have_text("Running", timeout=60000)
     changed["providers"][PICKER_PROVIDER_A]["models"][added_id] = added
     del changed["providers"][PICKER_PROVIDER_A]["models"][PICKER_MODEL]
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
     open_picker(models=True)
     # Folder rediscovery alone must not appear selectable before native refresh.
     assert not any(m["id"] == added_id for p in read_inventory() for m in p["models"])
@@ -169,7 +169,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     # existing request remains pinned to its removed model and original mapping.
     added["name"] = "Changed before next request"
     added["apiModel"] = "refresh-wire-2"
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
     refresh_choices()
     expect(added_row).to_contain_text("Changed before next request", timeout=60000)
     # The API mapping is not displayed; the list indexes it from the native inventory.
@@ -202,7 +202,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
 
     # Invalid source is a native refresh failure, distinct from browser transport faults.
     open_picker(models=True)
-    path.write_text('{"providers":')
+    path.write_text('{"providers":', encoding="utf-8")
     with page.expect_response(lambda r: r.url == endpoint + "/models/refresh", timeout=60000) as response:
         inventory_changed()
     assert response.value.status >= 400, "Invalid discovery source must fail refresh explicitly"
@@ -210,7 +210,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     expect(added_row).to_be_visible()
     expect(trigger).to_have_attribute("aria-label", trigger_label("Changed before next request", "high"))
     assert any(m["id"] == added_id for p in read_inventory() for m in p["models"])
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
     close_picker()
     with page.expect_response(lambda r: r.url == endpoint + "/models" and r.request.method == "GET", timeout=60000) as reread:
         trigger.click()
@@ -225,7 +225,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     page.on("request", lambda request: refresh_posts.append(request.url)
             if request.url == refresh_url and request.method == "POST" else None)
     added["name"] = "Native change after lost reply"
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
     committed = []
 
     def lose_reply(route):
@@ -251,7 +251,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     # Closing does not abandon the in-flight refresh, so its late delivery applies.
     retained_routes = []
     added["name"] = "Native change while picker closed"
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
 
     def hold_reply(route):
         response = route.fetch()
@@ -277,7 +277,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     # Remove the saved identity and reopen after native EOF cleanup: readable
     # history and exact unavailable choice, never an alternate provider default.
     del changed["providers"][PICKER_PROVIDER_A]["models"][added_id]
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
     refresh_choices()
     expect_retained(added_id)
     expect(listing.locator('[role="option"][aria-selected="true"]')).to_have_count(0)
@@ -314,7 +314,7 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     # Restore the same native identity, refresh then retry the prompt, preserving
     # reasoning. Inventory success alone does not verify provider credentials.
     changed["providers"][PICKER_PROVIDER_A]["models"][added_id] = added
-    path.write_text(json.dumps(changed))
+    path.write_text(json.dumps(changed), encoding="utf-8")
     # Refresh now observes the new supervised process, not the retired old one.
     children = [p for p in psutil.Process(server_pid).children()
                 if p.cmdline()[1:] == ["plugin", "run", "studio.frontend"]]
@@ -344,5 +344,5 @@ def run_catalog_scenarios(page, context, base, provider, native, first, report, 
     snapshot(page, "catalog-restored-terminal")
     scenario("A5-catalog-explicit-retry-replacement", "Explicit reselection restored the exact saved identity and reasoning; replacement required a separate explicit choice; restored identity then completed a terminal native request")
     facts["status"] = "passed"
-    path.write_text(json.dumps(original))
+    path.write_text(json.dumps(original), encoding="utf-8")
     report["limitations"].append("Catalog scenarios are deterministic protocol/native tool evidence, not live provider or Studio local-model serving acceptance; combined #246/#255 and human review remain separate gates.")

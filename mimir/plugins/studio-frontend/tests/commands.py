@@ -50,12 +50,12 @@ def main():
     env = {"HOME":str(home), "PATH":os.environ.get("PATH", ""), "MIMIR_CODING_AGENT_DIR":str(agent),
            "MIMIR_DISABLE_MODELS_FETCH":"1", "MIMIR_MODELS_PATH":str(agent / "cache/models.dev.catalog.json"),
            "TERM":"xterm-256color", "NO_COLOR":"1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider":"command-test", "defaultModel":"offline"}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProvider":"command-test", "defaultModel":"offline"}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers":{"command-test":{
         "name":"Deterministic command fixture", "baseUrl":provider.url, "api":"openai-chat-completions", "auth":"none",
         "models":{"offline":{"name":"Offline", "limit":{"context":128000}, "input":["text"]},
                   "summary":{"reasoning":True, "thinkingLevelMap":{"low":"low", "high":"high"},
-                             "limit":{"context":128000}, "input":["text"]}}}}}))
+                             "limit":{"context":128000}, "input":["text"]}}}}}), encoding="utf-8")
     def checked(name):
         report["checks"].append(name)
     try:
@@ -114,7 +114,7 @@ def main():
             while not (project / "held-command.started").exists():
                 assert time.monotonic() < deadline, "Any handler did not reach its native process gate"
                 time.sleep(0.05)
-            return int((project / "held-command.pid").read_text())
+            return int((project / "held-command.pid").read_text(encoding="utf-8"))
         held_id = send_held("held-operation")
         assert call("command_receipt", {"operation_id":"held-operation"})["status"] == "pending"
         wait_held()
@@ -136,7 +136,7 @@ def main():
         assert completion["event"]["stop_reason"] == "cancelled", completion
         assert call("command_receipt", {"operation_id":"held-operation"})["status"] == "pending", "exact Stop must not cancel the independent Any handler"
         checked("exact-stop-settles-before-held-handler-release")
-        (project / "held-command.release").write_text("release owned fixture\n")
+        (project / "held-command.release").write_text("release owned fixture\n", encoding="utf-8")
         while True:
             frame = owner.frame()
             trace.append({"process":owner.label,"response":frame})
@@ -254,12 +254,12 @@ def main():
         assert not Path(f"/proc/{eof_pid}").exists()
         processes.remove(reopened)
         checked("eof-awaits-held-invocation-and-native-process-cleanup")
-        manifest = (args.commands_package / "mimir-plugin.toml").read_text()
+        manifest = (args.commands_package / "mimir-plugin.toml").read_text(encoding="utf-8")
         assert 'id = "fixture.commands"' in manifest, manifest
         second = out / "second-commands-package"
         second.mkdir()
         shutil.copy(args.commands_package / "plugin.wasm", second / "plugin.wasm")
-        (second / "mimir-plugin.toml").write_text(manifest.replace('id = "fixture.commands"', 'id = "fixture.second"'))
+        (second / "mimir-plugin.toml").write_text(manifest.replace('id = "fixture.commands"', 'id = "fixture.second"'), encoding="utf-8")
         install = subprocess.run([str(binary), "plugin", "install", str(second)], cwd=home, env=env,
                                  capture_output=True, timeout=args.install_timeout)
         assert install.returncode == 0, install.stderr.decode(errors="replace")
@@ -287,8 +287,8 @@ def main():
             process.cleanup()
         provider.close()
         report["provider_requests"] = len(provider.calls)
-        (out / "trace.json").write_text(json.dumps(trace, indent=2))
-        (out / "report.json").write_text(json.dumps(report, indent=2))
+        (out / "trace.json").write_text(json.dumps(trace, indent=2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(json.dumps({"out":str(out), **report}))
 
 

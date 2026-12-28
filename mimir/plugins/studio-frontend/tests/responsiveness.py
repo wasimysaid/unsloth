@@ -60,10 +60,10 @@ def main():
     for path in [agent, home, project]:
         path.mkdir()
     provider = Provider()
-    (agent / "settings.json").write_text(json.dumps({"defaultProjectTrust": "always", "defaultProvider": "responsive", "defaultModel": "offline"}))
+    (agent / "settings.json").write_text(json.dumps({"defaultProjectTrust": "always", "defaultProvider": "responsive", "defaultModel": "offline"}), encoding="utf-8")
     (agent / "models.json").write_text(json.dumps({"providers": {"responsive": {
         "name": "Credential-free gated fixture", "baseUrl": provider.url, "api": "openai-chat-completions", "auth": "none",
-        "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}))
+        "models": {"offline": {"name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}), encoding="utf-8")
     env = {"HOME": str(home), "PATH": os.environ.get("PATH", ""),
            "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
            "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
@@ -203,8 +203,8 @@ def main():
         provider.close()
         report["provider_request_count"] = len(provider.calls)
         report["evidence_kind"] = "real native requests with a credential-free loopback provider and independently gated journal reads"
-        (out / "stdio.json").write_text(json.dumps(trace, indent=2) + "\n")
-        (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        (out / "stdio.json").write_text(json.dumps(trace, indent=2) + "\n", encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
     assert report["status"] == "passed", str(out / "report.json")
 

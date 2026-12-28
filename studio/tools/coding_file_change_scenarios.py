@@ -274,7 +274,7 @@ def run_file_change_scenarios(page, context, base, provider, first, second_id,
             request.tool(calls[index], name, arguments)
             request = provider.request()
             assert FILE_PATH in request.tool_result(calls[index])
-            assert (first / FILE_PATH).read_text() == expected, "Real native file effect differs from requested operation"
+            assert (first / FILE_PATH).read_text(encoding="utf-8") == expected, "Real native file effect differs from requested operation"
             live_row = wait_observed(calls[index])
             profile = live_row["output_profile"]
             assert len(profile["files"]) == 1 and not profile.get("truncated")
@@ -311,7 +311,7 @@ def run_file_change_scenarios(page, context, base, provider, first, second_id,
         expect(status).to_have_text("Completed", timeout=60000)
         provider.assert_no_request()
 
-    assert (first / FILE_PATH).read_text() == FINAL
+    assert (first / FILE_PATH).read_text(encoding="utf-8") == FINAL
     evidence["model_identity"] = page.evaluate("window.codingFileChangeModel")
     assert evidence["model_identity"] and evidence["model_identity"]["provider"] and evidence["model_identity"]["model"]
     expect(page.get_by_role("button", name="Stop", exact=True)).to_have_count(0)
@@ -340,7 +340,7 @@ def run_file_change_scenarios(page, context, base, provider, first, second_id,
         expect_connected(page)
 
     # External mutation is deliberately after all real execution/content checks.
-    (first / FILE_PATH).write_text(OUTSIDE)
+    (first / FILE_PATH).write_text(OUTSIDE, encoding="utf-8")
     reopen()
     replay = []
     for call in calls:
@@ -351,7 +351,7 @@ def run_file_change_scenarios(page, context, base, provider, first, second_id,
     expand_tool(tool_row(shell_call))
     expect(tool_row(shell_call).get_by_label("Tool output", exact=True)).to_contain_text(SHELL_MARKER)
     expect(tool_row(shell_call).get_by_test_id("coding-file-changes")).to_have_count(0)
-    assert (first / FILE_PATH).read_text() == OUTSIDE
+    assert (first / FILE_PATH).read_text(encoding="utf-8") == OUTSIDE
     expect(page.get_by_test_id("coding-transcript")).not_to_contain_text(OUTSIDE.strip())
     for width, height, name in ((1440, 1000, "desktop"), (390, 844, "narrow")):
         page.set_viewport_size({"width": width, "height": height})
