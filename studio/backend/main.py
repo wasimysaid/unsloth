@@ -1190,6 +1190,11 @@ async def lifespan(app: FastAPI):
     sweep_leftovers()
     app.state.idle_unload_task = asyncio.create_task(idle_unload_loop())
 
+    # Compile the Coding plugin now, not inside the first Coding request.
+    from core.coding_runtime import runtime_for
+
+    runtime_for(app).prewarm()
+
     from core.external_import.sync import sync_loop as external_import_sync_loop
 
     app.state.external_import_sync_task = asyncio.create_task(external_import_sync_loop())
@@ -1297,6 +1302,9 @@ async def lifespan(app: FastAPI):
         _invalidate_detection()
     _first_response_sent.set()
 
+    from core.coding_runtime import close_coding_runtime
+
+    await close_coding_runtime(app)
     await _cloud_clips.before_exit(10.0)
     await asyncio.to_thread(_claude_desktop, "shutdown")
 
@@ -2372,6 +2380,14 @@ from auth.x_api_key import XApiKeyMiddleware  # noqa: E402
 app.add_middleware(XApiKeyMiddleware)
 
 app.include_router(auth_router, prefix = "/api/auth", tags = ["auth"])
+app.include_router(
+    __import__("routes.coding_connections", fromlist = ["router"]).router,
+    prefix = "/api/coding/connections", tags = ["coding"],
+)
+app.include_router(
+    __import__("routes.coding", fromlist = ["router"]).router,
+    prefix = "/api/coding", tags = ["coding"],
+)
 app.include_router(
     __import__("routes.accounts", fromlist = ["router"]).router,
     prefix = "/api/accounts",

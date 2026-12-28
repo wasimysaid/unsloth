@@ -29,6 +29,7 @@ from .inventory import (
     walk_router,
 )
 from .support import bearer
+from .factories_coding import native_operations
 
 ACTORS = ("owner", "right", "wrong", "unauthenticated", "deactivated")
 
@@ -80,6 +81,9 @@ def test_object_route_account_matrix(case, actor, request):
     accounts = request.getfixturevalue("accounts")
     auth_db = request.getfixturevalue("isolated_auth")
     factory = FACTORIES[case.key]
+    coding_boundary = (
+        request.getfixturevalue("coding_native_boundary") if case.module == "routes.coding" else None
+    )
     initialize_workspaces(accounts)
     params = seed_resource(factory, accounts["alice"], actor)
     before = snapshot_resource(accounts["alice"])
@@ -87,6 +91,8 @@ def test_object_route_account_matrix(case, actor, request):
         actor
     )
     headers = bearer(username) if username else {}
+    if case.module == "routes.coding":
+        headers["X-Mimir-Runtime-Generation"] = "1"
     if actor == "deactivated":
         with closing(sqlite3.connect(auth_db.DB_PATH)) as conn:
             conn.execute("UPDATE auth_user SET is_active=0 WHERE username='alice'")
@@ -118,12 +124,24 @@ def test_object_route_account_matrix(case, actor, request):
             assert factory.absent not in response.text, response.text
         if factory.name == "api-key":
             assert len(auth_db.list_api_keys("alice")) == 1
+    if coding_boundary is not None:
+        # Standard Studio authentication must bind the real subject before the
+        # shared-native boundary, and rejected identities must never reach it.
+        allowed = actor in ("owner", "right", "wrong") and factory.expected(actor)[0] < 400
+        operations = native_operations(case.key)
+        assert coding_boundary.subjects == ([username] * len(operations) if allowed else [])
+        assert coding_boundary.operations == (operations if allowed else [])
+        assert coding_boundary.released == (
+            ["matrix-view-1"] if allowed and operations == ["view"] else []
+        )
 
 
 @pytest.mark.parametrize(
     "case", [case for case in OBJECT_ROUTES if case.key in FACTORIES], ids = lambda case: case.key
 )
-def test_owner_can_still_use_own_resource(case, accounts):
+def test_owner_can_still_use_own_resource(case, accounts, request):
+    if case.module == "routes.coding":
+        request.getfixturevalue("coding_native_boundary")
     initialize_workspaces(accounts)
     factory = FACTORIES[case.key]
     params = seed_resource(factory, accounts["unsloth"])
@@ -133,7 +151,7 @@ def test_owner_can_still_use_own_resource(case, accounts):
         response = client.request(
             case.method,
             "/matrix" + format_path(case.path, params),
-            headers = bearer("unsloth"),
+            headers = {**bearer("unsloth"), **({"X-Mimir-Runtime-Generation": "1"} if case.module == "routes.coding" else {})},
             params = factory.query,
             json = factory.body,
         )
