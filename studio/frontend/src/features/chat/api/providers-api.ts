@@ -63,6 +63,7 @@ export interface ProviderConfig {
   first_token_timeout_minutes?: number | null;
   auto_compact_percent?: number | null;
   auto_compact_percent_by_model?: Record<string, number>;
+  context_windows?: Record<string, number>;
   compaction_mode?: ProviderCompactionMode | null;
   reasoning_config?: CustomReasoningConfig | null;
   extra_headers?: Record<string, string>;
@@ -250,6 +251,7 @@ export async function createProviderConfig(payload: {
   firstTokenTimeoutMinutes?: number | null;
   autoCompactPercent?: number | null;
   autoCompactPercentByModel?: Record<string, number>;
+  contextWindows?: Record<string, number>;
   compactionMode?: ProviderCompactionMode | null;
   reasoningConfig?: CustomReasoningConfig | null;
   extraHeaders?: Record<string, string>;
@@ -284,6 +286,7 @@ export async function createProviderConfig(payload: {
         ...(payload.autoCompactPercent === undefined
           ? {}
           : { auto_compact_percent: payload.autoCompactPercent }),
+        context_windows: payload.contextWindows,
         ...(payload.autoCompactPercentByModel === undefined
           ? {}
           : { auto_compact_percent_by_model: payload.autoCompactPercentByModel }),
@@ -337,6 +340,7 @@ export async function updateProviderConfig(
     firstTokenTimeoutMinutes?: number | null;
     autoCompactPercent?: number | null;
     autoCompactPercentByModel?: Record<string, number>;
+    contextWindows?: Record<string, number>;
     compactionMode?: ProviderCompactionMode | null;
     reasoningConfig?: CustomReasoningConfig | null;
     extraHeaders?: Record<string, string>;
@@ -375,6 +379,7 @@ export async function updateProviderConfig(
         ...(payload.autoCompactPercent === undefined
           ? {}
           : { auto_compact_percent: payload.autoCompactPercent }),
+        context_windows: payload.contextWindows,
         ...(payload.autoCompactPercentByModel === undefined
           ? {}
           : { auto_compact_percent_by_model: payload.autoCompactPercentByModel }),

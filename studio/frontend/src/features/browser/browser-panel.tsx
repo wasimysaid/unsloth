@@ -158,7 +158,7 @@ import { useBookmarkFor, useBrowserBookmarksStore } from "./bookmarks-store";
 import { browserTabType, fileBarKind, mediaKind } from "./file-kind";
 import { canCopyVideoFrame, copyVideoFrame, tabVideo } from "./video-registry";
 import { CONTEXT_MENU } from "./link-context-menu";
-import { RunningDot, SurfaceContextItem } from "./surface-tab";
+import { SurfaceContextItem, SurfaceTabGlyph } from "./surface-tab";
 import { FLOATING_SCALE_VAR } from "./floating-events";
 import { announceGrab, lastPressDragged, nudgeFloating, startFloatingGesture } from "./floating-preview";
 import { CONTEXT_TAB_MENU, TabMenuItems, focusRenameField, renameTabTo, setTabMuted } from "./tab-menu";
@@ -199,7 +199,16 @@ import {
   useBrowserStore,
 } from "./store";
 import { requestFrameSnapshot, sendFrameCommand, useFrameAvailable } from "./page-frame";
-import { type SurfaceId, useSurfaceViews } from "./surfaces";
+import { WorkspacePanelContext, type SurfaceId, useSurfaceViews } from "./surfaces";
+import {
+  ADDRESS_BAR,
+  NEW_TAB_BAR,
+  NEW_TAB_INPUT,
+  NEW_TAB_RESULTS,
+  NewTabSearchIcon,
+  PanelSuggestion,
+  nextSuggestion,
+} from "./new-tab-controls";
 import { NewTabSearchContext } from "./new-tab-search";
 import { TabView } from "./tab-view";
 import { ZOOM_STEPS, canZoom, homeZoom, stepZoom, zoomTab } from "./zoom";
@@ -248,8 +257,6 @@ const ANNOTATE_BUTTON = "size-7 shrink-0 rounded-full p-0 text-foreground";
 // Glyph is nudged and scaled to look centred and match the row's size.
 const ANNOTATE_GLYPH = "size-[calc(var(--spacing)*3.84)] translate-x-[0.5px] translate-y-[0.5px]";
 const NAV_STROKE = 2;
-const URLBAR =
-  "bg-[color-mix(in_oklab,var(--foreground)_calc(6%*var(--contrast-wash-gain,1)),transparent)] focus-within:bg-[color-mix(in_oklab,var(--foreground)_calc(9%*var(--contrast-wash-gain,1)),transparent)]";
 
 type ButtonProps = {
   label: string;
@@ -368,11 +375,13 @@ const INTERNAL_PAGE_ICONS = {
 } as const;
 
 function TabIcon({ tab }: { tab: BrowserTab }) {
+  const workspace = useContext(WorkspacePanelContext);
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const entry = currentEntry(tab);
   if (tab.loading) return <Spinner className="size-4 shrink-0" />;
   if (entry.kind === "file")
     return <KindIcon name={entry.name} contentType={entry.contentType} pasted={Boolean(entry.pasteTitle)} />;
+  if (entry.kind === "surface" && entry.surface === "workspace") return workspace?.icon(entry.key);
   if (entry.kind === "surface") return <SurfaceTabIcon surface={entry.surface} />;
   if (entry.kind === "internal") {
     const icon = INTERNAL_PAGE_ICONS[entry.page];
@@ -412,15 +421,11 @@ function TabIcon({ tab }: { tab: BrowserTab }) {
 
 function SurfaceTabIcon({ surface }: { surface: SurfaceId }) {
   const icon = useSurfaceViews((state) => state.views[surface]?.icon);
-  return (
-    <span className="relative mx-px flex shrink-0">
-      <HugeiconsIcon icon={icon ?? InternetIcon} strokeWidth={1.75} className="size-3.5" />
-      <RunningDot surface={surface} className="absolute -end-1 -top-0.5" />
-    </span>
-  );
+  return <SurfaceTabGlyph icon={icon ?? InternetIcon} surface={surface} />;
 }
 
 function useTabTitle() {
+  const workspace = useContext(WorkspacePanelContext);
   const t = useT();
   const views = useSurfaceViews((state) => state.views);
   return (tab: BrowserTab, entry: BrowserEntry) => {
@@ -428,12 +433,14 @@ function useTabTitle() {
     if (tab.title) return tab.title;
     if (entry.kind === "newtab") return t("browser.newTab");
     if (entry.kind === "internal") return t(`browser.pages.${entry.page}`);
+    if (entry.kind === "surface" && entry.surface === "workspace") return workspace?.title(entry.key) ?? t("browser.newTab");
     if (entry.kind === "surface") return t(views[entry.surface]?.title ?? "browser.newTab");
     return entry.kind === "web" ? hostOf(entry.url) : entry.name;
   };
 }
 
 function NewTabContextMenu({ children }: { children: ReactNode }) {
+  const workspace = useContext(WorkspacePanelContext);
   const t = useT();
   const newTabShortcut = useShortcutLabel("newBrowserTab");
   const reopenShortcut = useShortcutLabel("reopenBrowserTab");
@@ -442,15 +449,19 @@ function NewTabContextMenu({ children }: { children: ReactNode }) {
     <ContextMenu>
       <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
       <ContextMenuContent className="unsloth-plus-menu sidebar-row-menu sidebar-menu w-52" data-new-tab-menu="" data-pill-menu="">
-        <SurfaceContextItem id="side" />
-        <ContextMenuItem onSelect={() => useBrowserStore.getState().newTab()}>
+        {workspace ? workspace.menu(true) : <SurfaceContextItem id="side" />}
+        <ContextMenuItem onSelect={() => workspace ? useBrowserStore.getState().openBrowser() : useBrowserStore.getState().newTab()}>
           <HugeiconsIcon icon={InternetIcon} strokeWidth={1.75} className="size-icon" />
           {t("browser.title")}
-          {newTabShortcut ? <ContextMenuShortcut className="text-ui-11">{newTabShortcut}</ContextMenuShortcut> : null}
+          {!workspace && newTabShortcut ? <ContextMenuShortcut className="text-ui-11">{newTabShortcut}</ContextMenuShortcut> : null}
         </ContextMenuItem>
-        <SurfaceContextItem id="activity" />
-        <SurfaceContextItem id="files" />
-        <SurfaceContextItem id="edits" />
+        {workspace ? null : (
+          <>
+            <SurfaceContextItem id="activity" />
+            <SurfaceContextItem id="files" />
+            <SurfaceContextItem id="edits" />
+          </>
+        )}
         {canReopen ? (
           <ContextMenuItem onSelect={reopenClosedTab}>
             <HugeiconsIcon icon={UndoIcon} strokeWidth={1.75} className="size-icon" />
@@ -684,9 +695,17 @@ export function useTabOverflow(listRef: { current: HTMLElement | null }, deps: r
       if (overflow) list.dataset.overflow = overflow;
       else delete list.dataset.overflow;
     };
-    update();
+    // Narrowing the dock can hide the selected tab without changing its id.
+    // Leave manual scrolling alone between selection and size changes.
+    const reveal = () => {
+      if (list.scrollWidth > list.clientWidth && list.clientWidth > 0) {
+        list.querySelector(SHOWN_TAB)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      update();
+    };
+    reveal();
     list.addEventListener("scroll", update, { passive: true });
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(reveal);
     observer.observe(list);
     return () => {
       list.removeEventListener("scroll", update);
@@ -724,13 +743,6 @@ function TabStrip({
   const listRef = useRef<HTMLDivElement>(null);
   const tabDrag = useTabDrag(listRef, tabs.length);
   useTabOverflow(listRef, [tabs.length, activeTabId]);
-  // Tabs shrink to fit first, so this only scrolls once they're at their narrowest.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the active tab and tab count are triggers, read from the DOM
-  useEffect(() => {
-    listRef.current
-      ?.querySelector('[role="tab"][aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeTabId, tabs.length]);
   return (
     // Above the desktop titlebar's drag strip (z-40), which would swallow tab clicks.
     <div
@@ -980,14 +992,10 @@ function AddressBar({
   const pill = (
     <div
       ref={pillRef}
-      className={cn(
-        "flex items-center gap-0.5 rounded-full transition-colors",
-        hero ? "h-[calc(52px*var(--ui-space-scale,1))] px-4" : onLeave ? "h-6" : "h-8 px-1",
-        URLBAR,
-      )}
+      className={hero ? NEW_TAB_BAR : cn(ADDRESS_BAR, onLeave ? "h-6" : "h-8 px-1")}
     >
       {hero ? (
-        <HugeiconsIcon icon={Search01Icon} strokeWidth={1.75} aria-hidden={true} className="me-1.5 size-[calc(18px*var(--ui-space-scale,1))] shrink-0 text-muted-foreground" />
+        <NewTabSearchIcon />
       ) : editing ? null : (leading ?? <SiteIdentity address={address} tab={tab} />)}
       <div className="relative min-w-0 flex-1">
         <input
@@ -1014,13 +1022,10 @@ function AddressBar({
               setValue(address);
               event.currentTarget.blur();
             }
-            if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestions.length > 0) {
+            const key = event.key;
+            if ((key === "ArrowDown" || key === "ArrowUp") && suggestions.length > 0) {
               event.preventDefault();
-              const step = event.key === "ArrowDown" ? 1 : -1;
-              setPicked((at) => {
-                const next = at + step;
-                return next < -1 ? suggestions.length - 1 : next >= suggestions.length ? -1 : next;
-              });
+              setPicked((at) => nextSuggestion(at, key, suggestions.length));
             }
           }}
           role="combobox"
@@ -1034,8 +1039,8 @@ function AddressBar({
           autoCapitalize="off"
           autoCorrect="off"
           className={cn(
-            "w-full min-w-0 bg-transparent pe-1 pb-px text-foreground outline-none placeholder:text-muted-foreground",
-            hero ? "h-10 ps-1 text-ui-16" : onLeave ? "h-6 text-ui-11" : "h-8 text-ui-12p5",
+            hero ? NEW_TAB_INPUT : "w-full min-w-0 bg-transparent pe-1 pb-px text-foreground outline-none placeholder:text-muted-foreground",
+            !hero && (onLeave ? "h-6 text-ui-11" : "h-8 text-ui-12p5"),
             !hero && (editing ? "ps-2.5" : "ps-0"),
             !editing && address && "text-transparent",
           )}
@@ -1070,7 +1075,7 @@ function AddressBar({
         <>
           {pill}
           {open ? (
-            <div className="absolute inset-x-0 top-[calc(100%+6px)] z-30 rounded-[calc(12px*var(--ui-space-scale,1)+4px)] border border-border/70 bg-popover p-1 text-popover-foreground shadow-lg">
+            <div className={NEW_TAB_RESULTS}>
               {list}
             </div>
           ) : null}
@@ -1164,16 +1169,12 @@ function AddressSuggestionList({
       {suggestions.map((suggestion, index) => {
         const key = suggestion.kind === "tab" ? `tab:${suggestion.tabId}` : `${suggestion.kind}:${suggestion.url}`;
         return (
-          <div
+          <PanelSuggestion
             key={key}
             id={`${id}-${index}`}
-            role="option"
-            tabIndex={-1}
-            aria-selected={index === picked}
-            onMouseDown={(event) => event.preventDefault()}
-            onMouseMove={() => onPick(index)}
-            onClick={() => onRun(suggestion)}
-            className="flex h-[calc(26px*var(--ui-space-scale,1))] min-w-0 cursor-pointer items-center gap-2 rounded-full px-2.5 text-ui-11p5 text-foreground aria-selected:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]"
+            selected={index === picked}
+            onPick={() => onPick(index)}
+            onRun={() => onRun(suggestion)}
           >
             <SuggestionIcon suggestion={suggestion} />
             {suggestion.kind === "search" ? (
@@ -1190,7 +1191,7 @@ function AddressSuggestionList({
             {suggestion.kind === "tab" ? (
               <span className="ms-auto shrink-0 ps-3 pb-px text-ui-11 text-muted-foreground">{t("browser.switchToTab")}</span>
             ) : null}
-          </div>
+          </PanelSuggestion>
         );
       })}
     </div>
@@ -1566,6 +1567,7 @@ function PanelMenu({ tab, children }: { tab: BrowserTab | undefined; children?: 
   const fileTab = tab !== undefined && currentEntry(tab).kind === "file";
   const device = useBrowserStore((state) => state.device);
   const [clearOpen, setClearOpen] = useState(false);
+  const workspace = useContext(WorkspacePanelContext);
   const editorPreviewShortcut = useShortcutLabel("toggleEditorPreview");
   const webUrl = webAddress(tab);
   const pageSave = fileTab ? undefined : tabDownload(tab);
@@ -1754,10 +1756,12 @@ function PanelMenu({ tab, children }: { tab: BrowserTab | undefined; children?: 
           <DropdownMenuItem onSelect={() => store.openInternal("history")}>
             {t("browser.pages.history")}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => store.openInternal("editor")}>
-            {t("browser.pages.editor")}
-            {editorPreviewShortcut ? <DropdownMenuShortcut>{editorPreviewShortcut}</DropdownMenuShortcut> : null}
-          </DropdownMenuItem>
+          {!workspace && (
+            <DropdownMenuItem onSelect={() => store.openInternal("editor")}>
+              {t("browser.pages.editor")}
+              {editorPreviewShortcut ? <DropdownMenuShortcut>{editorPreviewShortcut}</DropdownMenuShortcut> : null}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setClearOpen(true)}>
             {t("browser.menu.clearData")}
           </DropdownMenuItem>

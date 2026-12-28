@@ -406,6 +406,9 @@ function CredentialBootstrapGate({
 const CHAT_ONLY_ALLOWED = new Set([
   "/",
   "/chat",
+  "/code",
+  // The old address, which redirects to /code.
+  "/coding",
   "/projects",
   "/library",
   "/tasks",
@@ -483,6 +486,7 @@ function RootLayout() {
   const routeOwnsReloadReadiness =
     pathname === "/hub" ||
     pathname === "/projects" ||
+    pathname === "/code" ||
     pathname === "/export" ||
     pathname === "/studio" ||
     pathname === "/api-monitor" ||
@@ -561,6 +565,7 @@ function RootLayout() {
   }
   const shouldMountAudio = isAudioRoute || audioMounted;
   const isChatLike = isChatRoute || isImagesRoute || isVideoRoute || isAudioRoute;
+  const ownsItsShell = isChatLike || pathname === "/code";
   const mobileShell = useIsMobileShell();
   const nonChatTopInset = mobileShell
     ? ""
@@ -832,7 +837,7 @@ function RootLayout() {
           )}
           <SidebarInset
             className={
-              isChatLike
+              ownsItsShell
                 ? "overflow-hidden"
                 :
                   isLibraryRoute
@@ -844,7 +849,7 @@ function RootLayout() {
             <div
               ref={findScopeRef}
               {...{ [FIND_SCOPE_ATTRIBUTE]: "" }}
-              className={`relative flex min-h-0 min-w-0 flex-1 basis-0 flex-col ${isChatLike ? "overflow-hidden" : "overflow-visible"} ${isChatLike ? "" : nonChatTopInset}`}
+              className={`relative flex min-h-0 min-w-0 flex-1 basis-0 flex-col ${ownsItsShell ? "overflow-hidden" : "overflow-visible"} ${ownsItsShell ? "" : nonChatTopInset}`}
             >
               <FindInPage enabled={routeShortcutEnabled} />
               {/* Keep mounted across routes so generation survives. */}

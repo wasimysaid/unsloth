@@ -211,6 +211,7 @@ import {
   stripSearchImageTokens,
   ChatComposerFocusableContext,
   useChatActive,
+  useChatShortcutsActive,
   useChatAudioUpload,
   useInComparePane,
   useInDetachedChat,
@@ -694,7 +695,7 @@ import { useWindowForm } from "@/stores/window-drafts";
 import { useComposerPillFit } from "@/hooks/use-composer-pill-fit";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  COMPOSER_MIN_ROWS,
+  composerMinHeight,
   useComposerMaxRows,
 } from "@/hooks/use-composer-rows";
 import { useUiSpaceScale } from "@/hooks/use-ui-space-scale";
@@ -3826,10 +3827,7 @@ const Composer: FC<{
   );
   const welcomeShown = useChatWelcomeShown();
   const newChatPage = threadEmpty && welcomeShown;
-  const minEditorHeight = Math.round(
-    (16 + 24 * (threadEmpty ? COMPOSER_MIN_ROWS : 1) - (newChatPage ? 8 : 0)) *
-      uiSpaceScale,
-  );
+  const minEditorHeight = composerMinHeight(uiSpaceScale, threadEmpty, newChatPage);
   const maxRows = useComposerMaxRows(24 * uiSpaceScale);
   const [editorHeight, setEditorHeight] = useState(40);
   const [isWritingExpanded, setIsWritingExpanded] = useState(false);
@@ -8214,6 +8212,7 @@ const ComposerRightControls: FC<{
   };
   const aui = useAui();
   const chatActive = useChatActive();
+  const shortcutsActive = useChatShortcutsActive();
   const threadRunning = useAuiState(({ thread }) => thread.isRunning);
   const controlsRef = useRef<HTMLDivElement>(null);
   const claimsShortcut = useChatShortcutClaims(controlsRef);
@@ -8228,7 +8227,7 @@ const ComposerRightControls: FC<{
       if (composer.getState().canCancel) composer.cancel();
     },
     {
-      enabled: chatActive && (threadRunning || isResearchActive),
+      enabled: shortcutsActive && (threadRunning || isResearchActive),
       claims: () =>
         claimsShortcut() &&
         controlsRef.current !== null &&
