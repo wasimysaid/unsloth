@@ -161,7 +161,7 @@ function UserMessage({
       data-reading-key={readingKey}
       data-native-entry={nativeEntry}
     >
-      <div className="min-w-0 max-w-[85%] rounded-[18px] bg-muted px-4 py-2.5 text-[15px] leading-6 dark:bg-accent">
+      <div className="min-w-0 max-w-[85%] rounded-[18px] bg-muted px-4 py-2.5 text-ui-15 leading-6 dark:bg-accent">
         <Bounded text={text}>
           <p className="whitespace-pre-wrap break-words">
             {chip}
@@ -327,7 +327,7 @@ function AnswerBlock({
     </>
   );
   const line =
-    "flex min-h-8 w-full min-w-0 items-start gap-2 rounded-xl border border-border/70 px-3 py-1.5 text-left text-[13px] leading-5";
+    "flex min-h-8 w-full min-w-0 items-start gap-2 rounded-xl border border-border/70 px-3 py-1.5 text-left text-ui-13 leading-5";
   return (
     <div
       ref={root}
@@ -478,7 +478,7 @@ function ActivityBlock({
           data-reading-control={`activity:${block.key}`}
           data-row-content=""
           onClick={toggle}
-          className="flex h-6.5 min-w-0 max-w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-6.5 min-w-0 max-w-full items-center gap-1.5 rounded-md pr-2 text-left text-ui-13 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {/* Centered on the rows' trunk (12.5px). */}
           <span className="flex w-6.25 shrink-0 justify-center">
@@ -494,7 +494,7 @@ function ActivityBlock({
             {summary.command && (
               <>
                 {" "}
-                <span className="font-mono text-[12px] text-foreground">
+                <span className="font-mono text-ui-12 text-foreground">
                   {summary.command}
                 </span>
                 {summary.failed > 0 && " · Failed"}
@@ -514,7 +514,7 @@ function ActivityBlock({
           </span>
         </button>
         {mixed && open && (
-          <span className="flex shrink-0 items-center gap-2 text-[13px] text-muted-foreground">
+          <span className="flex shrink-0 items-center gap-2 text-ui-13 text-muted-foreground">
             <span aria-hidden="true">·</span>
             <button
               type="button"
@@ -724,7 +724,7 @@ export function WorkingLine({
   if (hidden || now === null) return null;
   return (
     <div
-      className="flex h-6 items-center gap-2 text-[13px] text-muted-foreground"
+      className="flex h-6 items-center gap-2 text-ui-13 text-muted-foreground"
       data-testid="coding-working"
     >
       <span className="flex gap-[3px]" aria-hidden="true">
@@ -738,7 +738,7 @@ export function WorkingLine({
       </span>
       <span>Working…</span>
       {startedAt !== null && (
-        <span className="text-[12px] text-muted-foreground/80 tabular-nums">
+        <span className="text-ui-12 text-muted-foreground/80 tabular-nums">
           {duration(Math.max(0, now - startedAt))}
         </span>
       )}

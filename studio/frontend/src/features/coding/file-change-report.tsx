@@ -36,7 +36,7 @@ function FileDiff({ file }: { file: FileChangeFile }) {
       data-testid="coding-file-change-row"
       data-path={file.path}
     >
-      <p className="flex min-w-0 items-center gap-2 py-1 text-[12px]">
+      <p className="flex min-w-0 items-center gap-2 py-1 text-ui-12">
         <span className="min-w-0 truncate font-mono text-foreground/80">
           {file.path}
         </span>
@@ -84,7 +84,7 @@ function FileDiff({ file }: { file: FileChangeFile }) {
       </p>
       {text && (
         <pre
-          className="max-h-108 max-w-full overflow-auto overscroll-contain rounded-md coding-wash-faint py-1 font-mono text-[12px] leading-ui-18 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="max-h-108 max-w-full overflow-auto overscroll-contain rounded-md coding-wash-faint py-1 font-mono text-ui-12 leading-ui-18 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Bounded diffs need keyboard scrolling.
           tabIndex={0}
           onKeyDown={boundedContentKeyDown}
@@ -123,7 +123,7 @@ export function FileChangeReport({ profile }: { profile: FileChangeProfile }) {
         <FileDiff key={`${index}:${file.path}`} file={file} />
       ))}
       {(profile.truncated || profile.files.length > MAX_DIFF_FILES) && (
-        <p role="note" className="text-[11px] text-muted-foreground">
+        <p role="note" className="text-ui-11 text-muted-foreground">
           More changed files were not reported
         </p>
       )}

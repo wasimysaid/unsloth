@@ -92,18 +92,18 @@ function AgentInputView({
       data-reading-key={block.key}
       className={`flex min-w-0 flex-col gap-2 ${first ? "" : "pt-2"}`}
     >
-      <h3 className="font-heading text-[12px] font-medium text-muted-foreground">
+      <h3 className="font-heading text-ui-12 font-medium text-muted-foreground">
         {label}
       </h3>
       <div className="min-w-0 rounded-xl bg-panel-input-surface px-3.5 py-2.75 dark:bg-card">
         {showFull ? (
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-sans text-[13px] leading-5 text-muted-foreground">
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-sans text-ui-13 leading-5 text-muted-foreground">
             {input.full}
           </pre>
         ) : (
           <MarkdownPreview
             markdown={input.text}
-            className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-[13.5px] leading-ui-21 text-foreground"
+            className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-ui-13p5 leading-ui-21 text-foreground"
           />
         )}
       </div>
@@ -112,7 +112,7 @@ function AgentInputView({
           type="button"
           aria-expanded={full}
           onClick={() => setFull(!full)}
-          className="self-start rounded-md font-heading text-[12px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="self-start rounded-md font-heading text-ui-12 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {full ? "Show the task only" : "Show the whole brief"}
         </button>
@@ -219,7 +219,7 @@ function AgentComposer({
             setText(event.target.value);
             if (phase === "queued") setPhase("idle");
           }}
-          className="min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-ui-14 text-foreground outline-none placeholder:text-muted-foreground"
         />
         <button
           type="submit"
@@ -239,7 +239,7 @@ function AgentComposer({
       </div>
       <p
         role={error ? "alert" : "status"}
-        className={`px-1.5 pt-1.75 font-heading text-[11.5px] ${error ? "text-coding-red-text" : "text-muted-foreground"}`}
+        className={`px-1.5 pt-1.75 font-heading text-ui-11p5 ${error ? "text-coding-red-text" : "text-muted-foreground"}`}
       >
         {error ??
           (phase === "queued"
@@ -431,10 +431,10 @@ function SubagentView({
             />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 className="truncate text-[15px] font-semibold">
+            <h2 className="truncate text-ui-15 font-semibold">
               {agentTitle(agent)}
             </h2>
-            <p className="truncate text-[12px] text-muted-foreground">
+            <p className="truncate text-ui-12 text-muted-foreground">
               {chatTitle ? `Subagent of ${chatTitle}` : "Subagent"}
             </p>
           </div>
@@ -474,7 +474,7 @@ function SubagentView({
           )}
         </div>
         {error?.key === key && (
-          <p role="alert" className="text-[12px] text-coding-red-text">
+          <p role="alert" className="text-ui-12 text-coding-red-text">
             {error.text}
           </p>
         )}
@@ -492,7 +492,7 @@ function SubagentView({
         >
           <div ref={content} className="flex min-h-full flex-col gap-3.5">
             {inspection.error && (
-              <div className="flex items-center gap-2 text-[12px]">
+              <div className="flex items-center gap-2 text-ui-12">
                 <p
                   role="alert"
                   className="min-w-0 flex-1 break-words text-coding-red-text"
@@ -526,7 +526,7 @@ function SubagentView({
                     <div
                       key={part[0].key}
                       // Reply prose reads one step smaller in the narrower panel.
-                      className="flex min-w-0 flex-col gap-2 [&_.leading-7]:leading-[calc(1.375rem*var(--ui-font-scale,1))] [&_.text-\[15px\]]:text-[14px]"
+                      className="flex min-w-0 flex-col gap-2 [&_.leading-7]:leading-[calc(1.375rem*var(--ui-font-scale,1))] [&_.text-\[15px\]]:text-ui-14"
                     >
                       <TranscriptBlocks blocks={part} run={null} />
                     </div>
@@ -539,7 +539,7 @@ function SubagentView({
               })}
             </DisclosureMemory>
             {inspection.loading && (
-              <output className="flex items-center gap-2 text-[12px] text-muted-foreground">
+              <output className="flex items-center gap-2 text-ui-12 text-muted-foreground">
                 <LoaderCircle
                   className="size-3 animate-spin"
                   aria-hidden="true"
@@ -551,13 +551,13 @@ function SubagentView({
               !inspection.loading &&
               !inspection.rows.length &&
               !outcome && (
-                <p className="text-[12px] text-muted-foreground">
+                <p className="text-ui-12 text-muted-foreground">
                   No activity yet
                 </p>
               )}
             {live && !inspection.earlier && (
               <div
-                className="flex h-6 items-center gap-2 font-heading text-[13px] text-muted-foreground"
+                className="flex h-6 items-center gap-2 font-heading text-ui-13 text-muted-foreground"
                 data-testid="coding-child-working"
               >
                 <span className="flex gap-0.75" aria-hidden="true">
@@ -591,22 +591,22 @@ function SubagentView({
                 aria-label="Subagent result"
                 className="flex min-w-0 flex-col gap-2"
               >
-                <h3 className="font-heading text-[12px] font-medium text-muted-foreground">
+                <h3 className="font-heading text-ui-12 font-medium text-muted-foreground">
                   {outcome.error ? "Error" : "Final report"}
                 </h3>
                 {result && (
                   <MarkdownPreview
                     markdown={result}
-                    className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-[14px] leading-[calc(1.375rem*var(--ui-font-scale,1))] text-foreground"
+                    className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-ui-14 leading-[calc(1.375rem*var(--ui-font-scale,1))] text-foreground"
                   />
                 )}
                 {outcome.error && (
-                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[10px] border border-coding-border bg-panel-input-surface px-3 py-2.5 font-mono text-[12px] text-coding-red-text">
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[10px] border border-coding-border bg-panel-input-surface px-3 py-2.5 font-mono text-ui-12 text-coding-red-text">
                     {outcome.error}
                   </pre>
                 )}
                 {(outcome.result_clipped || outcome.error_clipped) && (
-                  <p role="note" className="text-[11px] text-muted-foreground">
+                  <p role="note" className="text-ui-11 text-muted-foreground">
                     Shortened to fit here.
                   </p>
                 )}

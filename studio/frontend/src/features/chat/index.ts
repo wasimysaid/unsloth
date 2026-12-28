@@ -165,7 +165,6 @@ export { useToolAwaitingApproval } from "./tool-approval";
 export {
   FullAccessConfirmDialog,
   FullAccessConfirmContent,
-  PermissionComposerMenu,
   PermissionModeDropdown,
   useActivePermissionMode,
   usePermissionModeChoice,

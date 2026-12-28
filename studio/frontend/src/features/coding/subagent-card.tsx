@@ -71,14 +71,14 @@ export function AgentRow({ agent }: { agent: Subagent }) {
       className="group/agent flex h-10 w-full min-w-0 items-center gap-2.5 pr-2 pl-3.5 text-left font-heading transition-colors hover:bg-panel-input-surface focus-visible:bg-panel-input-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <StatusIcon kind={agentIcon[agent.status]} />
-      <span className="shrink-0 text-[13.5px] font-semibold text-foreground">
+      <span className="shrink-0 text-ui-13p5 font-semibold text-foreground">
         {agent.name}
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate text-ui-13 text-muted-foreground">
         {line}
       </span>
       {elapsed !== null && (
-        <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+        <span className="shrink-0 text-ui-12 text-muted-foreground tabular-nums">
           {duration(elapsed)}
         </span>
       )}
@@ -90,7 +90,7 @@ export function AgentRow({ agent }: { agent: Subagent }) {
           className="size-3.5 group-hover/agent:hidden group-focus-visible/agent:hidden"
           strokeWidth={1.75}
         />
-        <span className="hidden h-6 items-center rounded-full bg-accent px-2.25 text-[12px] font-medium text-foreground group-hover/agent:flex group-focus-visible/agent:flex">
+        <span className="hidden h-6 items-center rounded-full bg-accent px-2.25 text-ui-12 font-medium text-foreground group-hover/agent:flex group-focus-visible/agent:flex">
           Open
         </span>
       </span>
@@ -167,7 +167,7 @@ export function AgentsCard({
         aria-controls={rows}
         data-reading-control={`activity:${block.key}`}
         onClick={toggle}
-        className="flex h-6.5 min-w-0 max-w-full items-center gap-1.5 self-start rounded-md pr-2 text-left text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-6.5 min-w-0 max-w-full items-center gap-1.5 self-start rounded-md pr-2 text-left text-ui-13 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex w-6.25 shrink-0 justify-center">
           <ChevronDown

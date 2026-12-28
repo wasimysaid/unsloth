@@ -189,7 +189,7 @@ function openGoal() {
 
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const MONO = "font-mono text-[11.5px]";
+const MONO = "font-mono text-ui-11p5";
 const SURFACE =
   "pointer-events-auto border font-heading text-nav-fg shadow-(--popup-shadow)";
 
@@ -211,7 +211,7 @@ function SectionHeader({
   trailing,
 }: { label: string; trailing?: string | null }) {
   return (
-    <div className="mb-0.5 flex h-5 items-center justify-between text-[12px] font-medium text-muted-foreground">
+    <div className="mb-0.5 flex h-5 items-center justify-between text-ui-12 font-medium text-muted-foreground">
       <h3>{label}</h3>
       {trailing && <span>{trailing}</span>}
     </div>
@@ -287,8 +287,8 @@ function AgentElapsed({
       className={cn(
         "shrink-0 text-muted-foreground",
         compact
-          ? "text-[11.5px]"
-          : "text-[12px] group-hover/agent:hidden group-focus-visible/agent:hidden",
+          ? "text-ui-11p5"
+          : "text-ui-12 group-hover/agent:hidden group-focus-visible/agent:hidden",
       )}
     >
       {duration(elapsed)}
@@ -320,7 +320,7 @@ function AgentRows({
       <span
         className={cn(
           "min-w-0 truncate font-semibold text-foreground",
-          compact ? "text-[12.5px]" : "text-[13px]",
+          compact ? "text-ui-12p5" : "text-ui-13",
         )}
       >
         {agent.name}
@@ -328,7 +328,7 @@ function AgentRows({
       <span
         className={cn(
           "min-w-0 flex-1 truncate text-muted-foreground",
-          compact ? "text-[12px]" : "text-[12.5px]",
+          compact ? "text-ui-12" : "text-ui-12p5",
         )}
       >
         {agentLine(agent)}
@@ -383,7 +383,7 @@ function AgentsSegment({
         className="w-65 rounded-xl border border-coding-border bg-card p-1.5 font-heading text-nav-fg shadow-(--tooltip-shadow) ring-0"
       >
         <AgentRows agents={agents} compact={true} />
-        <p className="flex h-6.5 items-center px-1.5 text-[12px] text-muted-foreground">
+        <p className="flex h-6.5 items-center px-1.5 text-ui-12 text-muted-foreground">
           Click to open in the side panel
         </p>
       </HoverCardContent>
@@ -542,7 +542,7 @@ function StatusPill({
       data-testid="coding-status-pill"
       data-status={pill.kind}
       className={cn(
-        "pointer-events-auto flex h-8.5 w-fit max-w-full items-center gap-2.5 rounded-full pr-2 pl-3 font-heading text-[12.5px] text-nav-fg",
+        "pointer-events-auto flex h-8.5 w-fit max-w-full items-center gap-2.5 rounded-full pr-2 pl-3 font-heading text-ui-12p5 text-nav-fg",
         amber && "bg-coding-amber-tint",
       )}
     >
@@ -583,19 +583,19 @@ function BranchSection({
         {git?.branch ? (
           <>
             <BranchIcon size={14} />
-            <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] font-medium text-foreground">
+            <span className="min-w-0 flex-1 truncate font-mono text-ui-12p5 font-medium text-foreground">
               {git.branch}
             </span>
           </>
         ) : (
-          <span className="min-w-0 flex-1 text-[12.5px] font-medium text-foreground">
+          <span className="min-w-0 flex-1 text-ui-12p5 font-medium text-foreground">
             Workspace
           </span>
         )}
         <CollapseButton onCollapse={onCollapse} />
       </div>
       {git && (files !== null || git.worktree) && (
-        <div className="flex min-h-6.5 items-center gap-2 pr-1.5 text-[12.5px]">
+        <div className="flex min-h-6.5 items-center gap-2 pr-1.5 text-ui-12p5">
           {files !== null && (
             <span className="text-muted-foreground">
               {files === 0
@@ -606,7 +606,7 @@ function BranchSection({
           <DiffCount
             added={git.additions}
             removed={git.deletions}
-            className="text-[12px]"
+            className="text-ui-12"
           />
           {git.worktree && (
             <span className="text-muted-foreground">· worktree</span>
@@ -670,7 +670,7 @@ function TasksSection({ todos }: { todos: TodoSnapshot }) {
             {taskIcon[item.status]}
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-[13px]",
+                "min-w-0 flex-1 truncate text-ui-13",
                 item.status === "in_progress"
                   ? "font-medium text-foreground"
                   : item.status === "pending"
@@ -779,7 +779,7 @@ function ContextFooter({
   return (
     <div
       data-testid="coding-context-usage"
-      className="flex min-h-9.5 items-center gap-2 bg-wash-2 py-1.5 pr-2 pl-3.5 text-[12px] text-muted-foreground dark:bg-wash-3"
+      className="flex min-h-9.5 items-center gap-2 bg-wash-2 py-1.5 pr-2 pl-3.5 text-ui-12 text-muted-foreground dark:bg-wash-3"
     >
       <ContextRing percent={context.percent} high={context.high} />
       <span>
@@ -856,7 +856,7 @@ function WaitingCard({
         aria-label="Waiting on you"
         className="flex flex-col gap-2 pt-3 pr-2.5 pb-1 pl-3.5"
       >
-        <div className="flex h-5.5 items-center gap-2 text-[12.5px]">
+        <div className="flex h-5.5 items-center gap-2 text-ui-12p5">
           <span
             aria-hidden={true}
             className="size-2 rounded-full bg-coding-amber"
@@ -898,14 +898,14 @@ function WaitingCard({
                   }}
                 >
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-[13px] font-medium text-foreground">
+                    <span className="truncate text-ui-13 font-medium text-foreground">
                       {title}
                     </span>
                     {copy.detail && (
                       <span
                         className={cn(
                           "truncate text-muted-foreground",
-                          copy.mono ? MONO : "text-[12px]",
+                          copy.mono ? MONO : "text-ui-12",
                         )}
                       >
                         {copy.detail}
@@ -914,7 +914,7 @@ function WaitingCard({
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 whitespace-nowrap text-[12px]",
+                      "shrink-0 whitespace-nowrap text-ui-12",
                       index === current
                         ? "font-medium text-nav-fg"
                         : "text-muted-foreground",
@@ -929,17 +929,17 @@ function WaitingCard({
         </ul>
       </section>
       {(view.git?.branch || todos?.items.length) && (
-        <div className="flex items-center gap-2 py-2.5 pr-2 pl-3.5 text-[12.5px]">
+        <div className="flex items-center gap-2 py-2.5 pr-2 pl-3.5 text-ui-12p5">
           {view.git?.branch && (
             <>
               <BranchIcon size={14} />
-              <span className="min-w-0 truncate font-mono text-[12px] font-medium text-foreground">
+              <span className="min-w-0 truncate font-mono text-ui-12 font-medium text-foreground">
                 {view.git.branch}
               </span>
               <DiffCount
                 added={view.git.additions}
                 removed={view.git.deletions}
-                className="text-[12px]"
+                className="text-ui-12"
               />
             </>
           )}
@@ -983,7 +983,7 @@ function SummaryRow({
       type="button"
       aria-label={label}
       className={cn(
-        "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-[13px] text-nav-fg hover:bg-panel-input-surface",
+        "flex h-8 w-full items-center gap-2.25 rounded-lg px-1.5 text-left text-ui-13 text-nav-fg hover:bg-panel-input-surface",
         FOCUS,
       )}
       onClick={onClick}
@@ -1035,11 +1035,11 @@ function FinishedCard({
             strokeWidth={2.75}
             aria-hidden={true}
           />
-          <span className="text-[13.5px] font-semibold text-foreground">
+          <span className="text-ui-13p5 font-semibold text-foreground">
             Turn finished
           </span>
           {elapsedMs !== null && (
-            <span className="text-[12.5px] text-muted-foreground">
+            <span className="text-ui-12p5 text-muted-foreground">
               {duration(elapsedMs)}
             </span>
           )}
@@ -1047,16 +1047,16 @@ function FinishedCard({
           <CollapseButton onCollapse={onCollapse} />
         </div>
         {git?.branch && (
-          <div className="flex items-center gap-2 pr-1.5 text-[12.5px]">
+          <div className="flex items-center gap-2 pr-1.5 text-ui-12p5">
             <BranchIcon />
-            <span className="min-w-0 truncate font-mono text-[12px]">
+            <span className="min-w-0 truncate font-mono text-ui-12">
               {git.branch}
             </span>
             <span className="flex-1" />
             <DiffCount
               added={git.additions}
               removed={git.deletions}
-              className="text-[12px]"
+              className="text-ui-12"
             />
           </div>
         )}

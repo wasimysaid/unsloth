@@ -727,7 +727,7 @@ export function CodingComposer({
                         <span className="block max-w-36 truncate text-xs">
                           {image.filename}
                         </span>
-                        <span className="block text-[11px] text-muted-foreground">
+                        <span className="block text-ui-11 text-muted-foreground">
                           {megabytes(image.bytes)}
                         </span>
                       </span>

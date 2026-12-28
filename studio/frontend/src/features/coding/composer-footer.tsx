@@ -12,14 +12,14 @@ function WorkspaceBreadcrumb({ cwd, picker }: { cwd: string | null; picker?: Rea
   const { hasProject, git } = panel;
   const branch = git?.branch ?? null;
   return (
-    <div role="group" aria-label="Workspace" className="flex min-w-0 max-w-full items-center gap-0.5 @max-[360px]:max-w-1/2">
+    <div role="group" aria-label="Workspace" className="flex min-w-0 max-w-full items-center gap-0.5 @max-[360px]:flex-[1_1_50%]">
       {hasProject && (
         <>
-          <span className="flex shrink-0 items-center gap-1.5" title="The machine running Studio">
+          <span className="flex shrink-0 items-center gap-1.5 @max-[360px]:sr-only" title="The machine running Studio">
             <Monitor className="size-3.5" aria-hidden />
             <span className="@max-[420px]:sr-only">Studio host</span>
           </span>
-          <ChevronRight className="size-3 shrink-0 opacity-60" aria-hidden />
+          <ChevronRight className="size-3 shrink-0 opacity-60 @max-[360px]:hidden" aria-hidden />
         </>
       )}
       {picker ?? (cwd && (
@@ -144,7 +144,7 @@ export function CommandFeedback({
       {state.commandError ? (
         <p className="break-words">{state.commandError}</p>
       ) : (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-ui-18">
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-ui-12 leading-ui-18">
           {display?.text}
           {display?.clipped && "\n…"}
         </pre>

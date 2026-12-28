@@ -447,7 +447,7 @@ function PlanMeta({ document }: { document: PlanDocument }) {
 }
 
 const sectionProse =
-  "max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-[14px] leading-[calc(1.375rem*var(--ui-font-scale,1))] text-foreground/90";
+  "max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-ui-14 leading-[calc(1.375rem*var(--ui-font-scale,1))] text-foreground/90";
 
 function PlanBody({
   plan,
@@ -507,7 +507,7 @@ function PlanSteps({ stages }: { stages: readonly PlanStage[] }) {
       {stages.map((stage, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: stages are positional in one document.
         <li key={index} className="min-w-0">
-          <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 text-[14px] text-foreground/90">
+          <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 text-ui-14 text-foreground/90">
             <span
               aria-hidden="true"
               className="grid size-5 shrink-0 place-items-center rounded-[6px] bg-secondary font-heading text-ui-11p5 font-semibold text-chat-icon-fg"
@@ -524,7 +524,7 @@ function PlanSteps({ stages }: { stages: readonly PlanStage[] }) {
           {stage.detail && (
             <MarkdownPreview
               markdown={stage.detail}
-              className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 pb-1 pl-7.5 text-[13px] leading-5 text-muted-foreground"
+              className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 pb-1 pl-7.5 text-ui-13 leading-5 text-muted-foreground"
             />
           )}
         </li>
@@ -535,7 +535,7 @@ function PlanSteps({ stages }: { stages: readonly PlanStage[] }) {
 
 function FileChip({ path }: { path: string }) {
   return (
-    <code className="shrink-0 rounded-[5px] bg-secondary px-1.5 py-px font-mono text-[12px] text-nav-fg">
+    <code className="shrink-0 rounded-[5px] bg-secondary px-1.5 py-px font-mono text-ui-12 text-nav-fg">
       {path}
     </code>
   );

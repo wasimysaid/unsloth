@@ -16,7 +16,7 @@ import {
   resolveTrainingStartRequestOutcome,
   statusConfirmsActiveTrainingStart,
 } from "./training-start-reconciliation";
-import { createRequestId } from "@/lib/request-id";
+import { createRequestId as createTrainingStartRequestId } from "@/lib/request-id";
 import {
   isTrainingStatusRequestCurrent,
   trainingStatusRequestKey,
@@ -44,7 +44,7 @@ function wait(ms: number): Promise<void> {
 }
 
 export function tryAcquireTrainingStart(): TrainingStartLease | null {
-  const startRequestId = createRequestId();
+  const startRequestId = createTrainingStartRequestId();
   const runtime = useTrainingRuntimeStore.getState();
   if (!runtime.tryBeginStarting(startRequestId)) {
     return null;

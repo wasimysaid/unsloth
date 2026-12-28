@@ -121,7 +121,7 @@ function Checks({
                 className={cn(
                   "break-words text-muted-foreground",
                   mono
-                    ? "font-mono text-[11px] leading-4"
+                    ? "font-mono text-ui-11 leading-4"
                     : "text-ui-12 leading-4",
                 )}
               >
@@ -262,7 +262,7 @@ export function GoalCard({
           </p>
         )}
         {goal.status !== "blocked" && !verified && (
-          <h3 className="break-words text-[16px] font-semibold leading-5.5 tracking-[-0.005em] text-foreground">
+          <h3 className="break-words text-ui-16 font-semibold leading-5.5 tracking-[-0.005em] text-foreground">
             {goal.objective}
           </h3>
         )}

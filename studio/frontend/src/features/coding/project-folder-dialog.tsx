@@ -354,7 +354,7 @@ export function ProjectFolderDialog({
                         {entry.name}
                       </span>
                       {entry.is_git && (
-                        <span className="hidden text-[10px] text-muted-foreground sm:inline">
+                        <span className="hidden text-ui-10 text-muted-foreground sm:inline">
                           Git
                         </span>
                       )}
@@ -388,7 +388,7 @@ export function ProjectFolderDialog({
             <p
               id="coding-folder-status"
               role="status"
-              className="min-h-5 shrink-0 px-3 pt-1 text-[11px] leading-4 text-muted-foreground"
+              className="min-h-5 shrink-0 px-3 pt-1 text-ui-11 leading-4 text-muted-foreground"
             >
               {state.status === "loading"
                 ? "Finding folders…"

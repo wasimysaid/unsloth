@@ -107,19 +107,19 @@ function Row({
     <li data-testid="coding-background-terminal">
       <div className={cn(
         "flex items-center gap-2.25",
-        finished ? "h-8 pl-1.5 text-[13px]" : "h-7.5",
+        finished ? "h-8 pl-1.5 text-ui-13" : "h-7.5",
       )}>
         <Dot pulse={!finished} />
         <span
           title={terminal.command}
-          className="min-w-12 shrink-[1000] truncate font-mono text-[12px] text-foreground"
+          className="min-w-12 shrink-[1000] truncate font-mono text-ui-12 text-foreground"
         >
           {terminal.command}
         </span>
         {owner && (
           <span
             title={owner}
-            className="min-w-0 max-w-[45%] truncate text-[12.5px] text-muted-foreground"
+            className="min-w-0 max-w-[45%] truncate text-ui-12p5 text-muted-foreground"
           >
             {owner}
           </span>
@@ -135,7 +135,7 @@ function Row({
   );
 }
 
-const QUIET = "shrink-0 text-[12.5px] text-muted-foreground tabular-nums";
+const QUIET = "shrink-0 text-ui-12p5 text-muted-foreground tabular-nums";
 
 /** While the agent works: where each command serves, and the page in the panel. */
 function WorkingRow({
@@ -214,7 +214,7 @@ function FinishedRow({
           type="button"
           aria-label={`Stop ${terminal.command}`}
           className={cn(
-            "-mr-1 ml-auto h-6.5 shrink-0 rounded-full px-2.5 text-[12.5px] font-medium text-chat-icon-fg hover:bg-accent hover:text-foreground",
+            "-mr-1 ml-auto h-6.5 shrink-0 rounded-full px-2.5 text-ui-12p5 font-medium text-chat-icon-fg hover:bg-accent hover:text-foreground",
             FOCUS,
           )}
           onClick={stop}
@@ -252,7 +252,7 @@ export function BackgroundSection({
 }: { terminals: readonly BackgroundTerminal[]; owners: OwnerNames }) {
   return terminals.length > 0 ? (
     <section aria-label="Background" className="px-3.5 pt-2.5 pb-2">
-      <h3 className="mb-0.5 flex h-5 items-center text-[12px] font-medium text-muted-foreground">
+      <h3 className="mb-0.5 flex h-5 items-center text-ui-12 font-medium text-muted-foreground">
         Background
       </h3>
       <ul>

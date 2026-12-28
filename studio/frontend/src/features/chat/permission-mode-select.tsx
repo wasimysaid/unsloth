@@ -352,19 +352,6 @@ export function PermissionModeMenuItems({
   const { permissionMode, fullAccessAllowed } = useAccountPermissionMode();
   const setPermissionMode = useChatRuntimeStore((s) => s.setPermissionMode);
 
-  return permissionRows(t, permissionMode, fullAccessAllowed, (mode) => {
-    if (mode === "full") onRequestFullAccess();
-    else setPermissionMode(mode);
-  });
-}
-
-function permissionRows(
-  t: ReturnType<typeof useT>,
-  permissionMode: PermissionMode,
-  fullAccessAllowed: boolean,
-  choose: (mode: PermissionMode) => void,
-  descriptions?: Partial<Record<PermissionMode, string>>,
-) {
   return (
     <>
       {PERMISSION_MODE_OPTIONS.filter((option) => fullAccessAllowed || option.value !== "full").map((option) => (
@@ -373,7 +360,12 @@ function permissionRows(
           onSelect={() => {
             // Picking Ask again still takes back Always allow.
             if (option.value === permissionMode && option.value !== "ask") return;
-            choose(option.value);
+            // Run automatically needs no confirmation: without an OS sandbox, risky Python and Terminal calls still ask.
+            if (option.value === "full") {
+              onRequestFullAccess();
+            } else {
+              setPermissionMode(option.value);
+            }
           }}
           className={cn(
             "items-start gap-2 py-2",
@@ -391,7 +383,7 @@ function permissionRows(
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-ui-13 leading-tight">{t(option.labelKey)}</span>
             <span className="text-xs font-normal leading-snug text-muted-foreground">
-              {descriptions?.[option.value] ?? t(option.descriptionKey)}
+              {t(option.descriptionKey)}
             </span>
           </span>
           {permissionMode === option.value ? (
@@ -563,7 +555,7 @@ export function PermissionModeDropdown({
   sandboxControls?: boolean;
 } = {}) {
   const t = useT();
-  const { permissionMode } = useAccountPermissionMode();
+  const { permissionMode, fullAccessAllowed } = useAccountPermissionMode();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sandboxSetupOpen, setSandboxSetupOpen] = useState(false);
   const active = permissionModeOption(permissionMode);
@@ -622,54 +614,22 @@ export function PermissionModeComposerPill({
 }: {
   side?: "top" | "bottom";
 } = {}) {
+  const t = useT();
   const { permissionMode, fullAccessAllowed } = useAccountPermissionMode();
   const setBypassConfirmOpen = useChatRuntimeStore(
     (s) => s.setBypassConfirmOpen,
   );
-  const setPermissionMode = useChatRuntimeStore((s) => s.setPermissionMode);
-  return (
-    <PermissionComposerMenu
-      mode={permissionMode}
-      fullAccessAllowed={fullAccessAllowed}
-      side={side}
-      onChoose={(mode) => {
-        if (mode === "full") setTimeout(() => setBypassConfirmOpen(true), 0);
-        else setPermissionMode(mode);
-      }}
-    />
-  );
-}
-
-const TERMINAL_DESCRIPTIONS = {
-  ask: "Ask before every terminal command",
-  off: "Run commands inside the project sandbox without asking",
-  full: "Run commands outside the project sandbox",
-} satisfies Partial<Record<PermissionMode, string>>;
-
-export function PermissionComposerMenu({
-  mode, fullAccessAllowed, onChoose, onOpenChange, disabled, terminal = false, side = "top",
-}: {
-  mode: PermissionMode;
-  fullAccessAllowed: boolean;
-  onChoose: (mode: PermissionMode) => void;
-  onOpenChange?: (open: boolean) => void;
-  disabled?: boolean;
-  terminal?: boolean;
-  side?: "top" | "bottom";
-}) {
-  const t = useT();
-  const active = permissionModeOption(mode);
+  const active = permissionModeOption(permissionMode);
   const ActiveIcon = active.icon;
 
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
+    <DropdownMenu>
       <DropdownMenuTrigger asChild={true}>
         <button
           type="button"
           className="composer-pill-btn composer-pill-permissions"
-          disabled={disabled}
           data-pill-label={t(active.labelKey)}
-          aria-label={terminal ? `Terminal permissions: ${t(active.labelKey)}` : t("permissionMenu.triggerLabel")}
+          aria-label={t("permissionMenu.triggerLabel")}
           title={t("permissionMenu.change")}
         >
           <span className="composer-pill-glyph">
@@ -690,10 +650,12 @@ export function PermissionComposerMenu({
         avoidCollisions={true}
         className="unsloth-plus-menu w-[calc(330px*var(--ui-space-scale,1))]"
       >
-        {terminal
-          ? <DropdownMenuLabel>Terminal permissions</DropdownMenuLabel>
-          : <PermissionMenuLabel sandboxControls={true} />}
-        {permissionRows(t, mode, fullAccessAllowed, onChoose, terminal ? TERMINAL_DESCRIPTIONS : undefined)}
+        <PermissionMenuLabel sandboxControls={true} />
+        <PermissionModeMenuItems
+          onRequestFullAccess={() =>
+            setTimeout(() => setBypassConfirmOpen(true), 0)
+          }
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );

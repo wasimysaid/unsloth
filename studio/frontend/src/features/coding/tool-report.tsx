@@ -308,7 +308,7 @@ function RailRow({
         data-reading-control={control}
         onClick={onToggle}
         data-row-content=""
-        className={`group/row relative flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${failed ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
+        className={`group/row relative flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-ui-13 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${failed ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}
       >
         <Icon
           aria-hidden="true"
@@ -322,7 +322,7 @@ function RailRow({
         {subject &&
           (file && looksLikePath(subject) ? (
             <span
-              className={`min-w-0 truncate rounded-[5px] coding-wash px-1.5 py-px text-[12px] ${failed ? "" : "text-foreground/80"}`}
+              className={`min-w-0 truncate rounded-[5px] coding-wash px-1.5 py-px text-ui-12 ${failed ? "" : "text-foreground/80"}`}
               title={subject}
             >
               {basename(subject)}
@@ -349,7 +349,7 @@ function RailRow({
 }
 
 const outputClass =
-  "max-h-108 max-w-full overflow-auto overscroll-contain whitespace-pre py-1 font-mono text-[12px] leading-ui-18 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "max-h-108 max-w-full overflow-auto overscroll-contain whitespace-pre py-1 font-mono text-ui-12 leading-ui-18 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** One native tool invocation: verb and argument, actual result on expansion. */
 export function ToolReport({
@@ -410,7 +410,7 @@ export function ToolReport({
         trailing={
           <>
             {stats && (
-              <span className="shrink-0 font-mono text-[11px]">
+              <span className="shrink-0 font-mono text-ui-11">
                 <span className="text-emerald-600 dark:text-emerald-400">
                   +{stats.added}
                 </span>{" "}
@@ -419,17 +419,17 @@ export function ToolReport({
                 </span>
               </span>
             )}
-            {status && <span className="shrink-0 text-[11px]">{status}</span>}
+            {status && <span className="shrink-0 text-ui-11">{status}</span>}
           </>
         }
       >
         {tool.argument && (
-          <pre className="whitespace-pre-wrap break-all py-1 font-mono text-[12px] leading-ui-18 text-muted-foreground/70">
+          <pre className="whitespace-pre-wrap break-all py-1 font-mono text-ui-12 leading-ui-18 text-muted-foreground/70">
             {tool.argument}
           </pre>
         )}
         {words ? (
-          <p className="py-1 text-[12px] text-muted-foreground">
+          <p className="py-1 text-ui-12 text-muted-foreground">
             {words.sentence}
           </p>
         ) : tool.output_profile?.kind === "file_change" ? (
@@ -445,12 +445,12 @@ export function ToolReport({
             {output}
           </pre>
         ) : (
-          <p className="py-1 text-[12px] text-muted-foreground/70">
+          <p className="py-1 text-ui-12 text-muted-foreground/70">
             {running ? "Running…" : "No output"}
           </p>
         )}
         {tool.clipped && (
-          <p role="note" className="text-[11px] text-muted-foreground">
+          <p role="note" className="text-ui-11 text-muted-foreground">
             Output clipped
           </p>
         )}
@@ -469,7 +469,7 @@ export function CommandOutput({ row }: { row: CodingRow }) {
   if (sentence)
     return (
       <p
-        className="mt-2 text-[13px] text-muted-foreground"
+        className="mt-2 text-ui-13 text-muted-foreground"
         data-testid="coding-tool-row"
         data-call-id={tool.call_id}
         data-tool-status={tool.status}
@@ -488,7 +488,7 @@ export function CommandOutput({ row }: { row: CodingRow }) {
     >
       {output ? (
         <pre
-          className="max-h-108 overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-[10px] border border-[#ebebea] bg-[#fbfbfa] px-3 py-2.5 font-mono text-[12px] leading-ui-19 text-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-[#2a2a2a] dark:bg-[#141414] dark:text-[#d4d4d4]"
+          className="max-h-108 overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-[10px] border border-[#ebebea] bg-[#fbfbfa] px-3 py-2.5 font-mono text-ui-12 leading-ui-19 text-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-[#2a2a2a] dark:bg-[#141414] dark:text-[#d4d4d4]"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Bounded output needs keyboard scrolling.
           tabIndex={0}
           onKeyDown={boundedContentKeyDown}
@@ -497,12 +497,12 @@ export function CommandOutput({ row }: { row: CodingRow }) {
           {output}
         </pre>
       ) : (
-        <p className="text-[12px] text-muted-foreground/70">
+        <p className="text-ui-12 text-muted-foreground/70">
           {tool.status === "running" ? "Running…" : "No output"}
         </p>
       )}
       {tool.clipped && (
-        <p role="note" className="text-[11px] text-muted-foreground">
+        <p role="note" className="text-ui-11 text-muted-foreground">
           Output clipped
         </p>
       )}
@@ -549,10 +549,10 @@ export function ReasoningReport({
             <MarkdownPreview
               markdown={text}
               streaming={live}
-              className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-[13px] leading-6 text-muted-foreground"
+              className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 text-ui-13 leading-6 text-muted-foreground"
             />
             {row.clipped && (
-              <p role="note" className="text-[11px] text-muted-foreground">
+              <p role="note" className="text-ui-11 text-muted-foreground">
                 Reasoning clipped
               </p>
             )}

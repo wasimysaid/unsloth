@@ -132,7 +132,7 @@ function PlanView({ plan }: { plan: Plan }) {
               >
                 <MarkdownPreview
                   markdown={part.markdown}
-                  className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 font-sans text-[13px] leading-5 text-nav-fg"
+                  className="max-h-none overflow-visible rounded-none border-0 bg-transparent p-0 font-sans text-ui-13 leading-5 text-nav-fg"
                 />
               </PanelSection>
             ),
@@ -170,7 +170,7 @@ function PlanView({ plan }: { plan: Plan }) {
                 {decision.choices.map((choice) => (
                   <Fragment key={choice}>
                     {" "}
-                    <code className="rounded-[4px] bg-secondary px-[calc(5px*var(--ui-space-scale,1))] font-mono text-[11.5px]">
+                    <code className="rounded-[4px] bg-secondary px-[calc(5px*var(--ui-space-scale,1))] font-mono text-ui-11p5">
                       {choice}
                     </code>
                   </Fragment>
@@ -299,7 +299,7 @@ function StepRow({ step, number }: { step: PlanStep; number: number }) {
         {(step.file || words) && (
           <span className="flex min-w-0 items-center gap-1.5 text-ui-12 text-muted-foreground">
             {step.file && (
-              <span className="min-w-0 truncate font-mono text-[11px]">
+              <span className="min-w-0 truncate font-mono text-ui-11">
                 {step.file}
               </span>
             )}
@@ -432,7 +432,7 @@ function RevisionDiff({ lines }: { lines: DiffLine[] }) {
       </div>,
     );
   return (
-    <div className="mt-1.5 max-h-72 overflow-auto rounded-xl bg-secondary/60 py-1.5 font-mono text-[11.5px] leading-ui-18 dark:bg-panel-input-surface">
+    <div className="mt-1.5 max-h-72 overflow-auto rounded-xl bg-secondary/60 py-1.5 font-mono text-ui-11p5 leading-ui-18 dark:bg-panel-input-surface">
       {rows}
     </div>
   );
