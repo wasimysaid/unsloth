@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import urlparse
 
 SAVED = '[aria-label="Saved coding conversations"]'
 # Below 768px the sidebar is a sheet whose rows are mounted only while it is open.
@@ -106,9 +105,10 @@ def create_conversation(context, base, headers, project, **body):
 def refresh_saved(page):
     """The chat list reads the saved conversations again when the window regains focus."""
     show_sidebar(page)
-    with page.expect_response(lambda response: urlparse(response.url).path == "/api/coding/conversations"
-                              and response.request.method == "GET", timeout=60000):
-        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    # Initial navigation can already have delivered the new row. The caller
+    # waits for that row, so a second list response is not required.
+    _expect()(page.locator(SAVED)).to_be_attached(timeout=60000)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
 
 
 def open_saved(page, base, identifier, *, refresh=False, ready=True):
@@ -116,9 +116,10 @@ def open_saved(page, base, identifier, *, refresh=False, ready=True):
 
     Every confirmed opening, including a same-ID reopening, mounts a fresh view,
     so the previous transcript is awaited out before the new view is checked."""
-    show_sidebar(page)
     if refresh:
         refresh_saved(page)
+    else:
+        show_sidebar(page)
     row = saved_row(page, identifier)
     _expect()(row).to_be_visible(timeout=60000)
     previous = page.query_selector('[data-testid="coding-transcript"]')
