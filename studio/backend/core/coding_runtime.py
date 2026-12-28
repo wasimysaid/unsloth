@@ -4,6 +4,7 @@
 Browser connections never own the process. Production inherits the ordinary
 Mimir configuration; MIMIR_CODING_AGENT_DIR is set only by isolated acceptance runs.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -48,6 +49,7 @@ class ViewQueue(asyncio.Queue):
 
     Unbounded in count, so the response reader never awaits a view consumer.
     """
+
     def _init(self, maxsize):
         super()._init(maxsize)
         self.bytes = 0
@@ -73,7 +75,14 @@ TerminalPermissions = Literal["available", "plugin_outdated", "unavailable"]
 
 
 class CodingRuntimeError(Exception):
-    def __init__(self, code: str, message: str, overlap: dict | None = None, *, requires_reopen: bool = False):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        overlap: dict | None = None,
+        *,
+        requires_reopen: bool = False,
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
@@ -99,15 +108,24 @@ def _studio_origin(request) -> str | None:
         parsed = urlsplit(origin)
         loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
         port = parsed.port  # Validate malformed/out-of-range ports before minting.
-        valid = (loopback and parsed.scheme == "http"
-                 and (port is None or 1 <= port <= 65535)
-                 and not parsed.username and not parsed.password
-                 and parsed.path in ("", "/") and not parsed.query and not parsed.fragment)
+        valid = (
+            loopback
+            and parsed.scheme == "http"
+            and (port is None or 1 <= port <= 65535)
+            and not parsed.username
+            and not parsed.password
+            and parsed.path in ("", "/")
+            and not parsed.query
+            and not parsed.fragment
+        )
     except ValueError:
         valid = False
     if not valid:
         # Match native's numeric-loopback HTTP contract, not browser Host/DNS.
-        raise CodingRuntimeError("invalid", "UNSLOTH_MIMIR_STUDIO_URL must be a plain loopback address such as http://127.0.0.1:8888.")
+        raise CodingRuntimeError(
+            "invalid",
+            "UNSLOTH_MIMIR_STUDIO_URL must be a plain loopback address such as http://127.0.0.1:8888.",
+        )
     return origin.rstrip("/")
 
 
@@ -212,16 +230,27 @@ class CodingRuntime:
 
     async def _install(self, environment: dict[str, str]) -> None:
         import tomllib
+
         try:
-            manifest = tomllib.loads((Path(self.package) / "mimir-plugin.toml").read_text(encoding = "utf-8"))
+            manifest = tomllib.loads(
+                (Path(self.package) / "mimir-plugin.toml").read_text(encoding = "utf-8")
+            )
             if manifest.get("id") != PLUGIN_ID:
                 raise ValueError("unexpected plugin ID")
         except (OSError, ValueError) as exc:
-            raise CodingRuntimeError("unavailable", "Coding couldn't start because its plugin package is invalid. Rebuild studio.frontend on the Studio host.") from exc
+            raise CodingRuntimeError(
+                "unavailable",
+                "Coding couldn't start because its plugin package is invalid. Rebuild studio.frontend on the Studio host.",
+            ) from exc
         installer = await asyncio.create_subprocess_exec(
-            self.executable, "plugin", "install", self.package,
-            stdin = asyncio.subprocess.DEVNULL, stdout = asyncio.subprocess.DEVNULL,
-            stderr = asyncio.subprocess.DEVNULL, env = environment,
+            self.executable,
+            "plugin",
+            "install",
+            self.package,
+            stdin = asyncio.subprocess.DEVNULL,
+            stdout = asyncio.subprocess.DEVNULL,
+            stderr = asyncio.subprocess.DEVNULL,
+            env = environment,
         )
         try:
             installed = await asyncio.wait_for(installer.wait(), timeout = INSTALL_TIMEOUT)
@@ -235,10 +264,16 @@ class CodingRuntime:
                         installer.kill()
                         await installer.wait()
             if isinstance(exc, TimeoutError):
-                raise CodingRuntimeError("unavailable", "Coding couldn't start because installing its plugin timed out. Check the studio.frontend package on the Studio host.") from exc
+                raise CodingRuntimeError(
+                    "unavailable",
+                    "Coding couldn't start because installing its plugin timed out. Check the studio.frontend package on the Studio host.",
+                ) from exc
             raise
         if installed != 0:
-            raise CodingRuntimeError("unavailable", "Coding couldn't start because its studio.frontend plugin didn't install. Rebuild the plugin for the coding agent on the Studio host.")
+            raise CodingRuntimeError(
+                "unavailable",
+                "Coding couldn't start because its studio.frontend plugin didn't install. Rebuild the plugin for the coding agent on the Studio host.",
+            )
 
     def status(self) -> dict[str, Any]:
         state = "not_started"
@@ -263,9 +298,14 @@ class CodingRuntime:
         proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
-                self.executable, "plugin", "list", "--json",
-                stdin = asyncio.subprocess.DEVNULL, stdout = asyncio.subprocess.PIPE,
-                stderr = asyncio.subprocess.DEVNULL, env = self._environment(),
+                self.executable,
+                "plugin",
+                "list",
+                "--json",
+                stdin = asyncio.subprocess.DEVNULL,
+                stdout = asyncio.subprocess.PIPE,
+                stderr = asyncio.subprocess.DEVNULL,
+                env = self._environment(),
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout = 60)
             if proc.returncode != 0:
@@ -273,7 +313,9 @@ class CodingRuntime:
             for package in json.loads(stdout)["packages"]:
                 if package["id"] != "studio.sandbox-terminal":
                     continue
-                if package["compatible"] is not True or Version(package["version"]) < Version("0.4.0"):
+                if package["compatible"] is not True or Version(package["version"]) < Version(
+                    "0.4.0"
+                ):
                     return "plugin_outdated"
                 if package["lifetime"] == "session" and "headless" in package["enabled_frontends"]:
                     return "available"
@@ -287,7 +329,12 @@ class CodingRuntime:
                 await proc.communicate()
 
     def _terminal_permissions_hint(self) -> TerminalPermissions | None:
-        if self._closing or self._failure or self._maintaining or not self._terminal_runner_allowed():
+        if (
+            self._closing
+            or self._failure
+            or self._maintaining
+            or not self._terminal_runner_allowed()
+        ):
             return "unavailable"
         task = self._terminal_catalog
         if task is not None and not task.done():
@@ -300,14 +347,26 @@ class CodingRuntime:
 
     async def inspect_status(self) -> dict[str, Any]:
         # A lost restart ACK is reconciled by asking, never by stopping the process.
-        if self._restart_uncertain and not self._maintaining and not self._failure and not self._closing:
+        if (
+            self._restart_uncertain
+            and not self._maintaining
+            and not self._failure
+            and not self._closing
+        ):
             generation, process = self._generation, self.process
             try:
                 result = await self._request("maintenance_status", maintenance = True)
                 if self._generation != generation or self.process is not process or self._closing:
                     return self.status()
-                if not isinstance(result, dict) or type(result.get("admitted")) is not bool or type(result.get("cleanup_failed")) is not bool:
-                    raise CodingRuntimeError("uncertain", "Studio couldn't confirm whether Coding can restart. Try again.")
+                if (
+                    not isinstance(result, dict)
+                    or type(result.get("admitted")) is not bool
+                    or type(result.get("cleanup_failed")) is not bool
+                ):
+                    raise CodingRuntimeError(
+                        "uncertain",
+                        "Studio couldn't confirm whether Coding can restart. Try again.",
+                    )
                 self._restart_uncertain = False
                 self._restart_prepared = result["admitted"]
                 if result["cleanup_failed"]:
@@ -348,34 +407,53 @@ class CodingRuntime:
                 raise CodingRuntimeError("unavailable", "Studio is shutting down.")
             if self.local_serving is not None:
                 if self._local_origin != origin.rstrip("/"):
-                    raise CodingRuntimeError("conflict", "Studio's address changed. Restart Coding to use it.")
+                    raise CodingRuntimeError(
+                        "conflict", "Studio's address changed. Restart Coding to use it."
+                    )
                 return
             if self.process is not None:
-                raise CodingRuntimeError("busy", "Coding started without access to Studio's local models. Restart Coding to use them.")
+                raise CodingRuntimeError(
+                    "busy",
+                    "Coding started without access to Studio's local models. Restart Coding to use them.",
+                )
             subject = getattr(request.state, "coding_subject", None)
             if not subject:
                 raise CodingRuntimeError("denied", "Sign in to Studio to use Coding.")
-            await self._mint_local_serving(origin.rstrip("/"), subject,
-                                           getattr(request.state, "coding_credential_generation", None))
+            await self._mint_local_serving(
+                origin.rstrip("/"),
+                subject,
+                getattr(request.state, "coding_credential_generation", None),
+            )
 
-    async def _mint_local_serving(self, origin: str, subject: str, credential_generation: str | None) -> None:
+    async def _mint_local_serving(
+        self, origin: str, subject: str, credential_generation: str | None
+    ) -> None:
         # Called under _start_lock for both initial setup and explicit replacement.
         # Retain the authenticated binding, not the request or its browser token.
         from auth.storage import CredentialRotated, create_api_key, revoke_internal_api_key
         from core.coding_local_models import CodingLocalServing
+
         if self._local_key_id is not None:
             # A failed cancellation retirement remains owned. Never overwrite
             # that receipt with a new mint while its credential may be live.
             try:
                 await asyncio.to_thread(revoke_internal_api_key, self._local_key_id)
             except Exception:
-                raise CodingRuntimeError("unavailable", "Coding couldn't revoke its previous Studio access key. Check Studio's credential storage, then try again.") from None
+                raise CodingRuntimeError(
+                    "unavailable",
+                    "Coding couldn't revoke its previous Studio access key. Check Studio's credential storage, then try again.",
+                ) from None
             self._local_key_id = None
         incarnation = str(uuid.uuid4())
-        mint = asyncio.create_task(asyncio.to_thread(
-            create_api_key, subject, "mimir coding " + incarnation, internal = True,
-            expect_gen = credential_generation,
-        ))
+        mint = asyncio.create_task(
+            asyncio.to_thread(
+                create_api_key,
+                subject,
+                "mimir coding " + incarnation,
+                internal = True,
+                expect_gen = credential_generation,
+            )
+        )
         try:
             key, record = await asyncio.shield(mint)
         except asyncio.CancelledError:
@@ -402,7 +480,9 @@ class CodingRuntime:
                 retirement.result()
             raise
         except CredentialRotated:
-            raise CodingRuntimeError("denied", "Your Studio sign-in changed. Sign in again, then try again.") from None
+            raise CodingRuntimeError(
+                "denied", "Your Studio sign-in changed. Sign in again, then try again."
+            ) from None
         self._local_key_id = record["id"]
         if self._closing:
             with anyio.CancelScope(shield = True):
@@ -433,30 +513,43 @@ class CodingRuntime:
                 elif self.package:
                     await self._install(environment)
                 if self._owner_session:
-                    self._capability_directory = tempfile.TemporaryDirectory(prefix = "studio-coding-")
+                    self._capability_directory = tempfile.TemporaryDirectory(
+                        prefix = "studio-coding-"
+                    )
                     catalog = Path(self._capability_directory.name) / "capabilities.json"
-                    catalog.write_text('{"mcpServers":{},"agentSkillDirectories":[]}', encoding = "utf-8")
+                    catalog.write_text(
+                        '{"mcpServers":{},"agentSkillDirectories":[]}', encoding = "utf-8"
+                    )
                     environment["MIMIR_HOST_CONFIG"] = str(catalog)
                 read_fd = write_fd = None
                 try:
                     if self.local_serving is not None:
-                        bootstrap = json.dumps({
-                            "origin": self._local_origin,
-                            "key": self.local_serving.key,
-                            "incarnation": self.local_serving.incarnation,
-                        }, separators = (",", ":")).encode("utf-8")
+                        bootstrap = json.dumps(
+                            {
+                                "origin": self._local_origin,
+                                "key": self.local_serving.key,
+                                "incarnation": self.local_serving.incarnation,
+                            },
+                            separators = (",", ":"),
+                        ).encode("utf-8")
                         read_fd, write_fd = os.pipe()
                         # Fit an atomic write before spawning; no buffered writer
                         # or credential-bearing environment survives into Mimir.
                         if len(bootstrap) > min(4096, os.fpathconf(write_fd, "PC_PIPE_BUF")):
-                            raise CodingRuntimeError("invalid", "Coding couldn't pass Studio's local model settings to its coding agent.")
+                            raise CodingRuntimeError(
+                                "invalid",
+                                "Coding couldn't pass Studio's local model settings to its coding agent.",
+                            )
                         if os.write(write_fd, bootstrap) != len(bootstrap):
                             raise OSError("Incomplete private bootstrap write")
                         os.close(write_fd)
                         write_fd = None
                         environment["MIMIR_STUDIO_LOCAL_FD"] = str(read_fd)
                     self.process = await asyncio.create_subprocess_exec(
-                        self.executable, "plugin", "run", PLUGIN_ID,
+                        self.executable,
+                        "plugin",
+                        "run",
+                        PLUGIN_ID,
                         stdin = asyncio.subprocess.PIPE,
                         stdout = asyncio.subprocess.PIPE,
                         stderr = asyncio.subprocess.PIPE,
@@ -529,9 +622,12 @@ class CodingRuntime:
         queue = self._subscriptions[subscription]
         while not queue.empty():
             queue.get_nowait()
-        queue.put_nowait(CodingRuntimeError(
-            "disconnected", "Live updates for this conversation fell behind. Reconnect to catch up.",
-        ))
+        queue.put_nowait(
+            CodingRuntimeError(
+                "disconnected",
+                "Live updates for this conversation fell behind. Reconnect to catch up.",
+            )
+        )
         # Retain the failure, not a partial suffix masquerading as complete.
         self._overflowed.add(subscription)
 
@@ -574,8 +670,12 @@ class CodingRuntime:
                             or not overlap["cwd"]
                             or not isinstance(overlap.get("conversations"), list)
                             or not 1 <= len(overlap["conversations"]) <= 32
-                            or any(not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]
-                                   for row in overlap["conversations"])
+                            or any(
+                                not isinstance(row, dict)
+                                or not isinstance(row.get("id"), str)
+                                or not row["id"]
+                                for row in overlap["conversations"]
+                            )
                         ):
                             raise ValueError("invalid overlap refusal")
                 identifier = payload["id"]
@@ -590,15 +690,24 @@ class CodingRuntime:
                     continue
                 if "error" in payload:
                     error = payload["error"]
-                    future.set_exception(CodingRuntimeError(
-                        error["code"], error["message"], error.get("overlap"),
-                        # A retired/closed attachment cannot be repaired by view
-                        # retries. Other missing resources do not imply owner loss.
-                        requires_reopen = identifier in self._opening_views and error["code"] in ("not_found", "closed"),
-                    ))
+                    future.set_exception(
+                        CodingRuntimeError(
+                            error["code"],
+                            error["message"],
+                            error.get("overlap"),
+                            # A retired/closed attachment cannot be repaired by view
+                            # retries. Other missing resources do not imply owner loss.
+                            requires_reopen = identifier in self._opening_views
+                            and error["code"] in ("not_found", "closed"),
+                        )
+                    )
                 elif "result" in payload:
                     result = payload["result"]
-                    if identifier in self._opening_views and isinstance(result, dict) and isinstance(result.get("subscription"), str):
+                    if (
+                        identifier in self._opening_views
+                        and isinstance(result, dict)
+                        and isinstance(result.get("subscription"), str)
+                    ):
                         # Only view admission acquires a queue. Answer ACKs echo the
                         # existing subscription; replacing it strands the SSE reader.
                         # Register before waking the command caller: a native start may
@@ -610,39 +719,68 @@ class CodingRuntime:
                             self._bound_views(result["subscription"])
                     future.set_result(result)
                 else:
-                    future.set_exception(CodingRuntimeError("protocol", "Coding sent an invalid response."))
+                    future.set_exception(
+                        CodingRuntimeError("protocol", "Coding sent an invalid response.")
+                    )
         except (asyncio.IncompleteReadError, OSError, ValueError, KeyError, TypeError):
             error = CodingRuntimeError(
-                "disconnected", "Coding stopped unexpectedly. Restart Coding, then reopen your conversation.", requires_reopen = True,
+                "disconnected",
+                "Coding stopped unexpectedly. Restart Coding, then reopen your conversation.",
+                requires_reopen = True,
             )
             self._fail(error)
             if not self._expected_exit:
                 # Reap the process; the failure stays until an explicit restart.
                 self._shutdown_task = asyncio.create_task(self._finish_process(False))
 
-    async def command(self, method: str, params: dict[str, Any] | None = None, *, expected_generation: int | None = None) -> Any:
+    async def command(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        expected_generation: int | None = None,
+    ) -> Any:
         if expected_generation is not None and expected_generation != self._generation:
-            raise CodingRuntimeError("runtime_changed", "Coding was restarted. Reopen this conversation to continue.", requires_reopen = True)
+            raise CodingRuntimeError(
+                "runtime_changed",
+                "Coding was restarted. Reopen this conversation to continue.",
+                requires_reopen = True,
+            )
         await self.start()
-        if self._connection_origin and method in {"catalog", "models", "models.refresh", "create", "open", "configure"}:
+        if self._connection_origin and method in {
+            "catalog",
+            "models",
+            "models.refresh",
+            "create",
+            "open",
+            "configure",
+        }:
             if expected_generation is None:
                 expected_generation = self._generation
             await self._sync_connections(expected_generation, catalog_method = method)
         if method in {"create", "open"} and self._capability_directory is not None:
             from core.coding_capabilities import write_catalog
-
             if expected_generation is None:
                 expected_generation = self._generation
             async with self._capability_lock:
                 directory = self._capability_directory
                 if directory is not None and expected_generation == self._generation:
                     try:
-                        await anyio.to_thread.run_sync(write_catalog, Path(directory.name) / "capabilities.json")
+                        await anyio.to_thread.run_sync(
+                            write_catalog, Path(directory.name) / "capabilities.json"
+                        )
                     except OSError as exc:
-                        raise CodingRuntimeError("unavailable", "Studio could not prepare the Coding capabilities.") from exc
+                        raise CodingRuntimeError(
+                            "unavailable", "Studio could not prepare the Coding capabilities."
+                        ) from exc
         return await self._request(method, params, expected_generation = expected_generation)
 
-    async def _sync_connections(self, generation: int, *, catalog_method: str | None = None) -> None:
+    async def _sync_connections(
+        self,
+        generation: int,
+        *,
+        catalog_method: str | None = None,
+    ) -> None:
         from core.coding_connections import provider_snapshot, refresh_codex_catalogs
 
         account = current_account()
@@ -650,37 +788,71 @@ class CodingRuntime:
             return
         async with self._connection_lock:
             if generation != self._generation:
-                raise CodingRuntimeError("runtime_changed", "Coding restarted. Reopen the conversation.", requires_reopen = True)
-            if self._connection_account != account or self._connection_account.credential_gen != account.credential_gen:
+                raise CodingRuntimeError(
+                    "runtime_changed",
+                    "Coding restarted. Reopen the conversation.",
+                    requires_reopen = True,
+                )
+            if (
+                self._connection_account != account
+                or self._connection_account.credential_gen != account.credential_gen
+            ):
                 self._connection_account = account
                 self._connection_token = secrets.token_urlsafe(32)
             if catalog_method in {"catalog", "models", "models.refresh"}:
                 await refresh_codex_catalogs(force = catalog_method == "models.refresh")
-            snapshot = await asyncio.to_thread(provider_snapshot, self._connection_origin, self._connection_token)
+            snapshot = await asyncio.to_thread(
+                provider_snapshot, self._connection_origin, self._connection_token
+            )
             if any("api_format" in provider for provider in snapshot):
                 if self._connection_formats is None:
-                    formats = await self._request("connection_formats", {}, expected_generation = generation)
-                    if not isinstance(formats, list) or not all(isinstance(fmt, str) for fmt in formats):
-                        raise CodingRuntimeError("protocol", "Coding returned invalid connection formats.")
+                    formats = await self._request(
+                        "connection_formats", {}, expected_generation = generation
+                    )
+                    if not isinstance(formats, list) or not all(
+                        isinstance(fmt, str) for fmt in formats
+                    ):
+                        raise CodingRuntimeError(
+                            "protocol", "Coding returned invalid connection formats."
+                        )
                     self._connection_formats = formats
-                snapshot = [p for p in snapshot if p.get("api_format", "chat_completions") in self._connection_formats]
+                snapshot = [
+                    p
+                    for p in snapshot
+                    if p.get("api_format", "chat_completions") in self._connection_formats
+                ]
             if snapshot == self._connection_snapshot:
                 return
             # If the ACK is lost, even a change back to the previous snapshot must be replayed.
             self._connection_snapshot = None
-            await self._request("sync_providers", {"providers": snapshot}, expected_generation = generation)
+            await self._request(
+                "sync_providers", {"providers": snapshot}, expected_generation = generation
+            )
             self._connection_snapshot = snapshot
 
-    async def _request(self, method: str, params: dict[str, Any] | None = None, *, maintenance: bool = False, expected_generation: int | None = None) -> Any:
+    async def _request(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        maintenance: bool = False,
+        expected_generation: int | None = None,
+    ) -> Any:
         assert self.process and self.process.stdin
         generation = self._generation
         process = self.process
-        if method != "close_public_entry" and len(self._pending) + len(self._abandoned_views) >= 128:
+        if (
+            method != "close_public_entry"
+            and len(self._pending) + len(self._abandoned_views) >= 128
+        ):
             raise CodingRuntimeError("limit", "Coding is busy. Try again in a moment.")
         self._sequence += 1
         identifier = self._sequence
-        data = json.dumps({"id": identifier, "method": method, "params": params or {}},
-                          separators = (",", ":"), allow_nan = False).encode()
+        data = json.dumps(
+            {"id": identifier, "method": method, "params": params or {}},
+            separators = (",", ":"),
+            allow_nan = False,
+        ).encode()
         if len(data) > MAX_FRAME:
             raise CodingRuntimeError("invalid", "This request is too large for Coding.")
         future = asyncio.get_running_loop().create_future()
@@ -694,22 +866,40 @@ class CodingRuntime:
             async with asyncio.timeout(COMMAND_TIMEOUT):
                 async with self._write_lock:
                     if (self._maintaining or self._closing) and not maintenance:
-                        raise CodingRuntimeError("busy", "Coding is restarting. Try again in a moment.")
+                        raise CodingRuntimeError(
+                            "busy", "Coding is restarting. Try again in a moment."
+                        )
                     if self._failure:
                         raise self._failure
-                    if not maintenance and (self._restart_prepared or (self._restart_uncertain and method in ("create", "open", "prompt"))):
-                        raise CodingRuntimeError("busy", "Coding is finishing a restart. Try again in a moment.")
+                    if not maintenance and (
+                        self._restart_prepared
+                        or (self._restart_uncertain and method in ("create", "open", "prompt"))
+                    ):
+                        raise CodingRuntimeError(
+                            "busy", "Coding is finishing a restart. Try again in a moment."
+                        )
                     if expected_generation is not None and expected_generation != self._generation:
-                        raise CodingRuntimeError("runtime_changed", "Coding was restarted. Reopen this conversation to continue.", requires_reopen = True)
+                        raise CodingRuntimeError(
+                            "runtime_changed",
+                            "Coding was restarted. Reopen this conversation to continue.",
+                            requires_reopen = True,
+                        )
                     if self.process is not process or self._generation != generation:
-                        raise CodingRuntimeError("disconnected", "Coding was restarted before this was sent. Reopen this conversation, then try again.")
+                        raise CodingRuntimeError(
+                            "disconnected",
+                            "Coding was restarted before this was sent. Reopen this conversation, then try again.",
+                        )
                     process.stdin.write(struct.pack(">I", len(data)) + data)
                     written = True
                     await process.stdin.drain()
                 drained = True
                 result = await asyncio.shield(future)
             delivered = True
-            if method in ("create", "open") and isinstance(result, dict) and isinstance(result.get("info"), dict):
+            if (
+                method in ("create", "open")
+                and isinstance(result, dict)
+                and isinstance(result.get("info"), dict)
+            ):
                 # Pin the HTTP owner to the incarnation that accepted it, not a
                 # later status poll (which may race deliberate reopen).
                 result = {**result, "info": {**result["info"], "runtime_generation": generation}}
@@ -718,9 +908,12 @@ class CodingRuntime:
             if self._failure:
                 raise self._failure from exc
             if not written:
-                raise CodingRuntimeError("busy", "Coding is busy sending another request. Nothing was sent; try again.") from exc
+                raise CodingRuntimeError(
+                    "busy", "Coding is busy sending another request. Nothing was sent; try again."
+                ) from exc
             error = CodingRuntimeError(
-                "uncertain", "Coding didn't respond in time. Check the conversation before trying again.",
+                "uncertain",
+                "Coding didn't respond in time. Check the conversation before trying again.",
                 requires_reopen = not drained,
             )
             if not drained:
@@ -730,7 +923,10 @@ class CodingRuntime:
                     self._shutdown_task = asyncio.create_task(self._finish_process(False))
             raise error from exc
         except (BrokenPipeError, ConnectionResetError) as exc:
-            raise CodingRuntimeError("disconnected", "Coding stopped unexpectedly. Restart Coding, then reopen your conversation.") from exc
+            raise CodingRuntimeError(
+                "disconnected",
+                "Coding stopped unexpectedly. Restart Coding, then reopen your conversation.",
+            ) from exc
         finally:
             self._pending.pop(identifier, None)
             self._opening_views.discard(identifier)
@@ -749,26 +945,46 @@ class CodingRuntime:
         self._content_files.discard(content)
         content.close()
 
-    async def public_entry(self, conversation_id: str, cut: dict, entry_id: str, *, expected_generation: int):
-        identity = {"conversation_id": conversation_id, "cut": cut, "entry_id": entry_id,
-                    "transfer_id": uuid.uuid4().hex}
+    async def public_entry(
+        self, conversation_id: str, cut: dict, entry_id: str, *, expected_generation: int
+    ):
+        identity = {
+            "conversation_id": conversation_id,
+            "cut": cut,
+            "entry_id": entry_id,
+            "transfer_id": uuid.uuid4().hex,
+        }
         selection = {"conversation_id": conversation_id, "transfer_id": identity["transfer_id"]}
         content = tempfile.TemporaryFile(mode = "w+b")
         self._content_files.add(content)
         complete = False
         try:
-            opened = await self.command("open_public_entry", identity, expected_generation = expected_generation)
+            opened = await self.command(
+                "open_public_entry", identity, expected_generation = expected_generation
+            )
             if opened != identity:
-                raise CodingRuntimeError("protocol", "Coding couldn't read this message. Try again.")
+                raise CodingRuntimeError(
+                    "protocol", "Coding couldn't read this message. Try again."
+                )
             offset = 0
             while True:
-                chunk = await self.command("read_public_entry", {**selection, "max_bytes": 65536},
-                                           expected_generation = expected_generation)
-                if (not isinstance(chunk, dict) or any(chunk.get(key) != value for key, value in identity.items())
-                        or type(chunk.get("offset")) is not int or chunk["offset"] != offset
-                        or not isinstance(chunk.get("data"), str) or type(chunk.get("done")) is not bool
-                        or (not chunk["data"] and not chunk["done"])):
-                    raise CodingRuntimeError("protocol", "Coding couldn't read this message completely. Try again.")
+                chunk = await self.command(
+                    "read_public_entry",
+                    {**selection, "max_bytes": 65536},
+                    expected_generation = expected_generation,
+                )
+                if (
+                    not isinstance(chunk, dict)
+                    or any(chunk.get(key) != value for key, value in identity.items())
+                    or type(chunk.get("offset")) is not int
+                    or chunk["offset"] != offset
+                    or not isinstance(chunk.get("data"), str)
+                    or type(chunk.get("done")) is not bool
+                    or (not chunk["data"] and not chunk["done"])
+                ):
+                    raise CodingRuntimeError(
+                        "protocol", "Coding couldn't read this message completely. Try again."
+                    )
                 data = chunk["data"].encode("utf-8")
                 await anyio.to_thread.run_sync(content.write, data)
                 offset += len(data)
@@ -777,10 +993,20 @@ class CodingRuntime:
             content.seek(0)
             complete = True
         finally:
+
             async def release():
-                if self._generation == expected_generation and self.process is not None and not self._failure:
-                    await self._request("close_public_entry", selection, maintenance = True,
-                                        expected_generation = expected_generation)
+                if (
+                    self._generation == expected_generation
+                    and self.process is not None
+                    and not self._failure
+                ):
+                    await self._request(
+                        "close_public_entry",
+                        selection,
+                        maintenance = True,
+                        expected_generation = expected_generation,
+                    )
+
             cleanup = asyncio.create_task(release())
             self._cleanup_tasks.add(cleanup)
             cleanup.add_done_callback(self._cleanup_tasks.discard)
@@ -802,8 +1028,19 @@ class CodingRuntime:
                 raise asyncio.CancelledError
         return content
 
-    async def subscribe(self, conversation_id: str, *, expected_generation: int | None = None) -> tuple[str, asyncio.Queue]:
-        opening = asyncio.create_task(self.command("view", {"conversation_id": conversation_id}, expected_generation = expected_generation))
+    async def subscribe(
+        self,
+        conversation_id: str,
+        *,
+        expected_generation: int | None = None,
+    ) -> tuple[str, asyncio.Queue]:
+        opening = asyncio.create_task(
+            self.command(
+                "view",
+                {"conversation_id": conversation_id},
+                expected_generation = expected_generation,
+            )
+        )
         try:
             result = await asyncio.shield(opening)
         except asyncio.CancelledError:
@@ -878,7 +1115,9 @@ class CodingRuntime:
                 self._capability_directory.cleanup()
                 self._capability_directory = None
         exit_code = process.returncode if process else None
-        local_confirmed = await self._finish_local_cleanup(clean = native_confirmed and not forced and exit_code == 0)
+        local_confirmed = await self._finish_local_cleanup(
+            clean = native_confirmed and not forced and exit_code == 0
+        )
         if not local_confirmed:
             self._cleanup_failed = True
         if self._cleanup_tasks:
@@ -886,16 +1125,28 @@ class CodingRuntime:
         self._abandoned_views.clear()
         for content in tuple(self._content_files):
             self.release_content(content)
-        return self._record_cleanup(native_confirmed, forced, exit_code, local_confirmed = local_confirmed)
+        return self._record_cleanup(
+            native_confirmed, forced, exit_code, local_confirmed = local_confirmed
+        )
 
-    def _record_cleanup(self, native_confirmed: bool, forced: bool, exit_code: int | None, *, local_confirmed: bool = True) -> dict[str, Any]:
+    def _record_cleanup(
+        self,
+        native_confirmed: bool,
+        forced: bool,
+        exit_code: int | None,
+        *,
+        local_confirmed: bool = True,
+    ) -> dict[str, Any]:
         confirmed = native_confirmed and not forced and exit_code == 0 and local_confirmed
         self._cleanup = {
-            "confirmed": confirmed, "native_drain_confirmed": native_confirmed,
-            "exit_code": exit_code, "forced": forced,
-            "message": "Coding stopped cleanly." if confirmed else
-                "Coding didn't confirm that it stopped cleanly. Tools, subagents or local models it started may "
-                "still be running; check the Studio host before continuing.",
+            "confirmed": confirmed,
+            "native_drain_confirmed": native_confirmed,
+            "exit_code": exit_code,
+            "forced": forced,
+            "message": "Coding stopped cleanly."
+            if confirmed
+            else "Coding didn't confirm that it stopped cleanly. Tools, subagents or local models it started may "
+            "still be running; check the Studio host before continuing.",
         }
         if not confirmed:
             log.error("Mimir cleanup was not confirmed (exit=%s, forced=%s)", exit_code, forced)
@@ -921,14 +1172,21 @@ class CodingRuntime:
             log.error("Mimir native drain was not confirmed (%s)", exc.code)
         if method == "prepare_restart" and not confirmed:
             self._restart_uncertain = True
-            raise CodingRuntimeError("uncertain", "Coding didn't confirm the restart and is still running. Check its status before trying again.")
+            raise CodingRuntimeError(
+                "uncertain",
+                "Coding didn't confirm the restart and is still running. Check its status before trying again.",
+            )
         self._expected_exit = True
         if self._shutdown_task:
             await asyncio.shield(self._shutdown_task)
         cleanup = await self._finish_process(confirmed)
         # Report which conversations the drain closed.
         ids = result.get("conversation_ids") if isinstance(result, dict) else None
-        if isinstance(ids, list) and len(ids) <= 32 and all(isinstance(item, str) and len(item) <= 128 for item in ids):
+        if (
+            isinstance(ids, list)
+            and len(ids) <= 32
+            and all(isinstance(item, str) and len(item) <= 128 for item in ids)
+        ):
             cleanup["conversation_ids"] = ids
         return cleanup
 
@@ -939,7 +1197,9 @@ class CodingRuntime:
             raise CodingRuntimeError("busy", "Coding is already restarting.")
         self._restart_task = asyncio.create_task(self._restart())
         # Retain and observe errors even when its HTTP caller disappears.
-        self._restart_task.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
+        self._restart_task.add_done_callback(
+            lambda task: task.exception() if not task.cancelled() else None
+        )
         with anyio.CancelScope(shield = True):
             return await asyncio.shield(self._restart_task)
 
@@ -951,9 +1211,15 @@ class CodingRuntime:
             if self._closing:
                 raise CodingRuntimeError("unavailable", "Studio is shutting down.")
             if self._cleanup_failed:
-                raise CodingRuntimeError("cleanup_failed", "Coding didn't finish cleaning up after it last stopped. Check the Studio host before restarting it.")
+                raise CodingRuntimeError(
+                    "cleanup_failed",
+                    "Coding didn't finish cleaning up after it last stopped. Check the Studio host before restarting it.",
+                )
             if self._restart_uncertain and not self._failure:
-                raise CodingRuntimeError("uncertain", "Coding hasn't confirmed an earlier restart yet. Refresh its status first.")
+                raise CodingRuntimeError(
+                    "uncertain",
+                    "Coding hasn't confirmed an earlier restart yet. Refresh its status first.",
+                )
             async with self._write_lock:
                 self._maintaining = True
             try:
@@ -994,18 +1260,31 @@ class CodingRuntime:
                         # A rename or password change can outlive the original login. Only the
                         # interactive restart supplies a new binding, still fenced at key creation.
                         if not account.via_api_key and account.credential_gen:
-                            await self._mint_local_serving(self._local_origin, account.username, account.credential_gen)
+                            await self._mint_local_serving(
+                                self._local_origin, account.username, account.credential_gen
+                            )
                         else:
-                            await self._mint_local_serving(self._local_origin, self._local_subject,
-                                                           self._local_credential_generation)
+                            await self._mint_local_serving(
+                                self._local_origin,
+                                self._local_subject,
+                                self._local_credential_generation,
+                            )
                 await self.start(maintenance = True)
                 # Launched is not ready: the plugin must answer a ping.
                 try:
                     pong = await self._request("ping", maintenance = True)
                     if pong != {"protocol": 1, "plugin": PLUGIN_ID}:
-                        raise CodingRuntimeError("disconnected", "Coding didn't come back after restarting. Restart Coding again.")
+                        raise CodingRuntimeError(
+                            "disconnected",
+                            "Coding didn't come back after restarting. Restart Coding again.",
+                        )
                 except CodingRuntimeError:
-                    self._fail(CodingRuntimeError("disconnected", "Coding didn't come back after restarting. Restart Coding again."))
+                    self._fail(
+                        CodingRuntimeError(
+                            "disconnected",
+                            "Coding didn't come back after restarting. Restart Coding again.",
+                        )
+                    )
                     self._expected_exit = True
                     if self._shutdown_task:
                         await asyncio.shield(self._shutdown_task)
@@ -1052,7 +1331,9 @@ class CodingRuntime:
     async def _retry_local_cleanup(self) -> None:
         cleanup = self._cleanup
         clean = self.process is None or (
-            cleanup["native_drain_confirmed"] and not cleanup["forced"] and cleanup["exit_code"] == 0
+            cleanup["native_drain_confirmed"]
+            and not cleanup["forced"]
+            and cleanup["exit_code"] == 0
         )
         if await self._finish_local_cleanup(clean = clean) and clean:
             self._cleanup_failed = False
@@ -1070,7 +1351,8 @@ class CodingRuntime:
             return False
         self._local_cleanup_pending = False
         return self.local_serving is None or all(
-            operation.state in ("failed", "released") for operation in self.local_serving.operations.values()
+            operation.state in ("failed", "released")
+            for operation in self.local_serving.operations.values()
         )
 
     async def _close_local_serving(self, *, clean: bool) -> None:
@@ -1114,10 +1396,15 @@ def connection_account_for(app, bearer: str) -> AccountContext | None:
     if not bearer or not bearer.isascii():
         return None
     for runtime in active_runtimes(app):
-        if (runtime._connection_token and secrets.compare_digest(bearer, runtime._connection_token)
-                and runtime.process is not None and runtime.process.returncode is None
-                and not runtime._failure and not runtime._closing
-                and not active_generations.fenced(runtime._account_id)):
+        if (
+            runtime._connection_token
+            and secrets.compare_digest(bearer, runtime._connection_token)
+            and runtime.process is not None
+            and runtime.process.returncode is None
+            and not runtime._failure
+            and not runtime._closing
+            and not active_generations.fenced(runtime._account_id)
+        ):
             return runtime._connection_account
     return None
 
@@ -1127,7 +1414,9 @@ async def close_account_coding_runtimes(app, account_id: str) -> None:
     # supervisor reachable so an unsuccessful cleanup cannot masquerade as success.
     runtimes = getattr(app.state, "coding_account_runtimes", {})
     owned = [(scope, runtime) for scope, runtime in runtimes.items() if scope[0] == account_id]
-    outcomes = await asyncio.gather(*(runtime.close() for _, runtime in owned), return_exceptions = True)
+    outcomes = await asyncio.gather(
+        *(runtime.close() for _, runtime in owned), return_exceptions = True
+    )
     unconfirmed = False
     for (scope, runtime), outcome in zip(owned, outcomes, strict = True):
         if isinstance(outcome, BaseException) or runtime._cleanup_failed:
@@ -1135,7 +1424,10 @@ async def close_account_coding_runtimes(app, account_id: str) -> None:
         else:
             runtimes.pop(scope, None)
     if unconfirmed:
-        raise CodingRuntimeError("cleanup_failed", "Coding could not confirm that this account’s work stopped. Check the Studio host before restarting it.")
+        raise CodingRuntimeError(
+            "cleanup_failed",
+            "Coding could not confirm that this account’s work stopped. Check the Studio host before restarting it.",
+        )
 
 
 async def close_coding_runtime(app) -> None:

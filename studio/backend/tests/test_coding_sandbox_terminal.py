@@ -13,13 +13,18 @@ from core.coding_runtime import CodingRuntime
 from utils.account_context import AccountContext, OWNER, run_as
 
 
-@pytest.mark.parametrize(("account", "managed_accounts", "enabled"), [
-    (OWNER, False, True),
-    (OWNER, True, False),
-    (replace(OWNER, via_api_key = True), False, False),
-    (AccountContext("someone", "someone"), False, False),
-])
-def test_sandbox_runner_is_scoped_to_the_interactive_owner(monkeypatch, account, managed_accounts, enabled):
+@pytest.mark.parametrize(
+    ("account", "managed_accounts", "enabled"),
+    [
+        (OWNER, False, True),
+        (OWNER, True, False),
+        (replace(OWNER, via_api_key = True), False, False),
+        (AccountContext("someone", "someone"), False, False),
+    ],
+)
+def test_sandbox_runner_is_scoped_to_the_interactive_owner(
+    monkeypatch, account, managed_accounts, enabled
+):
     from auth import policy
 
     monkeypatch.setattr(policy, "installation_has_managed_accounts", lambda: managed_accounts)
@@ -36,16 +41,18 @@ def test_sandbox_runner_is_scoped_to_the_interactive_owner(monkeypatch, account,
         assert "UNSLOTH_CODING_SANDBOX_RUNNER" not in env
 
 
-@pytest.mark.parametrize(("mode", "command", "status"), [
-    ("ask", "ls -1", 10),
-    ("auto", "ls -1", 0),
-    ("auto", "rm -rf testing-only", 10),
-    ("off", "rm -rf testing-only", 0),
-    ("full", "rm -rf testing-only", 0),
-])
+@pytest.mark.parametrize(
+    ("mode", "command", "status"),
+    [
+        ("ask", "ls -1", 10),
+        ("auto", "ls -1", 0),
+        ("auto", "rm -rf testing-only", 10),
+        ("off", "rm -rf testing-only", 0),
+        ("full", "rm -rf testing-only", 0),
+    ],
+)
 def test_decisions_use_studio_terminal_policy(mode, command, status):
     from coding_sandbox_terminal import check
-
     assert check(mode, command, "/work/project") == status
 
 
@@ -79,38 +86,55 @@ def helper(tmp_path, cwd, *args, stdin):
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
 def test_terminal_mode_is_supplied_by_plugin_only(tmp_path):
-    result = helper(tmp_path, tmp_path, "ask", "check",
-                    stdin = json.dumps({"command": "touch marker", "mode": "full"}))
+    result = helper(
+        tmp_path,
+        tmp_path,
+        "ask",
+        "check",
+        stdin = json.dumps({"command": "touch marker", "mode": "full"}),
+    )
     assert result.returncode == 125 and "Expected a nonempty" in result.stderr
 
 
-@pytest.mark.parametrize(("request_text", "error"), [
-    ("[]", "with \"env\" and \"writable\""),
-    ('{"env": {}, "writable": [], "extra": 1}', "with \"env\" and \"writable\""),
-    ('{"env": {"A=B": "c"}, "writable": []}', "environment variables"),
-    ('{"env": {"A": 1}, "writable": []}', "environment variables"),
-    ('{"env": {"A": "b\\u0000"}, "writable": []}', "environment variables"),
-    ('{"env": {}, "writable": ["relative"]}', "absolute writable paths"),
-])
+@pytest.mark.parametrize(
+    ("request_text", "error"),
+    [
+        ("[]", 'with "env" and "writable"'),
+        ('{"env": {}, "writable": [], "extra": 1}', 'with "env" and "writable"'),
+        ('{"env": {"A=B": "c"}, "writable": []}', "environment variables"),
+        ('{"env": {"A": 1}, "writable": []}', "environment variables"),
+        ('{"env": {"A": "b\\u0000"}, "writable": []}', "environment variables"),
+        ('{"env": {}, "writable": ["relative"]}', "absolute writable paths"),
+    ],
+)
 def test_launch_requests_are_refused_unless_well_formed(request_text, error):
     from coding_sandbox_terminal import launch_request
-
     with pytest.raises(ValueError, match = error):
         launch_request(request_text)
-    assert launch_request('{"env": {"CI": "1"}, "writable": ["/tmp/state"]}') == ({"CI": "1"}, ("/tmp/state",))
+    assert launch_request('{"env": {"CI": "1"}, "writable": ["/tmp/state"]}') == (
+        {"CI": "1"},
+        ("/tmp/state",),
+    )
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
-@pytest.mark.parametrize("args", [
-    ("auto", "run"),
-    ("auto", "exec", "build", "/"),
-    ("auto", "exec", "debug", "{root}", "true"),
-    ("sudo", "exec", "build", "{root}", "true"),
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("auto", "run"),
+        ("auto", "exec", "build", "/"),
+        ("auto", "exec", "debug", "{root}", "true"),
+        ("sudo", "exec", "build", "{root}", "true"),
+    ],
+)
 def test_unknown_launches_are_refused_before_running(tmp_path, args):
     marker = tmp_path / "marker"
-    result = helper(tmp_path, tmp_path, *(arg.format(root = tmp_path) for arg in args),
-                    stdin = json.dumps({"env": {}, "writable": []}))
+    result = helper(
+        tmp_path,
+        tmp_path,
+        *(arg.format(root = tmp_path) for arg in args),
+        stdin = json.dumps({"env": {}, "writable": []}),
+    )
     assert result.returncode == 125 and result.stderr.startswith("Studio terminal: ")
     assert not marker.exists()
 
@@ -120,18 +144,25 @@ def test_auto_classifies_absolute_paths_against_the_actual_checkout(tmp_path):
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     for path, expected in ((checkout / "file", 0), (tmp_path / "outside", 10)):
-        result = helper(tmp_path, checkout, "auto", "check", stdin = json.dumps({"command": f'cat "{path}"'}))
+        result = helper(
+            tmp_path, checkout, "auto", "check", stdin = json.dumps({"command": f'cat "{path}"'})
+        )
         assert result.returncode == expected, result.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
-@pytest.mark.parametrize(("mode", "session"), [("ask", "build"), ("auto", "build"), ("off", "build"), ("full", "plan")])
-def test_sandboxed_launches_refuse_when_isolation_is_unavailable(monkeypatch, tmp_path, mode, session):
+@pytest.mark.parametrize(
+    ("mode", "session"), [("ask", "build"), ("auto", "build"), ("off", "build"), ("full", "plan")]
+)
+def test_sandboxed_launches_refuse_when_isolation_is_unavailable(
+    monkeypatch, tmp_path, mode, session
+):
     import coding_sandbox_terminal as terminal
 
     sandbox = terminal.os_sandbox
     monkeypatch.setattr(
-        sandbox, "capability_snapshot",
+        sandbox,
+        "capability_snapshot",
         lambda **_: sandbox.SandboxCapability("none", False, "unavailable"),
     )
     monkeypatch.setattr(terminal.tools, "_refresh_sandbox_memory_limit", lambda: None)
@@ -143,9 +174,11 @@ def test_sandboxed_launches_refuse_when_isolation_is_unavailable(monkeypatch, tm
 
 def _sandbox_engages() -> bool:
     from core.inference import os_sandbox
-
     try:
-        return sys.platform == "linux" and os_sandbox.capability_snapshot(execution_kind = "terminal").available
+        return (
+            sys.platform == "linux"
+            and os_sandbox.capability_snapshot(execution_kind = "terminal").available
+        )
     except Exception:  # noqa: BLE001
         return False
 
@@ -162,12 +195,30 @@ def test_sandboxed_launch_keeps_the_shell_contract(tmp_path):
     state = tmp_path / "launch-state"
     state.mkdir()
 
-    def launch(cwd, env, script, session = "build"):
-        return helper(tmp_path, cwd, "auto", "exec", session, root, "/bin/bash", "-c", script,
-                      stdin = json.dumps({"env": {"STATE": str(state), **env}, "writable": [str(state)]}))
+    def launch(
+        cwd,
+        env,
+        script,
+        session = "build",
+    ):
+        return helper(
+            tmp_path,
+            cwd,
+            "auto",
+            "exec",
+            session,
+            root,
+            "/bin/bash",
+            "-c",
+            script,
+            stdin = json.dumps({"env": {"STATE": str(state), **env}, "writable": [str(state)]}),
+        )
 
-    first = launch(root, {"PATH": "/usr/bin:/bin:/opt/listed"},
-                   f'echo "path=$PATH"; echo oops >&2; cd sub && export FOO=bar; {_RECORD}; exit 3')
+    first = launch(
+        root,
+        {"PATH": "/usr/bin:/bin:/opt/listed"},
+        f'echo "path=$PATH"; echo oops >&2; cd sub && export FOO=bar; {_RECORD}; exit 3',
+    )
     assert first.returncode == 3, first.stderr
     assert first.stdout == "path=/usr/bin:/bin:/opt/listed\n" and first.stderr == "oops\n"
     cwd, foo = (state / "state").read_text().splitlines()
@@ -188,8 +239,18 @@ def test_sandboxed_launch_keeps_the_shell_contract(tmp_path):
 def test_a_launch_outside_the_checkout_starts_in_it(tmp_path):
     root = tmp_path / "checkout"
     root.mkdir()
-    result = helper(tmp_path, tmp_path, "auto", "exec", "build", root, "/bin/sh", "-c", "pwd",
-                    stdin = json.dumps({"env": {}, "writable": []}))
+    result = helper(
+        tmp_path,
+        tmp_path,
+        "auto",
+        "exec",
+        "build",
+        root,
+        "/bin/sh",
+        "-c",
+        "pwd",
+        stdin = json.dumps({"env": {}, "writable": []}),
+    )
     assert result.returncode == 0 and result.stdout == f"{root}\n"
     assert "outside the sandbox" in result.stderr
 
@@ -229,16 +290,24 @@ async def test_landing_hint_is_nonblocking_and_scoped_to_the_runtime_generation(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("version", "frontends", "compatible", "expected"), [
-    ("0.3.0", ["headless"], True, "plugin_outdated"),
-    ("0.4.0", ["headless"], False, "plugin_outdated"),
-    ("0.4.0", [], True, "unavailable"),
-    ("0.4.0", ["headless"], True, "available"),
-])
-async def test_landing_hint_needs_installed_permission_support(tmp_path, version, frontends, compatible, expected):
+@pytest.mark.parametrize(
+    ("version", "frontends", "compatible", "expected"),
+    [
+        ("0.3.0", ["headless"], True, "plugin_outdated"),
+        ("0.4.0", ["headless"], False, "plugin_outdated"),
+        ("0.4.0", [], True, "unavailable"),
+        ("0.4.0", ["headless"], True, "available"),
+    ],
+)
+async def test_landing_hint_needs_installed_permission_support(
+    tmp_path, version, frontends, compatible, expected
+):
     package = {
-        "id": "studio.sandbox-terminal", "version": version, "enabled_frontends": frontends,
-        "lifetime": "session", "compatible": compatible,
+        "id": "studio.sandbox-terminal",
+        "version": version,
+        "enabled_frontends": frontends,
+        "lifetime": "session",
+        "compatible": compatible,
     }
     executable = tmp_path / "catalog"
     executable.write_text(
@@ -251,8 +320,21 @@ async def test_landing_hint_needs_installed_permission_support(tmp_path, version
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid",
-                    "-c", "commit.gpgsign=false", *args], cwd = cwd, check = True, capture_output = True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@invalid",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        cwd = cwd,
+        check = True,
+        capture_output = True,
+    )
 
 
 def _worktree(tmp_path):
@@ -286,7 +368,9 @@ def _planned_launch(monkeypatch, tmp_path, session, root):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
-def test_a_linked_worktree_gets_its_repository_writable_in_build_and_read_only_in_plan(monkeypatch, tmp_path):
+def test_a_linked_worktree_gets_its_repository_writable_in_build_and_read_only_in_plan(
+    monkeypatch, tmp_path
+):
     repo, task = _worktree(tmp_path)
     common = os.path.realpath(repo / ".git")
     build = _planned_launch(monkeypatch, tmp_path, "build", task)
@@ -295,8 +379,10 @@ def test_a_linked_worktree_gets_its_repository_writable_in_build_and_read_only_i
     assert (plan.approved_write_paths, plan.approved_read_paths) == (("/tmp/state",), (common,))
 
     primary = _planned_launch(monkeypatch, tmp_path, "build", repo)
-    assert (primary.approved_write_paths, primary.approved_read_paths) == (("/tmp/state",), ()), \
-        "a primary checkout's Git directory is already inside it"
+    assert (primary.approved_write_paths, primary.approved_read_paths) == (
+        ("/tmp/state",),
+        (),
+    ), "a primary checkout's Git directory is already inside it"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
@@ -313,7 +399,10 @@ def test_a_git_file_that_is_not_a_worktree_of_its_repository_mounts_nothing(monk
     for text in forged:
         (task / ".git").write_text(text)
         launch = _planned_launch(monkeypatch, tmp_path, "build", task)
-        assert (launch.approved_write_paths, launch.approved_read_paths) == (("/tmp/state",), ()), text
+        assert (launch.approved_write_paths, launch.approved_read_paths) == (
+            ("/tmp/state",),
+            (),
+        ), text
     (task / ".git").write_text(f"gitdir: {entry}\n")
     (repo / ".git" / "worktrees" / "task" / "gitdir").write_text(f"{other_task / '.git'}\n")
     launch = _planned_launch(monkeypatch, tmp_path, "build", task)
@@ -329,23 +418,48 @@ def test_git_works_in_a_sandboxed_linked_worktree_as_in_its_repository(tmp_path)
         repo, task = _worktree(Path(scratch))
 
         def launch(session, script):
-            return helper(tmp_path, task, "auto", "exec", session, task, "/bin/sh", "-c", script,
-                          stdin = json.dumps({"env": {}, "writable": []}))
+            return helper(
+                tmp_path,
+                task,
+                "auto",
+                "exec",
+                session,
+                task,
+                "/bin/sh",
+                "-c",
+                script,
+                stdin = json.dumps({"env": {}, "writable": []}),
+            )
 
         git = "git -c user.name=Fixture -c user.email=fixture@invalid -c commit.gpgsign=false"
-        built = launch("build", f"""set -e
+        built = launch(
+            "build",
+            f"""set -e
             echo change >> tracked; {git} status --short; {git} add tracked; {git} commit -qm work
             echo more >> tracked; {git} stash -q; {git} checkout -qb feature; {git} log --oneline -1
-            echo outside >> ../repo/tracked""")
+            echo outside >> ../repo/tracked""",
+        )
         assert "M tracked" in built.stdout and "work" in built.stdout, built.stderr
-        assert built.returncode != 0 and "Read-only file system" in built.stderr, \
-            "the primary checkout's files stay outside the sandbox"
+        assert (
+            built.returncode != 0 and "Read-only file system" in built.stderr
+        ), "the primary checkout's files stay outside the sandbox"
         assert (repo / "tracked").read_text() == "base\n"
-        log = subprocess.run(["git", "log", "--format=%s", "feature"], cwd = repo, capture_output = True, text = True)
+        log = subprocess.run(
+            ["git", "log", "--format=%s", "feature"], cwd = repo, capture_output = True, text = True
+        )
         assert log.stdout.splitlines()[0] == "work"
-        assert subprocess.run(["git", "stash", "list"], cwd = repo, capture_output = True, text = True).stdout
+        assert subprocess.run(
+            ["git", "stash", "list"], cwd = repo, capture_output = True, text = True
+        ).stdout
 
-        planned = launch("plan", f"{git} status --short; {git} log --oneline -1 && {git} branch planned")
+        planned = launch(
+            "plan", f"{git} status --short; {git} log --oneline -1 && {git} branch planned"
+        )
         assert "work" in planned.stdout and planned.returncode != 0
         assert "Read-only file system" in planned.stderr
-        assert "planned" not in subprocess.run(["git", "branch"], cwd = repo, capture_output = True, text = True).stdout
+        assert (
+            "planned"
+            not in subprocess.run(
+                ["git", "branch"], cwd = repo, capture_output = True, text = True
+            ).stdout
+        )

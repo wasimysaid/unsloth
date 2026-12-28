@@ -93,24 +93,36 @@ def _coding_target_matches(hold, backend, slot) -> bool:
         return True
     return backend is not None and (
         hold.backend is backend
-        or (hold.slot is not None and (
-            getattr(hold.slot, "llama", None) is backend
-            or getattr(hold.slot, "orchestrator", None) is backend
-        ))
+        or (
+            hold.slot is not None
+            and (
+                getattr(hold.slot, "llama", None) is backend
+                or getattr(hold.slot, "orchestrator", None) is backend
+            )
+        )
     )
 
 
 def _coding_refusal(message: str):
     from fastapi import HTTPException
-
-    return HTTPException(status_code = 409, detail = {"error": "coding_model_protected", "message": message})
+    return HTTPException(
+        status_code = 409, detail = {"error": "coding_model_protected", "message": message}
+    )
 
 
 def _coding_protected_error(action: str):
-    return _coding_refusal(f"{action} would interrupt a running Coding request. Stop it in Coding, then try again.")
+    return _coding_refusal(
+        f"{action} would interrupt a running Coding request. Stop it in Coding, then try again."
+    )
 
 
-def hold_coding_model(token: str, backend, *, slot = None, identity: tuple) -> CodingModelHold:
+def hold_coding_model(
+    token: str,
+    backend,
+    *,
+    slot = None,
+    identity: tuple,
+) -> CodingModelHold:
     """Protect one admitted concrete backend for a whole native coding request.
 
     Caller MUST hold model_load_gate + inference_lifecycle_gate through non-evicting
@@ -122,18 +134,26 @@ def hold_coding_model(token: str, backend, *, slot = None, identity: tuple) -> C
     with _lock:
         existing = _coding_holds.get(token)
         if existing is not None:
-            if existing.backend is backend and existing.slot is slot and existing.identity == identity:
+            if (
+                existing.backend is backend
+                and existing.slot is slot
+                and existing.identity == identity
+            ):
                 return existing
             raise ValueError("A coding request owner token cannot be retargeted")
         hold = CodingModelHold(backend, slot, identity)
         if any(_coding_target_matches(hold, b, s) for b, s in _coding_mutations):
             raise _coding_refusal("Studio is changing this model right now. Try again in a moment.")
         if identity is None or coding_model_identity(backend) != identity:
-            raise _coding_refusal("The selected model changed before Coding could use it. Try again.")
+            raise _coding_refusal(
+                "The selected model changed before Coding could use it. Try again."
+            )
         if slot is not None:
             from core.inference import model_slots
             if slot not in model_slots.slots or backend not in (slot.llama, slot.orchestrator):
-                raise _coding_refusal("The selected model changed before Coding could use it. Try again.")
+                raise _coding_refusal(
+                    "The selected model changed before Coding could use it. Try again."
+                )
         _coding_holds[token] = hold
         return hold
 
@@ -153,7 +173,12 @@ def coding_model_protection_count(backend = None, *, slot = None) -> int:
         return sum(_coding_target_matches(h, backend, slot) for h in _coding_holds.values())
 
 
-def require_coding_model_unprotected(backend = None, *, slot = None, action = "Model maintenance") -> None:
+def require_coding_model_unprotected(
+    backend = None,
+    *,
+    slot = None,
+    action = "Model maintenance",
+) -> None:
     """Refuse destructive management, including force, without leaking owner/model IDs."""
     with _lock:
         if any(_coding_target_matches(h, backend, slot) for h in _coding_holds.values()):
@@ -161,7 +186,12 @@ def require_coding_model_unprotected(backend = None, *, slot = None, action = "M
 
 
 @contextlib.contextmanager
-def coding_model_mutation(backend = None, *, slot = None, action = "Model maintenance"):
+def coding_model_mutation(
+    backend = None,
+    *,
+    slot = None,
+    action = "Model maintenance",
+):
     """Fence lower-owner destruction vs hold publication, without holding a lock over work."""
     mutation = (backend, slot)
     with _lock:
@@ -181,12 +211,15 @@ def coding_model_mutation(backend = None, *, slot = None, action = "Model mainte
 
 def guards_coding_model(action: str):
     """Decorate a concrete backend's destructive synchronous lifecycle operation."""
+
     def decorate(fn):
         @functools.wraps(fn)
         def guarded(self, *args, **kwargs):
             with coding_model_mutation(self, action = action):
                 return fn(self, *args, **kwargs)
+
         return guarded
+
     return decorate
 
 
@@ -1121,7 +1154,11 @@ async def idle_unload_loop(poll_seconds: float = 15.0) -> None:
                         _set_last_unloaded(None)
                 if resident is not None and await asyncio.to_thread(_user_pinned, resident):
                     continue
-                if resident is not None and not coding_model_protection_count(resident) and _is_idle(ttl):
+                if (
+                    resident is not None
+                    and not coding_model_protection_count(resident)
+                    and _is_idle(ttl)
+                ):
                     freed = current
                     manifest = None
                     if await asyncio.to_thread(get_auto_unload_keep_kv):

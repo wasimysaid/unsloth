@@ -19,9 +19,14 @@ def test_native_stream_keeps_tool_and_reasoning_items_through_oauth_retry(monkey
     ]
     schema = {"type": "object", "properties": {"if": {"type": "array", "uniqueItems": True}}}
     payload = {
-        "model": "test-model", "input": inputs, "reasoning": {"effort": "high", "summary": "auto"},
+        "model": "test-model",
+        "input": inputs,
+        "reasoning": {"effort": "high", "summary": "auto"},
         "tools": [{"type": "function", "name": "read", "parameters": schema, "strict": False}],
-        "tool_choice": "auto", "max_output_tokens": 1024, "temperature": 0.8, "prompt_cache_key": "run",
+        "tool_choice": "auto",
+        "max_output_tokens": 1024,
+        "temperature": 0.8,
+        "prompt_cache_key": "run",
     }
     events = (
         b'data: {"type":"response.reasoning_summary_text.delta","delta":"Thinking"}\n\n'
@@ -30,8 +35,15 @@ def test_native_stream_keeps_tool_and_reasoning_items_through_oauth_retry(monkey
     )
     sent = []
 
-    async def resolve(provider, *, force_refresh = False, expected_access_token = None):
-        assert provider == "sub" and expected_access_token == ("first-token" if force_refresh else None)
+    async def resolve(
+        provider,
+        *,
+        force_refresh = False,
+        expected_access_token = None,
+    ):
+        assert provider == "sub" and expected_access_token == (
+            "first-token" if force_refresh else None
+        )
         return ("replacement-token" if force_refresh else "first-token", "acct")
 
     def upstream(request):
@@ -51,7 +63,11 @@ def test_native_stream_keeps_tool_and_reasoning_items_through_oauth_retry(monkey
         return httpx.Response(200, content = events, headers = {"content-type": "text/event-stream"})
 
     monkeypatch.setattr(codex.codex_auth, "resolve_access", resolve)
-    monkeypatch.setattr(codex, "_create_http_client", lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)))
+    monkeypatch.setattr(
+        codex,
+        "_create_http_client",
+        lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)),
+    )
 
     async def run():
         async with codex.open_coding_responses("sub", payload, account_id = "acct") as response:
@@ -66,7 +82,12 @@ def test_native_stream_keeps_tool_and_reasoning_items_through_oauth_retry(monkey
 def test_subscription_rebind_never_sends_to_new_account(monkeypatch, rebind_on_refresh):
     upstream_calls = []
 
-    async def resolve(provider, *, force_refresh = False, **_):
+    async def resolve(
+        provider,
+        *,
+        force_refresh = False,
+        **_,
+    ):
         account = "old" if rebind_on_refresh and not force_refresh else "new"
         return f"{account}-token", account
 
@@ -75,11 +96,17 @@ def test_subscription_rebind_never_sends_to_new_account(monkeypatch, rebind_on_r
         return httpx.Response(401, json = {"detail": "unauthorized"})
 
     monkeypatch.setattr(codex.codex_auth, "resolve_access", resolve)
-    monkeypatch.setattr(codex, "_create_http_client", lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)))
+    monkeypatch.setattr(
+        codex,
+        "_create_http_client",
+        lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)),
+    )
 
     async def run():
         with pytest.raises((codex.codex_auth.CodexAuthError, codex.CodexTransportError)):
-            async with codex.open_coding_responses("sub", {"model": "m", "input": []}, account_id = "old"):
+            async with codex.open_coding_responses(
+                "sub", {"model": "m", "input": []}, account_id = "old"
+            ):
                 pytest.fail("account rebound")
 
     asyncio.run(run())
@@ -117,8 +144,14 @@ def test_coding_disconnect_closes_live_response_before_return(monkeypatch):
 
         upstream = lambda request: httpx.Response(200, stream = HeldStream())
         monkeypatch.setattr(codex.codex_auth, "resolve_access", resolve)
-        monkeypatch.setattr(codex, "_create_http_client", lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)))
-        response = ConnectionResponse(codex.open_coding_responses("sub", {}, account_id = "acct"), current_account())
+        monkeypatch.setattr(
+            codex,
+            "_create_http_client",
+            lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)),
+        )
+        response = ConnectionResponse(
+            codex.open_coding_responses("sub", {}, account_id = "acct"), current_account()
+        )
         await asyncio.wait_for(response({"type": "http"}, receive, send), timeout = 2)
         assert any(frame.get("body") == b"data: started\n\n" for frame in sent)
         assert released.is_set()
@@ -142,10 +175,18 @@ def test_coding_response_failure_does_not_expose_upstream_credentials(monkeypatc
         async def send(message):
             sent.append(message)
 
-        upstream = lambda request: httpx.Response(400, json = {"error": {"message": "sensitive-upstream-data"}})
+        upstream = lambda request: httpx.Response(
+            400, json = {"error": {"message": "sensitive-upstream-data"}}
+        )
         monkeypatch.setattr(codex.codex_auth, "resolve_access", resolve)
-        monkeypatch.setattr(codex, "_create_http_client", lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)))
-        response = ConnectionResponse(codex.open_coding_responses("sub", {}, account_id = "acct"), current_account())
+        monkeypatch.setattr(
+            codex,
+            "_create_http_client",
+            lambda: httpx.AsyncClient(transport = httpx.MockTransport(upstream)),
+        )
+        response = ConnectionResponse(
+            codex.open_coding_responses("sub", {}, account_id = "acct"), current_account()
+        )
         await asyncio.wait_for(response({"type": "http"}, receive, send), timeout = 2)
         assert sent[0]["status"] == 400
         assert "sensitive-upstream-data" not in repr(sent)

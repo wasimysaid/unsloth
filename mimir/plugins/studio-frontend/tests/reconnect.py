@@ -8,6 +8,7 @@
 Runs real Mimir processes, not SDK mocks or an external live model. Every run
 retains isolated journals, framed traces, exact artifact hashes and a report.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,8 +35,11 @@ def digest(path: Path) -> str:
 
 
 def delta(text: str) -> bytes:
-    return ("data: " + json.dumps({"choices": [{"delta": {"content": text},
-                                                "finish_reason": None}]}) + "\n\n").encode()
+    return (
+        "data: "
+        + json.dumps({"choices": [{"delta": {"content": text}, "finish_reason": None}]})
+        + "\n\n"
+    ).encode()
 
 
 DONE = b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
@@ -130,14 +134,29 @@ class Consumer(Frontend):
             self.observe(frame)
 
     def completed(self, request):
-        frame = self.event(lambda frame: frame.get("event", {}).get("type") == "completed"
-                           and frame["event"]["request_id"] == request)
+        frame = self.event(
+            lambda frame: frame.get("event", {}).get("type") == "completed"
+            and frame["event"]["request_id"] == request
+        )
         assert not frame["event"]["failed"], frame
         return frame
 
-    def page(self, conversation, cut, anchor = "latest"):
-        return self.call("read_entries", {"conversation_id": conversation, "cut": cut,
-                                         "anchor": anchor, "max_entries": 1, "max_bytes": 1024})
+    def page(
+        self,
+        conversation,
+        cut,
+        anchor = "latest",
+    ):
+        return self.call(
+            "read_entries",
+            {
+                "conversation_id": conversation,
+                "cut": cut,
+                "anchor": anchor,
+                "max_entries": 1,
+                "max_bytes": 1024,
+            },
+        )
 
     def expanded(self, conversation, rows):
         result = []
@@ -145,7 +164,10 @@ class Consumer(Frontend):
             if row["kind"] != "content_ref":
                 result.append(row)
                 continue
-            identity = {"conversation_id": conversation, "transfer_id": "expanded-" + row["entry_id"]}
+            identity = {
+                "conversation_id": conversation,
+                "transfer_id": "expanded-" + row["entry_id"],
+            }
             self.call("open_public_entry", {**identity, **row["content_ref"]})
             chunks = []
             try:
@@ -194,25 +216,61 @@ def main():
     alias.symlink_to(project, target_is_directory = True)
     provider = Provider()
     trace, processes = [], []
-    report = {"status": "running", "evidence": "deterministic provider, real native processes and production Wasm",
-              "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd = Path(__file__).resolve().parents[3], text = True).strip(),
-              "binary": str(binary), "binary_sha256": digest(binary), "package": str(package),
-              "artifacts": {name: digest(package / name)
-                            for name in ["mimir-plugin.toml", "plugin.wasm"]},
-              "timeout_seconds": TIMEOUT, "shutdown_timeout_seconds": 30,
-              "install_timeout_seconds": args.install_timeout, "checks": []}
-    env = {"HOME": str(home), "PATH": os.environ.get("PATH", ""),
-           "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
-           "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
-           "TERM": "xterm-256color", "NO_COLOR": "1"}
-    (agent / "settings.json").write_text(json.dumps({"defaultProvider": "reconnect-test", "defaultModel": "offline"}), encoding="utf-8")
-    (agent / "models.json").write_text(json.dumps({"providers": {"reconnect-test": {
-        "name": "Deterministic reconnect fixture", "baseUrl": provider.url,
-        "api": "openai-chat-completions", "auth": "none", "models": {"offline": {
-            "name": "Offline", "limit": {"context": 128000}, "input": ["text"]}}}}}), encoding="utf-8")
-    (agent / "trust.json").write_text(json.dumps({str(project.parent): False}), encoding="utf-8")
+    report = {
+        "status": "running",
+        "evidence": "deterministic provider, real native processes and production Wasm",
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd = Path(__file__).resolve().parents[3], text = True
+        ).strip(),
+        "binary": str(binary),
+        "binary_sha256": digest(binary),
+        "package": str(package),
+        "artifacts": {
+            name: digest(package / name) for name in ["mimir-plugin.toml", "plugin.wasm"]
+        },
+        "timeout_seconds": TIMEOUT,
+        "shutdown_timeout_seconds": 30,
+        "install_timeout_seconds": args.install_timeout,
+        "checks": [],
+    }
+    env = {
+        "HOME": str(home),
+        "PATH": os.environ.get("PATH", ""),
+        "MIMIR_CODING_AGENT_DIR": str(agent),
+        "MIMIR_DISABLE_MODELS_FETCH": "1",
+        "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
+        "TERM": "xterm-256color",
+        "NO_COLOR": "1",
+    }
+    (agent / "settings.json").write_text(
+        json.dumps({"defaultProvider": "reconnect-test", "defaultModel": "offline"}),
+        encoding = "utf-8",
+    )
+    (agent / "models.json").write_text(
+        json.dumps(
+            {
+                "providers": {
+                    "reconnect-test": {
+                        "name": "Deterministic reconnect fixture",
+                        "baseUrl": provider.url,
+                        "api": "openai-chat-completions",
+                        "auth": "none",
+                        "models": {
+                            "offline": {
+                                "name": "Offline",
+                                "limit": {"context": 128000},
+                                "input": ["text"],
+                            }
+                        },
+                    }
+                }
+            }
+        ),
+        encoding = "utf-8",
+    )
+    (agent / "trust.json").write_text(json.dumps({str(project.parent): False}), encoding = "utf-8")
     saved_policy = {name: (agent / name).read_bytes() for name in ["settings.json", "trust.json"]}
-    (project / "preserved.txt").write_text("preserve saved project data\n", encoding="utf-8")
+    (project / "preserved.txt").write_text("preserve saved project data\n", encoding = "utf-8")
 
     def launch(label):
         frontend = Consumer(binary, env, home, out, label, trace)
@@ -223,12 +281,18 @@ def main():
         report["checks"].append(label)
 
     def prompt(frontend, conversation, key, text):
-        return frontend.call("prompt", {"conversation_id": conversation, "submission_key": key, "text": text})
+        return frontend.call(
+            "prompt", {"conversation_id": conversation, "submission_key": key, "text": text}
+        )
 
     def assert_identity(frontend, conversation, key, original, text):
         before = len(provider.calls)
         receipt = prompt(frontend, conversation, key, text)
-        assert receipt == {"conversation_id": conversation, "submission_key": key, "request_id": original}, receipt
+        assert receipt == {
+            "conversation_id": conversation,
+            "submission_key": key,
+            "request_id": original,
+        }, receipt
         state = frontend.call("state", {"conversation_id": conversation})
         keyed = [request for request in state["requests"] if request["submission_key"] == key]
         assert len(keyed) == 1 and keyed[0]["id"] == original, state
@@ -237,8 +301,13 @@ def main():
         return state
 
     try:
-        install = subprocess.run([str(binary), "plugin", "install", str(package)], cwd = home,
-                                 env = env, capture_output = True, timeout = args.install_timeout)
+        install = subprocess.run(
+            [str(binary), "plugin", "install", str(package)],
+            cwd = home,
+            env = env,
+            capture_output = True,
+            timeout = args.install_timeout,
+        )
         (out / "install.stdout.log").write_bytes(install.stdout)
         (out / "install.stderr.log").write_bytes(install.stderr)
         assert install.returncode == 0, install.stderr.decode(errors = "replace")
@@ -250,14 +319,28 @@ def main():
         start = owner.call("view", {"conversation_id": conversation})
         old_cut = start["event"]["root"]["cut"]
         prompt(owner, conversation, "lost-ack", "Return the deterministic retained answer.")
-        trace.append({"process": owner.label, "operation": "discard_prompt_ack", "submission_key": "lost-ack"})
+        trace.append(
+            {
+                "process": owner.label,
+                "operation": "discard_prompt_ack",
+                "submission_key": "lost-ack",
+            }
+        )
         held = provider.request()
         uncertain = owner.call("state", {"conversation_id": conversation})
-        original = next(request["id"] for request in uncertain["requests"] if request["submission_key"] == "lost-ack")
+        original = next(
+            request["id"]
+            for request in uncertain["requests"]
+            if request["submission_key"] == "lost-ack"
+        )
         report["original_request_id"] = original
-        recovered = assert_identity(owner, conversation, "lost-ack", original, "Changed text must not execute.")
+        recovered = assert_identity(
+            owner, conversation, "lost-ack", original, "Changed text must not execute."
+        )
         assert recovered["active_request"] == original
-        checked("lost acceptance delivery recovered by saved key while running, changed payload does not admit work")
+        checked(
+            "lost acceptance delivery recovered by saved key while running, changed payload does not admit work"
+        )
         owner.call("close_view", {"subscription": start["subscription"]})
         assert owner.call("state", {"conversation_id": conversation})["active_request"] == original
         contender = launch("contender")
@@ -270,11 +353,18 @@ def main():
         capture = owner.call("view", {"conversation_id": conversation})
         cut = capture["event"]["root"]["cut"]
         rows, pages = owner.history(conversation, cut)
-        answer = [row for row in owner.expanded(conversation, rows)
-                  if row["kind"] == "assistant" and row.get("text", "").startswith("retained-answer-")]
-        assert len(answer) == 1 and answer[0]["entry_id"] is not None and not answer[0]["clipped"], answer
+        answer = [
+            row
+            for row in owner.expanded(conversation, rows)
+            if row["kind"] == "assistant" and row.get("text", "").startswith("retained-answer-")
+        ]
+        assert (
+            len(answer) == 1 and answer[0]["entry_id"] is not None and not answer[0]["clipped"]
+        ), answer
         assert answer[0]["text"] == "retained-answer-" + "z" * 100000, "saved text is lossless"
-        assert len(pages) > 1 and any(not owner.expanded(conversation, page["rows"]) for page in pages), pages
+        assert len(pages) > 1 and any(
+            not owner.expanded(conversation, page["rows"]) for page in pages
+        ), pages
         assert len({row["id"] for row in rows}) == len(rows)
         old_rows, _ = owner.history(conversation, old_cut)
         assert not any(row.get("text", "").startswith("retained-answer-") for row in old_rows)
@@ -292,7 +382,9 @@ def main():
             assert page["last_id"] and page["last_id"] != anchor
             anchor = page["last_id"]
         assert forward == rows
-        checked("view detach/rejoin retains accepted work, busy owner refusal, captured-cut 1-entry/1-KiB paging and oversized chunk decoding")
+        checked(
+            "view detach/rejoin retains accepted work, busy owner refusal, captured-cut 1-entry/1-KiB paging and oversized chunk decoding"
+        )
         project.chmod(0)
         try:
             owner.call("open", {"conversation_id": conversation}, error = "denied")
@@ -305,26 +397,38 @@ def main():
         finally:
             missing_live.rename(project)
         still_owned = owner.call("open", {"conversation_id": conversation})
-        assert still_owned["info"]["id"] == conversation and still_owned["info"]["cwd"] == str(project.resolve())
+        assert still_owned["info"]["id"] == conversation and still_owned["info"]["cwd"] == str(
+            project.resolve()
+        )
         assert len(still_owned["requests"]) == 1 and still_owned["requests"][0]["id"] == original
         assert still_owned["active_request"] is None
         late_contender = launch("retained-owner-contender")
         late_contender.call("open", {"conversation_id": conversation}, error = "busy")
         late_contender.finish()
-        checked("compatible retained attachment deliberately reopened: OS-denied/missing saved folder refused, same owner preserved and no lease takeover")
+        checked(
+            "compatible retained attachment deliberately reopened: OS-denied/missing saved folder refused, same owner preserved and no lease takeover"
+        )
         owner.finish()
         restarted = launch("completed-restart")
         reopened = restarted.call("open", {"conversation_id": conversation})
-        assert reopened["info"]["id"] == conversation and reopened["info"]["cwd"] == str(project.resolve())
+        assert reopened["info"]["id"] == conversation and reopened["info"]["cwd"] == str(
+            project.resolve()
+        )
         assert reopened["active_request"] is None
-        assert_identity(restarted, conversation, "lost-ack", original, "Restart must not replay this.")
+        assert_identity(
+            restarted, conversation, "lost-ack", original, "Restart must not replay this."
+        )
         restart_view = restarted.call("view", {"conversation_id": conversation})
         assert restart_view["event"]["type"] == "start"
         restored, _ = restarted.history(conversation, restart_view["event"]["root"]["cut"])
         assert restored == rows, "reopen changed authoritative saved history"
-        checked("completed process/plugin restart returns original identity without inference and preserves canonical history")
+        checked(
+            "completed process/plugin restart returns original identity without inference and preserves canonical history"
+        )
 
-        interrupted = prompt(restarted, conversation, "owner-loss", "Hold for abrupt process loss.")["request_id"]
+        interrupted = prompt(
+            restarted, conversation, "owner-loss", "Hold for abrupt process loss."
+        )["request_id"]
         crashed_stream = provider.request()
         restarted.process.kill()
         code = restarted.process.wait(timeout = 30)
@@ -335,10 +439,23 @@ def main():
         successor = launch("interrupted-restart")
         after_loss = successor.call("open", {"conversation_id": conversation})
         assert after_loss["active_request"] is None
-        interrupted_state = assert_identity(successor, conversation, "owner-loss", interrupted, "Do not turn recovery into continuation.")
-        interrupted_request = next(request for request in interrupted_state["requests"] if request["id"] == interrupted)
+        interrupted_state = assert_identity(
+            successor,
+            conversation,
+            "owner-loss",
+            interrupted,
+            "Do not turn recovery into continuation.",
+        )
+        interrupted_request = next(
+            request for request in interrupted_state["requests"] if request["id"] == interrupted
+        )
         assert interrupted_request["status"] == "interrupted", interrupted_state
-        continuation = prompt(successor, conversation, "explicit-continuation", "Continue explicitly after owner loss.")["request_id"]
+        continuation = prompt(
+            successor,
+            conversation,
+            "explicit-continuation",
+            "Continue explicitly after owner loss.",
+        )["request_id"]
         assert continuation != interrupted
         provider.complete(provider.request(), "explicit-successor-answer")
         continued_view = successor.call("view", {"conversation_id": conversation})
@@ -347,7 +464,9 @@ def main():
             successor.completed(continuation)
             continued_view = successor.call("view", {"conversation_id": conversation})
             assert time.monotonic() < deadline
-        checked("abrupt process loss releases lease, interrupted key recovers identity without inference, new key explicitly continues")
+        checked(
+            "abrupt process loss releases lease, interrupted key recovers identity without inference, new key explicitly continues"
+        )
         successor.finish()
 
         denied = launch("denied-folder")
@@ -376,45 +495,77 @@ def main():
         restored_state = final.call("open", {"conversation_id": conversation})
         assert restored_state["info"]["cwd"] == str(project.resolve())
         assert restored_state["info"]["id"] == conversation
-        checked("saved canonical folder denied/missing errors are actionable; restoration reopens same ID without substitute or fork")
+        checked(
+            "saved canonical folder denied/missing errors are actionable; restoration reopens same ID without substitute or fork"
+        )
 
         slow_start = final.call("view", {"conversation_id": conversation})
-        slow_request = prompt(final, conversation, "slow-reader", "Exercise the bounded native suffix.")["request_id"]
+        slow_request = prompt(
+            final, conversation, "slow-reader", "Exercise the bounded native suffix."
+        )["request_id"]
         slow_stream = provider.request()
         # Unread stdout fills the pipe and exceeds the native 4096-record suffix, forcing a real reset.
         provider.send(slow_stream, delta("reset-answer-") + delta("r" * 32) * 6000)
         time.sleep(2)
-        reset = final.event(lambda frame: frame.get("subscription") == slow_start["subscription"]
-                            and frame.get("event", {}).get("type") == "reset")
+        reset = final.event(
+            lambda frame: frame.get("subscription") == slow_start["subscription"]
+            and frame.get("event", {}).get("type") == "reset"
+        )
         assert reset["event"]["state"]["active_request"] == slow_request
         recovering_cut = reset["event"]["root"]["cut"]
         before_checkpoint, _ = final.history(conversation, recovering_cut)
         assert not any(row.get("text", "").startswith("reset-answer-") for row in before_checkpoint)
         provider.send(slow_stream, DONE)
         slow_stream.put(None)
-        checkpoint = final.event(lambda frame: frame.get("subscription") == slow_start["subscription"]
-                                 and frame.get("event", {}).get("type") == "checkpoint")
+        checkpoint = final.event(
+            lambda frame: frame.get("subscription") == slow_start["subscription"]
+            and frame.get("event", {}).get("type") == "checkpoint"
+        )
         assert checkpoint["position"] > reset["position"]
         final.completed(slow_request)
         saved, _ = final.history(conversation, checkpoint["event"]["cut"])
-        reset_answers = [row for row in final.expanded(conversation, saved) if row.get("text", "").startswith("reset-answer-")]
-        assert len(reset_answers) == 1 and not reset_answers[0]["clipped"] and reset_answers[0]["entry_id"], reset_answers
-        assert reset_answers[0]["text"] == "reset-answer-" + "r" * 32 * 6000, "saved response is lossless"
-        positions = [frame["response"]["position"] for frame in trace
-                     if frame.get("process") == final.label and "response" in frame
-                     and frame["response"].get("subscription") == slow_start["subscription"]
-                     and "position" in frame["response"]]
+        reset_answers = [
+            row
+            for row in final.expanded(conversation, saved)
+            if row.get("text", "").startswith("reset-answer-")
+        ]
+        assert (
+            len(reset_answers) == 1
+            and not reset_answers[0]["clipped"]
+            and reset_answers[0]["entry_id"]
+        ), reset_answers
+        assert (
+            reset_answers[0]["text"] == "reset-answer-" + "r" * 32 * 6000
+        ), "saved response is lossless"
+        positions = [
+            frame["response"]["position"]
+            for frame in trace
+            if frame.get("process") == final.label
+            and "response" in frame
+            and frame["response"].get("subscription") == slow_start["subscription"]
+            and "position" in frame["response"]
+        ]
         assert positions == sorted(positions), positions
-        report["slow_reader"] = {"reset_position": reset["position"], "checkpoint_position": checkpoint["position"],
-                                  "recovering_cut": recovering_cut, "saved_entry": reset_answers[0]["entry_id"]}
-        checked("actual pipe-backpressured slow reader resets recovering, immutable incomplete cut, ordered checkpoint and one saved lossless response")
+        report["slow_reader"] = {
+            "reset_position": reset["position"],
+            "checkpoint_position": checkpoint["position"],
+            "recovering_cut": recovering_cut,
+            "saved_entry": reset_answers[0]["entry_id"],
+        }
+        checked(
+            "actual pipe-backpressured slow reader resets recovering, immutable incomplete cut, ordered checkpoint and one saved lossless response"
+        )
         final.finish()
-        assert (project / "preserved.txt").read_text(encoding="utf-8") == "preserve saved project data\n"
+        assert (project / "preserved.txt").read_text(
+            encoding = "utf-8"
+        ) == "preserve saved project data\n"
         for name, data in saved_policy.items():
             assert (agent / name).read_bytes() == data
         assert len(provider.calls) == 4, provider.calls
         report["request_ids"] = [original, interrupted, continuation, slow_request]
-        checked("exactly four deliberately admitted inference turns; shared policy and project data unchanged")
+        checked(
+            "exactly four deliberately admitted inference turns; shared policy and project data unchanged"
+        )
         report["status"] = "passed"
     except BaseException as exc:
         report["status"] = "failed"
@@ -425,10 +576,10 @@ def main():
         for frontend in processes:
             frontend.cleanup()
         provider.close()
-        (out / "provider.json").write_text(json.dumps(provider.calls, indent = 2), encoding="utf-8")
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding="utf-8")
+        (out / "provider.json").write_text(json.dumps(provider.calls, indent = 2), encoding = "utf-8")
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding = "utf-8")
         report["provider_requests"] = len(provider.calls)
-        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding="utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding = "utf-8")
         print(json.dumps({"status": report["status"], "report": str(out / "report.json")}))
 
 

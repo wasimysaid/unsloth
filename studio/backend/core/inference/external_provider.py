@@ -2318,16 +2318,24 @@ class ExternalProviderClient:
             or self.request_usage
             or (
                 self.provider_type == "custom"
-                and bool(self._engine is not None or self._served_as or self._known_served_window(model))
+                and bool(
+                    self._engine is not None or self._served_as or self._known_served_window(model)
+                )
             )
         )
 
     def open_chat_completions(
-        self, body: dict[str, Any], *, thread_id: Optional[str] = None, read_timeout: Optional[float] = None
+        self,
+        body: dict[str, Any],
+        *,
+        thread_id: Optional[str] = None,
+        read_timeout: Optional[float] = None,
     ):
         """Open the provider's OpenAI-compatible response, with Studio's routing and headers."""
         # Mimir requests usage on every stream. Strict endpoints reject even an empty option.
-        if "stream_options" in body and not (body.get("stream") and self._requests_stream_usage(body["model"])):
+        if "stream_options" in body and not (
+            body.get("stream") and self._requests_stream_usage(body["model"])
+        ):
             body = {key: value for key, value in body.items() if key != "stream_options"}
         return _stream_post_with_compat_fallbacks(
             _loopback_http_client if getattr(self, "_managed_loopback", False) else _client(),

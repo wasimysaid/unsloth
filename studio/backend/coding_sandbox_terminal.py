@@ -22,13 +22,12 @@ from core.coding_worktree import worktree_repository
 from core.inference import os_sandbox, tools
 from state import tool_policy
 
+
 def checkout(mode: str, path: str) -> str:
     if sys.platform != "linux":
         raise ValueError("The Studio coding terminal requires Linux.")
     if installation_has_managed_accounts():
-        raise ValueError(
-            "The Studio coding terminal requires a single-owner Studio installation."
-        )
+        raise ValueError("The Studio coding terminal requires a single-owner Studio installation.")
 
     tool_policy.require_tool_access(mode)
     from core.inference import sandbox_linux
@@ -64,7 +63,10 @@ def launch_request(text: str) -> tuple[dict[str, str], tuple[str, ...]]:
         raise ValueError('Expected a launch request with "env" and "writable".')
     env, writable = request["env"], request["writable"]
     if not isinstance(env, dict) or not all(
-        isinstance(name, str) and isinstance(value, str) and name and "=" not in name
+        isinstance(name, str)
+        and isinstance(value, str)
+        and name
+        and "=" not in name
         and "\x00" not in name + value
         for name, value in env.items()
     ):
@@ -76,8 +78,14 @@ def launch_request(text: str) -> tuple[dict[str, str], tuple[str, ...]]:
     return env, tuple(writable)
 
 
-def launch(mode: str, session: str, root: str, env: dict[str, str], writable: tuple[str, ...],
-           command: list[str]) -> int:
+def launch(
+    mode: str,
+    session: str,
+    root: str,
+    env: dict[str, str],
+    writable: tuple[str, ...],
+    command: list[str],
+) -> int:
     """Run the shell argv Mimir appended, confined to the checkout unless Full access builds."""
     cwd = os.getcwd()
     safe_env = tools._build_safe_env(root, private_temp_dir = "/tmp")
@@ -87,8 +95,11 @@ def launch(mode: str, session: str, root: str, env: dict[str, str], writable: tu
         os.execvpe(command[0], command, safe_env | env)
     start = cwd if os.path.commonpath((cwd, root)) == root else root
     if start != cwd:
-        print(f"Studio terminal: {cwd} is outside the sandbox, so this command starts in {root}.",
-              file = sys.stderr, flush = True)
+        print(
+            f"Studio terminal: {cwd} is outside the sandbox, so this command starts in {root}.",
+            file = sys.stderr,
+            flush = True,
+        )
     # A linked worktree's Git lives in its repository, which follows the checkout:
     # writable in Build, read-only in Plan.
     repository = worktree_repository(root)
@@ -99,7 +110,13 @@ def launch(mode: str, session: str, root: str, env: dict[str, str], writable: tu
     prepared = os_sandbox.prepare_tool_launch(
         os_sandbox.ToolLaunchPlan(
             # env applies the listed variables after the sandbox sets HOME, PATH and TMPDIR.
-            argv = ("env", "-C", start, *(f"{name}={value}" for name, value in env.items()), *command),
+            argv = (
+                "env",
+                "-C",
+                start,
+                *(f"{name}={value}" for name, value in env.items()),
+                *command,
+            ),
             workdir = root,
             env = safe_env,
             preexec_fn = tools._sandbox_preexec,
@@ -115,7 +132,12 @@ def launch(mode: str, session: str, root: str, env: dict[str, str], writable: tu
         if session == "plan":
             # Plan reads the project: remount its checkout bind read-only before the command starts.
             separator = prepared.argv.index("--")
-            prepared.argv = (*prepared.argv[:separator], "--remount-ro", root, *prepared.argv[separator:])
+            prepared.argv = (
+                *prepared.argv[:separator],
+                "--remount-ro",
+                root,
+                *prepared.argv[separator:],
+            )
         options = tools._apply_prepared_launch(prepared, {"stdin": subprocess.DEVNULL})
         proc = os_sandbox.spawn_prepared_launch(prepared, **options)
         signal.signal(signal.SIGTERM, lambda *_: tools._killpg_captured(proc.pid))
@@ -139,7 +161,9 @@ def main() -> int:
             env, writable = launch_request(sys.stdin.read())
             return launch(mode, session, checkout(mode, root), env, writable, command)
         if operation != "check" or rest:
-            raise ValueError("Expected check, or exec with a session mode, a checkout and a command.")
+            raise ValueError(
+                "Expected check, or exec with a session mode, a checkout and a command."
+            )
         request = json.load(sys.stdin)
         if (
             not isinstance(request, dict)
@@ -163,10 +187,10 @@ def main() -> int:
         os.environ["UNSLOTH_STUDIO_SANDBOX_HOME"] = cwd
         return check(mode, request["command"], cwd)
     except HTTPException as exc:
-        print(f"Studio terminal: {exc.detail}", file=sys.stderr)
+        print(f"Studio terminal: {exc.detail}", file = sys.stderr)
         return 125
     except (OSError, ValueError, os_sandbox.SandboxUnavailableError) as exc:
-        print(f"Studio terminal: {exc}", file=sys.stderr)
+        print(f"Studio terminal: {exc}", file = sys.stderr)
         return 125
 
 

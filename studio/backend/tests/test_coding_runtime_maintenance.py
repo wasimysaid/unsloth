@@ -60,13 +60,19 @@ def prepare_update(monkeypatch, tmp_path, llama):
 
 def run_update(tmp_path):
     return updater._run_llama_phase(
-        tmp_path / "llama.cpp", "example/llama", None,
-        tmp_path / "installer.py", None, lambda _: None,
+        tmp_path / "llama.cpp",
+        "example/llama",
+        None,
+        tmp_path / "installer.py",
+        None,
+        lambda _: None,
     )
 
 
 @pytest.mark.parametrize("maintenance_flag", [False, True])
-def test_protected_primary_update_cannot_swallow_unload_refusal_and_install(monkeypatch, tmp_path, maintenance_flag):
+def test_protected_primary_update_cannot_swallow_unload_refusal_and_install(
+    monkeypatch, tmp_path, maintenance_flag
+):
     llama = Llama()
     llama._llama_update_in_progress = maintenance_flag
     calls = prepare_update(monkeypatch, tmp_path, llama)
@@ -132,21 +138,33 @@ def test_primary_mutation_fence_spans_caught_teardown_error_and_installer(monkey
 
 @pytest.mark.parametrize("stuck", [False, True])
 @pytest.mark.parametrize("primary_unavailable", [False, True])
-def test_latest_repair_refuses_a_protected_kept_worker_before_staging(monkeypatch, tmp_path, stuck, primary_unavailable):
+def test_latest_repair_refuses_a_protected_kept_worker_before_staging(
+    monkeypatch, tmp_path, stuck, primary_unavailable
+):
     import core.export as export
     import core.training as training
     import core.inference as core_inference
 
-    idle = SimpleNamespace(is_training_active = lambda: False, is_export_active = lambda: False, is_worker_alive = lambda: False)
+    idle = SimpleNamespace(
+        is_training_active = lambda: False,
+        is_export_active = lambda: False,
+        is_worker_alive = lambda: False,
+    )
     monkeypatch.setattr(training, "get_training_backend", lambda: idle)
     monkeypatch.setattr(export, "get_export_backend", lambda: idle)
-    primary = SimpleNamespace(active_model_name = None, loading_models = set(), is_worker_alive = lambda: False)
+    primary = SimpleNamespace(
+        active_model_name = None, loading_models = set(), is_worker_alive = lambda: False
+    )
     monkeypatch.setattr(orchestrator, "_inference_backend", primary)
     if primary_unavailable:
+
         def unavailable():
             raise RuntimeError("deterministic primary lookup failure")
+
         monkeypatch.setattr(core_inference, "get_inference_backend", unavailable)
-    worker = SimpleNamespace(active_model_name = "org/kept", loading_models = set(), is_worker_alive = lambda: True)
+    worker = SimpleNamespace(
+        active_model_name = "org/kept", loading_models = set(), is_worker_alive = lambda: True
+    )
     slot = model_slots.ExtraSlot(SimpleNamespace(is_active = False), worker, "owner")
     model_slots.slots.append(slot)
     identity = kw.coding_model_identity(worker)
@@ -154,7 +172,11 @@ def test_latest_repair_refuses_a_protected_kept_worker_before_staging(monkeypatc
     if stuck:
         model_slots.slots.remove(slot)
         model_slots.stuck.append(slot)
-    monkeypatch.setattr(transformers, "_latest_pin_data", lambda: {"version": "5.99.0", "packages": ["transformers==5.99.0"]})
+    monkeypatch.setattr(
+        transformers,
+        "_latest_pin_data",
+        lambda: {"version": "5.99.0", "packages": ["transformers==5.99.0"]},
+    )
     monkeypatch.setattr(transformers, "_venv_dir_health", lambda *args: (False, True))
     monkeypatch.setattr(transformers, "_request_latest_repair", lambda: None)
     monkeypatch.setattr(transformers, "hf_env_offline", lambda: False)
@@ -162,14 +184,18 @@ def test_latest_repair_refuses_a_protected_kept_worker_before_staging(monkeypatc
     ended = []
     monkeypatch.setattr(transformers, "end_sidecar_swap", lambda: ended.append(True))
     staged = []
-    monkeypatch.setattr(transformers, "_stage_and_swap_latest_venv", lambda *args: staged.append(True) or True)
+    monkeypatch.setattr(
+        transformers, "_stage_and_swap_latest_venv", lambda *args: staged.append(True) or True
+    )
     assert not transformers._ensure_venv_t5_latest_exists()
     assert not staged and ended == [True]
     assert worker.active_model_name == "org/kept"
     assert kw.coding_model_protection_count(worker) == 1
 
 
-def test_protected_teardown_callback_exception_leaves_latest_tree_and_hold_intact(monkeypatch, tmp_path):
+def test_protected_teardown_callback_exception_leaves_latest_tree_and_hold_intact(
+    monkeypatch, tmp_path
+):
     live = tmp_path / "latest"
     live.mkdir()
     (live / "sentinel").write_text("resident-runtime")

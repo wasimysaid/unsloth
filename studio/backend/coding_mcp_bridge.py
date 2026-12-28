@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Serve one saved Studio connection to Mimir over its owned stdio transport."""
+
 import asyncio
 import os
 import sys
@@ -40,7 +41,8 @@ async def serve(server_id, revision):
                 raise
             remote_tools = []
         tools = [
-            tool for tool in remote_tools
+            tool
+            for tool in remote_tools
             if mcp_client.tool_enabled(row, tool.name)
             and mcp_client.tool_visible_to(tool.model_dump(by_alias = True), "model")
         ]
@@ -57,13 +59,17 @@ async def serve(server_id, revision):
         except Exception:
             return types.CallToolResult(
                 is_error = True,
-                content = [types.TextContent(type = "text", text = "Studio could not call this MCP tool.")],
+                content = [
+                    types.TextContent(type = "text", text = "Studio could not call this MCP tool.")
+                ],
             )
 
     async def list_resources(ctx, _params):
         row = connection()
         records = await mcp_client.list_model_resources(ctx.lifespan_context, row["url"])
-        return types.ListResourcesResult(resources = [types.Resource.model_validate(record) for record in records or []])
+        return types.ListResourcesResult(
+            resources = [types.Resource.model_validate(record) for record in records or []]
+        )
 
     async def read_resource(ctx, params):
         listed = await list_resources(ctx, None)
@@ -73,9 +79,12 @@ async def serve(server_id, revision):
         return await ctx.lifespan_context.read_resource_mcp(params.uri)
 
     server = Server(
-        "studio-" + server_id, lifespan = lifespan,
-        on_list_tools = list_tools, on_call_tool = call_tool,
-        on_list_resources = list_resources, on_read_resource = read_resource,
+        "studio-" + server_id,
+        lifespan = lifespan,
+        on_list_tools = list_tools,
+        on_call_tool = call_tool,
+        on_list_resources = list_resources,
+        on_read_resource = read_resource,
     )
     async with stdio_server() as (reader, writer):
         await server.run(reader, writer, server.create_initialization_options())

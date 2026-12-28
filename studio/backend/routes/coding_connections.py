@@ -26,13 +26,20 @@ router = APIRouter(include_in_schema = False)
 def _current_login(account: AccountContext) -> bool:
     row = storage.get_user_record(account.username)
     return bool(
-        row and row["is_active"] and not account.via_api_key
-        and row["account_id"] == account.account_id and row["role"] == account.role
+        row
+        and row["is_active"]
+        and not account.via_api_key
+        and row["account_id"] == account.account_id
+        and row["role"] == account.role
         and storage.credential_generation(row["jwt_secret"]) == account.credential_gen
     )
 
 
-def _retry_headers(delay: str | None, millis: str | None = None, directive: str | None = None) -> dict[str, str]:
+def _retry_headers(
+    delay: str | None,
+    millis: str | None = None,
+    directive: str | None = None,
+) -> dict[str, str]:
     """Only forward bounded delays, HTTP dates and explicit retry decisions."""
     headers = {}
     decision = (directive or "").strip().lower()
@@ -51,7 +58,12 @@ def _retry_headers(delay: str | None, millis: str | None = None, directive: str 
 
 
 class ConnectionResponse(Response):
-    def __init__(self, exchange, account: AccountContext, meter: usage_cap.ModelCall | None = None):
+    def __init__(
+        self,
+        exchange,
+        account: AccountContext,
+        meter: usage_cap.ModelCall | None = None,
+    ):
         super().__init__()
         self.exchange = exchange
         self.account = account
@@ -84,7 +96,11 @@ class ConnectionResponse(Response):
                 async with self._open() as upstream:
                     if not upstream.is_success:
                         response = JSONResponse(
-                            {"error": {"message": f"Provider returned HTTP {upstream.status_code}."}},
+                            {
+                                "error": {
+                                    "message": f"Provider returned HTTP {upstream.status_code}."
+                                }
+                            },
                             status_code = upstream.status_code if upstream.is_error else 502,
                             headers = _retry_headers(
                                 upstream.headers.get("retry-after"),
@@ -102,12 +118,16 @@ class ConnectionResponse(Response):
                     started = True
                     await response.stream_response(send)
             except usage_cap.TokenLimitReached as exc:
-                await JSONResponse({"error": exc.detail}, status_code = 429, headers = exc.headers)(scope, receive, send)
+                await JSONResponse({"error": exc.detail}, status_code = 429, headers = exc.headers)(
+                    scope, receive, send
+                )
             except (httpx.HTTPError, CodexTransportError, CodexAuthError) as exc:
                 if started:
                     raise
-                status = exc.status if isinstance(exc, CodexTransportError) else (
-                    401 if isinstance(exc, CodexAuthError) else 502
+                status = (
+                    exc.status
+                    if isinstance(exc, CodexTransportError)
+                    else (401 if isinstance(exc, CodexAuthError) else 502)
                 )
                 # Upstream errors can carry request details and credential metadata.
                 message = {
@@ -120,9 +140,9 @@ class ConnectionResponse(Response):
                         exc.metadata.get("retry_after"),
                         directive = "false" if exc.metadata.get("terminal") else None,
                     )
-                await JSONResponse({"error": {"message": message}}, status_code = status, headers = headers)(
-                    scope, receive, send
-                )
+                await JSONResponse(
+                    {"error": {"message": message}}, status_code = status, headers = headers
+                )(scope, receive, send)
             finally:
                 tasks.cancel_scope.cancel()
 
@@ -152,7 +172,11 @@ async def _provider_response(connection_id: str, request: Request, resolve):
     from core.coding_runtime import connection_account_for
 
     scheme, _, bearer = request.headers.get("Authorization", "").partition(" ")
-    account = connection_account_for(request.app, bearer) if scheme.lower() == "bearer" and bearer else None
+    account = (
+        connection_account_for(request.app, bearer)
+        if scheme.lower() == "bearer" and bearer
+        else None
+    )
     if account is None or not await asyncio.to_thread(_current_login, account):
         raise HTTPException(403, "A current Coding session is required.")
     try:

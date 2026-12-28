@@ -15490,10 +15490,7 @@ def _claim_slot_for_non_preview(fastapi_request) -> None:
 
 
 async def load_model_for_coding(
-    request: LoadRequest,
-    fastapi_request: Request,
-    current_subject: str,
-    protection_token: str,
+    request: LoadRequest, fastapi_request: Request, current_subject: str, protection_token: str
 ):
     """Host admission plus whole-request protection, under the existing gates.
 
@@ -15519,25 +15516,29 @@ async def load_model_for_coding(
     account_access.require_live_account()
     await _require_drafter_access(request)
     # Neither force nor alongside is coding admission: never mutate another workload.
-    request = request.model_copy(update = {
-        "force_reload": False, "force_cancel_active": False,
-        "alongside": False, "force_alongside": False,
-    })
+    request = request.model_copy(
+        update = {
+            "force_reload": False,
+            "force_cancel_active": False,
+            "alongside": False,
+            "force_alongside": False,
+        }
+    )
     requested = _model_key(request)
     prior_slot = routed_slot.set(None)
     try:
         async with model_load_gate(), inference_lifecycle_gate():
             _raise_if_sidecar_swap_in_progress()
             for slot in (None, *model_slots.visible()):
-                if not await asyncio.to_thread(model_slots.in_slot, slot, lambda: _loaded_satisfies(requested)):
+                if not await asyncio.to_thread(
+                    model_slots.in_slot, slot, lambda: _loaded_satisfies(requested)
+                ):
                     continue
                 routed_slot.set(slot)
                 llama = get_llama_cpp_backend()
                 backend = llama if llama.is_loaded else _peek_inference_backend()
                 identity = coding_model_identity(backend)
-                return hold_coding_model(
-                    protection_token, backend, slot = slot, identity = identity
-                )
+                return hold_coding_model(protection_token, backend, slot = slot, identity = identity)
 
             def busy_reason(own_load):
                 llama = _llama_cpp_backend
@@ -15567,27 +15568,39 @@ async def load_model_for_coding(
                 require_coding_model_unprotected(action = "Loading a coding model")
                 reason = busy_reason(own_load)
                 if reason:
-                    raise HTTPException(status_code = 409, detail = {
-                        "error": "coding_model_busy", "message": reason,
-                    })
+                    raise HTTPException(
+                        status_code = 409,
+                        detail = {
+                            "error": "coding_model_busy",
+                            "message": reason,
+                        },
+                    )
 
             require_empty_chat()
             try:
                 await _run_tracked_load_model_impl(
-                    request, fastapi_request, current_subject,
+                    request,
+                    fastapi_request,
+                    current_subject,
                     on_reload_confirmed = lambda *, cancel: require_empty_chat(own_load = True),
                     allow_gpu_owner_eviction = False,
                 )
             except GpuOwnerBusyError as exc:
-                raise HTTPException(status_code = 409, detail = {
-                    "error": "coding_model_busy",
-                    "message": "Another workload took the GPU while the model was loading. Try again when it finishes.",
-                }) from exc
+                raise HTTPException(
+                    status_code = 409,
+                    detail = {
+                        "error": "coding_model_busy",
+                        "message": "Another workload took the GPU while the model was loading. Try again when it finishes.",
+                    },
+                ) from exc
             if not await asyncio.to_thread(_loaded_satisfies, requested):
-                raise HTTPException(status_code = 409, detail = {
-                    "error": "coding_model_changed",
-                    "message": "The model didn't stay loaded. Pick it again and retry.",
-                })
+                raise HTTPException(
+                    status_code = 409,
+                    detail = {
+                        "error": "coding_model_changed",
+                        "message": "The model didn't stay loaded. Pick it again and retry.",
+                    },
+                )
             llama = get_llama_cpp_backend()
             backend = llama if llama.is_loaded else _peek_inference_backend()
             return hold_coding_model(
@@ -21338,8 +21351,12 @@ def model_load_pending(model_key: str, current_subject: str) -> bool:
         attempts = [*_pending_load_attempts.values(), *_scoped_load_attempts.values()]
         if _running_load_attempt is not None:
             attempts.append(_running_load_attempt)
-        return any(attempt.model_key == model_key and attempt.subject == current_subject
-                   and not attempt.cancel_event.is_set() for attempt in attempts)
+        return any(
+            attempt.model_key == model_key
+            and attempt.subject == current_subject
+            and not attempt.cancel_event.is_set()
+            for attempt in attempts
+        )
 
 
 def cancel_pending_loads() -> int:
@@ -25589,11 +25606,16 @@ async def install_latest_transformers_route(
 
         def _require_sidecar_models_unprotected() -> None:
             from core.inference.llama_keepwarm import require_coding_model_unprotected
-
-            require_coding_model_unprotected(backend, action = "Installing a new transformers version")
+            require_coding_model_unprotected(
+                backend, action = "Installing a new transformers version"
+            )
             for slot in model_slots.resident():
-                if slot.orchestrator.active_model_name or model_slots._worker_alive(slot.orchestrator):
-                    require_coding_model_unprotected(slot = slot, action = "Installing a new transformers version")
+                if slot.orchestrator.active_model_name or model_slots._worker_alive(
+                    slot.orchestrator
+                ):
+                    require_coding_model_unprotected(
+                        slot = slot, action = "Installing a new transformers version"
+                    )
 
         def _unload_before_swap() -> None:
             _require_sidecar_models_unprotected()
@@ -25661,7 +25683,9 @@ async def install_latest_transformers_route(
                     _require_sidecar_models_unprotected()
                     if request.force_cancel_active:
                         from core.inference.llama_keepwarm import require_coding_model_unprotected
-                        require_coding_model_unprotected(action = "Forcing a transformers installation")
+                        require_coding_model_unprotected(
+                            action = "Forcing a transformers installation"
+                        )
                 except HTTPException:
                     end_sidecar_swap()
                     raise
@@ -36406,9 +36430,11 @@ async def _proxy_to_external_provider(
     declared_window = ((saved_provider_snapshot or {}).get("context_windows") or {}).get(model)
     read_loaded_window = _loads_own_window or declared_window is not None
     if declared_window:
-        payload = payload.model_copy(update = {
-            "context_window": min(declared_window, payload.context_window or declared_window),
-        })
+        payload = payload.model_copy(
+            update = {
+                "context_window": min(declared_window, payload.context_window or declared_window),
+            }
+        )
     # UNSLOTH_CONTEXT_OVERFLOW must not bypass Studio's auto-compact switch.
     if (
         managed is None
@@ -36419,7 +36445,9 @@ async def _proxy_to_external_provider(
         if read_loaded_window or not payload.context_window:
             _loaded_window = await client.served_context_window(model)
         _served_window = min(filter(None, (payload.context_window, _loaded_window)), default = None)
-        if _served_window and (declared_window or _loaded_window or not payload.compaction_threshold):
+        if _served_window and (
+            declared_window or _loaded_window or not payload.compaction_threshold
+        ):
             payload = _with_served_compaction_window(payload, _served_window)
 
     _meter_window, _meter_display_only = None, False

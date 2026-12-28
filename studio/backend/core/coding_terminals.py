@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The local address a background terminal says it serves, read from its recent output."""
+
 from __future__ import annotations
 
 import re

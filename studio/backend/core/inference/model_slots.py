@@ -175,7 +175,12 @@ def eviction_victims(
     for slot in sorted(candidates, key = lambda s: s.last_used):
         planned = getattr(slot.llama, "_planned_vram_mib", {})
         held = sum(mib for idx, mib in planned.items() if gpu_indices is None or idx in gpu_indices)
-        if slot.generations or slot.refs or coding_model_protection_count(slot = slot) or (planned and not held):
+        if (
+            slot.generations
+            or slot.refs
+            or coding_model_protection_count(slot = slot)
+            or (planned and not held)
+        ):
             continue
         if discrete and not planned and cpu_only(slot.llama):
             continue
@@ -188,7 +193,6 @@ def eviction_victims(
 
 def claim_victim(slot: ExtraSlot) -> bool:
     from fastapi import HTTPException
-
     try:
         with coding_model_mutation(slot = slot, action = "Evicting a kept model"):
             with lock:

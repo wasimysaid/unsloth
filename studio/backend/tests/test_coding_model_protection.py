@@ -22,7 +22,11 @@ from routes import inference as inf
 
 
 class FakeLlama:
-    def __init__(self, name = "org/A", variant = "Q4_K_M"):
+    def __init__(
+        self,
+        name = "org/A",
+        variant = "Q4_K_M",
+    ):
         self.model_identifier = name
         self.hf_variant = variant
         self.is_loaded = self.is_active = bool(name)
@@ -72,8 +76,14 @@ def owners(monkeypatch):
     orchestrator.routed_slot.reset(previous)
 
 
-def protect(token, backend, slot = None):
-    return kw.hold_coding_model(token, backend, slot = slot, identity = kw.coding_model_identity(backend))
+def protect(
+    token,
+    backend,
+    slot = None,
+):
+    return kw.hold_coding_model(
+        token, backend, slot = slot, identity = kw.coding_model_identity(backend)
+    )
 
 
 def assert_protected(fn):
@@ -118,7 +128,9 @@ def test_removed_slot_cannot_be_protected():
     assert kw.coding_model_protection_count() == 0
 
 
-@pytest.mark.parametrize("phase", ["tool", "unanswered-question", "delegated-activity", "failed-cancellation-cleanup"])
+@pytest.mark.parametrize(
+    "phase", ["tool", "unanswered-question", "delegated-activity", "failed-cancellation-cleanup"]
+)
 def test_hold_survives_inference_gaps_without_ttl_or_task_callbacks(phase, monkeypatch):
     backend = FakeLlama()
     protect("native-request", backend)
@@ -189,7 +201,9 @@ def test_real_llama_lower_owner_guards_precede_any_destructive_side_effect(opera
     assert kw.coding_model_protection_count(backend) == 1
 
 
-@pytest.mark.parametrize("operation", ["load", "unload", "cancel", "respawn", "shutdown", "locked-shutdown", "cleanup"])
+@pytest.mark.parametrize(
+    "operation", ["load", "unload", "cancel", "respawn", "shutdown", "locked-shutdown", "cleanup"]
+)
 def test_real_orchestrator_lower_owner_guards_precede_worker_mutation(operation):
     backend = InferenceOrchestrator.__new__(InferenceOrchestrator)
     backend.active_model_name = "org/A"
@@ -287,7 +301,9 @@ def test_forced_primary_and_extra_route_guards_refuse_before_cancelling(monkeypa
     monkeypatch.setattr(inf, "_llama_cpp_backend", backend)
     monkeypatch.setattr(inf, "_peek_inference_backend", lambda: FakeOrchestrator())
     protect("primary", backend)
-    assert_protected(lambda: inf._raise_or_cancel_active_generations(force = True, action = "Forced reload"))
+    assert_protected(
+        lambda: inf._raise_or_cancel_active_generations(force = True, action = "Forced reload")
+    )
     event = threading.Event()
     slot = slots.ExtraSlot(FakeLlama("org/B"), FakeOrchestrator(), "owner", generations = {event})
     slots.slots.append(slot)
@@ -306,10 +322,25 @@ def admission(monkeypatch):
         pass
 
     monkeypatch.setattr(inf, "_require_drafter_access", no_drafter)
-    request = Request({"type": "http", "method": "POST", "path": "/api/coding/local-models/acquire", "headers": []})
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/coding/local-models/acquire",
+            "headers": [],
+        }
+    )
 
-    def acquire(model = "org/A:Q4_K_M", token = "owner", **kwargs):
-        return asyncio.run(inf.load_model_for_coding(LoadRequest(model_path = model, **kwargs), request, "subject", token))
+    def acquire(
+        model = "org/A:Q4_K_M",
+        token = "owner",
+        **kwargs,
+    ):
+        return asyncio.run(
+            inf.load_model_for_coding(
+                LoadRequest(model_path = model, **kwargs), request, "subject", token
+            )
+        )
 
     return primary, backend, acquire
 
@@ -340,7 +371,9 @@ def test_coding_admission_borrows_exact_kept_slot_with_primary_busy(admission):
     assert orchestrator.routed_slot.get() is None
 
 
-@pytest.mark.parametrize("busy", ["starting", "loading", "kept", "stuck", "decisions", "diffusion", "video"])
+@pytest.mark.parametrize(
+    "busy", ["starting", "loading", "kept", "stuck", "decisions", "diffusion", "video"]
+)
 def test_coding_admission_never_replaces_or_evicts_other_work(admission, monkeypatch, busy):
     primary, backend, acquire = admission
     requested = "org/B:Q4_K_M"
@@ -404,7 +437,9 @@ def test_empty_admission_disables_force_and_publishes_before_unlock(admission, m
     async def load(request, fastapi_request, subject, **kwargs):
         assert kw._load_lock.locked() and kw._lifecycle_lock.locked()
         assert kwargs["allow_gpu_owner_eviction"] is False
-        assert not request.force_cancel_active and not request.force_reload and not request.alongside
+        assert (
+            not request.force_cancel_active and not request.force_reload and not request.alongside
+        )
         kwargs["on_reload_confirmed"](cancel = True)
         primary.is_loaded = primary.is_active = True
         observed.append("loaded")
@@ -424,7 +459,9 @@ def test_empty_admission_disables_force_and_publishes_before_unlock(admission, m
 
 
 @pytest.mark.parametrize("background", [False, True])
-def test_tracked_non_evicting_load_preserves_upstream_kwargs_and_warning_context(monkeypatch, background):
+def test_tracked_non_evicting_load_preserves_upstream_kwargs_and_warning_context(
+    monkeypatch, background
+):
     response = {"loaded": True}
     external_cancel = threading.Event()
     observed = []
@@ -439,12 +476,22 @@ def test_tracked_non_evicting_load_preserves_upstream_kwargs_and_warning_context
         return response
 
     monkeypatch.setattr(inf, "_load_model_impl", load)
-    assert asyncio.run(inf._run_tracked_load_model_impl(
-        LoadRequest(model_path = "org/A"), None, "subject",
-        allow_gpu_owner_eviction = False,
-        impl_kwargs = {"cache_environment": {"HF_HOME": "/isolated-cache"}, "load_cancel_event": external_cancel},
-        background = background,
-    )) is response
+    assert (
+        asyncio.run(
+            inf._run_tracked_load_model_impl(
+                LoadRequest(model_path = "org/A"),
+                None,
+                "subject",
+                allow_gpu_owner_eviction = False,
+                impl_kwargs = {
+                    "cache_environment": {"HF_HOME": "/isolated-cache"},
+                    "load_cancel_event": external_cancel,
+                },
+                background = background,
+            )
+        )
+        is response
+    )
     assert observed == ["subject"]
     assert inf._running_load_attempt is None
     assert inf._load_warnings_reach_user.get() is False
@@ -460,9 +507,18 @@ def test_failed_admission_keeps_existing_hold_and_never_publishes_new_owner(admi
     assert primary.calls == []
 
 
-def test_queued_coding_admission_checks_resident_after_the_gate_not_at_selection(admission, monkeypatch):
+def test_queued_coding_admission_checks_resident_after_the_gate_not_at_selection(
+    admission, monkeypatch
+):
     primary, _, _ = admission
-    request = Request({"type": "http", "method": "POST", "path": "/api/coding/local-models/acquire", "headers": []})
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/coding/local-models/acquire",
+            "headers": [],
+        }
+    )
     loads = []
 
     async def load(request, fastapi_request, subject, **kwargs):
@@ -473,9 +529,11 @@ def test_queued_coding_admission_checks_resident_after_the_gate_not_at_selection
 
     async def drive():
         async with kw.model_load_gate():
-            task = asyncio.create_task(inf.load_model_for_coding(
-                LoadRequest(model_path = "org/A:Q4_K_M"), request, "subject", "queued"
-            ))
+            task = asyncio.create_task(
+                inf.load_model_for_coding(
+                    LoadRequest(model_path = "org/A:Q4_K_M"), request, "subject", "queued"
+                )
+            )
             await asyncio.sleep(0)
             assert not task.done()
             primary.model_identifier = "org/different"
@@ -513,14 +571,20 @@ def test_forced_unload_endpoint_cannot_bypass_request_hold(admission, target):
         name = "org/B"
     else:
         protect("owner", primary)
-    assert_protected(lambda: asyncio.run(inf._unload_model_impl(
-        UnloadRequest(model_path = name, force_cancel_active = True), "subject"
-    )))
+    assert_protected(
+        lambda: asyncio.run(
+            inf._unload_model_impl(
+                UnloadRequest(model_path = name, force_cancel_active = True), "subject"
+            )
+        )
+    )
     assert kw.coding_model_protection_count() == 1
 
 
 @pytest.mark.parametrize("target,force", [("primary", False), ("primary", True), ("extra", True)])
-def test_transformers_installer_refuses_protected_workers_before_any_staging(admission, monkeypatch, target, force):
+def test_transformers_installer_refuses_protected_workers_before_any_staging(
+    admission, monkeypatch, target, force
+):
     import core.export as export
     import core.training as training
     from utils import transformers_latest, transformers_version
@@ -533,7 +597,9 @@ def test_transformers_installer_refuses_protected_workers_before_any_staging(adm
         slot = slots.ExtraSlot(FakeLlama(None), FakeOrchestrator("org/B"), "owner")
         slots.slots.append(slot)
         protect("owner", slot.orchestrator, slot)
-    idle = SimpleNamespace(is_training_active = lambda: False, is_export_active = lambda: False, current_checkpoint = None)
+    idle = SimpleNamespace(
+        is_training_active = lambda: False, is_export_active = lambda: False, current_checkpoint = None
+    )
     monkeypatch.setattr(training, "get_training_backend", lambda: idle)
     monkeypatch.setattr(export, "get_export_backend", lambda: idle)
     monkeypatch.setattr(transformers_version, "try_begin_sidecar_swap", lambda: True)
@@ -544,15 +610,22 @@ def test_transformers_installer_refuses_protected_workers_before_any_staging(adm
         raise AssertionError("A protected sidecar must be refused before installation starts")
 
     monkeypatch.setattr(transformers_latest, "install_latest_transformers", forbidden)
-    assert_protected(lambda: asyncio.run(inf.install_latest_transformers_route(
-        InstallLatestTransformersRequest(version = "5.0.0", force_cancel_active = force), "subject"
-    )))
+    assert_protected(
+        lambda: asyncio.run(
+            inf.install_latest_transformers_route(
+                InstallLatestTransformersRequest(version = "5.0.0", force_cancel_active = force),
+                "subject",
+            )
+        )
+    )
     assert ended == [True]
     assert kw.coding_model_protection_count() == 1
     assert backend.calls == []
 
 
-def test_idle_tick_spares_protection_through_tools_gap_and_frees_independent_slot(admission, monkeypatch):
+def test_idle_tick_spares_protection_through_tools_gap_and_frees_independent_slot(
+    admission, monkeypatch
+):
     from core.inference import media_keepwarm
     from utils import openai_auto_switch_settings as settings
 

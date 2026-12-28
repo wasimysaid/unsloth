@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The latest status of each open conversation in one Mimir process, for every chat list watching."""
+
 from __future__ import annotations
 
 import asyncio
@@ -53,6 +54,7 @@ class _Attempt(_Wire):
 
 class _Summary(_Wire):
     """The fields the chat list reads; the wire's others are left out."""
+
     conversation_id: str = Field(min_length = 1)
     updated_at: str | None = None
     running: bool
@@ -65,7 +67,11 @@ def _summary(value: Any) -> dict[str, Any] | None:
     """A known summary, its waits of unknown kinds left out; None when it is unreadable."""
     if not isinstance(value, dict) or not isinstance(value.get("waiting"), list):
         return None
-    known = [wait for wait in value["waiting"] if not isinstance(wait, dict) or wait.get("kind") in _WAIT_KINDS]
+    known = [
+        wait
+        for wait in value["waiting"]
+        if not isinstance(wait, dict) or wait.get("kind") in _WAIT_KINDS
+    ]
     try:
         return _Summary.model_validate({**value, "waiting": known}).model_dump()
     except ValidationError:
@@ -105,7 +111,9 @@ class SummaryBoard:
                 if not isinstance(stale, str) or self._summaries.pop(stale, None) is None:
                     return
                 event = {"type": "summary_closed", "conversation_id": stale}
-        elif event.get("type") == "summary_closed" and isinstance(event.get("conversation_id"), str):
+        elif event.get("type") == "summary_closed" and isinstance(
+            event.get("conversation_id"), str
+        ):
             self._summaries.pop(event["conversation_id"], None)
         else:
             return

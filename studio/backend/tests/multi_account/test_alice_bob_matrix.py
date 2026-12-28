@@ -82,7 +82,9 @@ def test_object_route_account_matrix(case, actor, request):
     auth_db = request.getfixturevalue("isolated_auth")
     factory = FACTORIES[case.key]
     coding_boundary = (
-        request.getfixturevalue("coding_native_boundary") if case.module == "routes.coding" else None
+        request.getfixturevalue("coding_native_boundary")
+        if case.module == "routes.coding"
+        else None
     )
     initialize_workspaces(accounts)
     params = seed_resource(factory, accounts["alice"], actor)
@@ -151,7 +153,10 @@ def test_owner_can_still_use_own_resource(case, accounts, request):
         response = client.request(
             case.method,
             "/matrix" + format_path(case.path, params),
-            headers = {**bearer("unsloth"), **({"X-Mimir-Runtime-Generation": "1"} if case.module == "routes.coding" else {})},
+            headers = {
+                **bearer("unsloth"),
+                **({"X-Mimir-Runtime-Generation": "1"} if case.module == "routes.coding" else {}),
+            },
             params = factory.query,
             json = factory.body,
         )

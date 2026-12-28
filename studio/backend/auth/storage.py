@@ -1275,7 +1275,12 @@ def account_model_allowlist(account_id: str) -> Optional[tuple[str, ...]]:
     return None if allowlist is None else tuple(allowlist)
 
 
-def delete_account(account_id: str, retire, *, after_disable = None) -> None:
+def delete_account(
+    account_id: str,
+    retire,
+    *,
+    after_disable = None,
+) -> None:
     """retire() must not write auth.db under the lock; a failed retire leaves the account disabled."""
     from auth.policy import account_mutation
     from utils.account_context import AccountContext

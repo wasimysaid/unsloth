@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Studio's own per-account Coding chat metadata. Native history stays shared and unchanged."""
+
 from __future__ import annotations
 
 import threading
@@ -11,6 +12,7 @@ from storage.studio_db import get_app_setting, upsert_app_settings
 
 class PlanHandoff(TypedDict):
     """This chat's plan revision, saved here and implemented in the chat `conversation_id`."""
+
     plan_id: str
     revision: str
     conversation_id: str
@@ -25,8 +27,14 @@ class ChatMeta(TypedDict):
     plan_handoff: PlanHandoff | None
 
 
-DEFAULT_META: ChatMeta = {"title": None, "pinned": False, "archived": False, "unread": False, "seen_at": None,
-                          "plan_handoff": None}
+DEFAULT_META: ChatMeta = {
+    "title": None,
+    "pinned": False,
+    "archived": False,
+    "unread": False,
+    "seen_at": None,
+    "plan_handoff": None,
+}
 _update_lock = threading.Lock()
 
 
@@ -37,7 +45,9 @@ def _key(account_id: str) -> str:
 def read(account_id: str) -> dict[str, ChatMeta]:
     """Saved metadata by conversation ID. An ID that is absent has DEFAULT_META."""
     stored = get_app_setting(_key(account_id), {})
-    return {conversation_id: {**DEFAULT_META, **fields} for conversation_id, fields in stored.items()}
+    return {
+        conversation_id: {**DEFAULT_META, **fields} for conversation_id, fields in stored.items()
+    }
 
 
 def update(account_id: str, conversation_id: str, changes: Mapping[str, object]) -> ChatMeta:

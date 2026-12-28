@@ -6,6 +6,7 @@ request. One chosen next view duplicates its actual atomic start as a recovering
 reset. Positions are remapped monotonically, not interpreted as replay cursors.
 This is deterministic transport evidence, not a naturally occurring native reset.
 """
+
 from __future__ import annotations
 
 import json
@@ -36,19 +37,21 @@ class CodingTransportFaults:
                 body = message.get("body", b"")
                 prefix = b"event: view\ndata: "
                 if body.startswith(prefix):
-                    value = json.loads(body[len(prefix):].strip())
+                    value = json.loads(body[len(prefix) :].strip())
                     position = value.get("position")
                     if isinstance(position, int):
                         value["position"] = position * 2
-                    body = prefix + json.dumps(value, separators=(",", ":")).encode() + b"\n\n"
+                    body = prefix + json.dumps(value, separators = (",", ":")).encode() + b"\n\n"
                     if value.get("event", {}).get("type") == "start" and not injected:
                         assert isinstance(position, int)
                         captured = dict(value)
                         captured["position"] += 1
-                        captured["event"] = dict(value["event"], type="reset", recovering=True)
-                        body += prefix + json.dumps(captured, separators=(",", ":")).encode() + b"\n\n"
+                        captured["event"] = dict(value["event"], type = "reset", recovering = True)
+                        body += (
+                            prefix + json.dumps(captured, separators = (",", ":")).encode() + b"\n\n"
+                        )
                         injected = True
-                    message = dict(message, body=body)
+                    message = dict(message, body = body)
             await send(message)
 
         await self.app(scope, receive, fault_send)

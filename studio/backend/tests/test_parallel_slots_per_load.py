@@ -554,7 +554,9 @@ def test_runtime_parallel_pin_preserves_auto_provenance(backend, from_default, e
     from routes.inference import _llama_runtime_fields
 
     backend._last_load_intent = GgufLoadIntent(
-        model_identifier = "owner/repo", n_parallel = 4, n_parallel_from_default = from_default,
+        model_identifier = "owner/repo",
+        n_parallel = 4,
+        n_parallel_from_default = from_default,
     )
     backend._requested_n_parallel = 4
     backend._commit_effective_parallel_slots(2)
@@ -565,12 +567,18 @@ def test_runtime_parallel_pin_preserves_auto_provenance(backend, from_default, e
     assert InferenceStatusResponse(**fields).model_dump()["requested_n_parallel"] == expected
 
 
-@pytest.mark.parametrize("length, auto_derived, expected", [(0, False, None), (16384, True, None), (8192, False, 8192)])
-def test_runtime_context_pin_keeps_automatic_replay_unpinned(backend, length, auto_derived, expected):
+@pytest.mark.parametrize(
+    "length, auto_derived, expected", [(0, False, None), (16384, True, None), (8192, False, 8192)]
+)
+def test_runtime_context_pin_keeps_automatic_replay_unpinned(
+    backend, length, auto_derived, expected
+):
     from routes.inference import _llama_runtime_fields
 
     backend._last_load_intent = GgufLoadIntent(
-        model_identifier = "owner/repo", n_ctx = length, max_seq_length_auto_derived = auto_derived,
+        model_identifier = "owner/repo",
+        n_ctx = length,
+        max_seq_length_auto_derived = auto_derived,
     )
     fields = _llama_runtime_fields(backend)
     assert fields["requested_context_pin"] == expected

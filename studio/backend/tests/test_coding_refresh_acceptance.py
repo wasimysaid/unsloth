@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Checks for the refresh driver's evidence assertions, not app/native substitutes."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -12,7 +13,9 @@ import zlib
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("coding_refresh_acceptance", TOOLS / "coding_refresh_acceptance.py")
+spec = importlib.util.spec_from_file_location(
+    "coding_refresh_acceptance", TOOLS / "coding_refresh_acceptance.py"
+)
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
 
@@ -57,10 +60,16 @@ class RefreshEvidenceTests(unittest.TestCase):
             driver.validate_mentions(body, project)
 
     def test_network_count_excludes_other_conversations_and_controls(self):
-        requests = [{"path": path} for path in (
-            "/api/coding/conversations/one/events", "/api/coding/conversations/one/entries",
-            "/api/coding/conversations/one/mode", "/api/coding/conversations/two/events",
-            "/api/coding/conversations/one/events")]
+        requests = [
+            {"path": path}
+            for path in (
+                "/api/coding/conversations/one/events",
+                "/api/coding/conversations/one/entries",
+                "/api/coding/conversations/one/mode",
+                "/api/coding/conversations/two/events",
+                "/api/coding/conversations/one/events",
+            )
+        ]
         self.assertEqual(driver.network_counts(requests, "one"), {"events": 2, "entries": 1})
         self.assertEqual(driver.network_counts(requests, "unknown"), {"events": 0, "entries": 0})
 
@@ -73,10 +82,10 @@ class RefreshEvidenceTests(unittest.TestCase):
         chunks = {}
         offset = 8
         while offset < len(png):
-            length = struct.unpack(">I", png[offset:offset + 4])[0]
-            tag = png[offset + 4:offset + 8]
-            data = png[offset + 8:offset + 8 + length]
-            checksum = struct.unpack(">I", png[offset + 8 + length:offset + 12 + length])[0]
+            length = struct.unpack(">I", png[offset : offset + 4])[0]
+            tag = png[offset + 4 : offset + 8]
+            data = png[offset + 8 : offset + 8 + length]
+            checksum = struct.unpack(">I", png[offset + 8 + length : offset + 12 + length])[0]
             self.assertEqual(checksum, zlib.crc32(tag + data))
             chunks[tag] = data
             offset += length + 12
@@ -88,7 +97,10 @@ class RefreshEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "artifact"
             path.write_bytes(b"abc")
-            self.assertEqual(driver.sha256(path), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            self.assertEqual(
+                driver.sha256(path),
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            )
 
 
 if __name__ == "__main__":

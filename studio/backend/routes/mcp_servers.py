@@ -382,7 +382,6 @@ def _address_without_keys(url: str) -> str:
 
 def _row_to_response(row: dict, *, include_headers: bool = True) -> McpServerResponse:
     from core.coding_capabilities import mcp_coding_limit
-
     return McpServerResponse(
         coding_limit = mcp_coding_limit(row),
         id = row["id"],

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Authenticated coding entry boundary, independent of ordinary chat execution."""
+
 from __future__ import annotations
 
 import asyncio
@@ -44,9 +45,13 @@ Generation = Annotated[int, Header(alias = "X-Mimir-Runtime-Generation", ge = 1,
 
 class NativeViewResponse(StreamingResponse):
     """Own the admitted view even if disconnect precedes body iteration."""
+
     def __init__(self, content, runtime, subscription):
-        super().__init__(content, media_type = "text/event-stream",
-                         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        super().__init__(
+            content,
+            media_type = "text/event-stream",
+            headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
         self.runtime = runtime
         self.subscription = subscription
 
@@ -60,6 +65,7 @@ class NativeViewResponse(StreamingResponse):
 
 class NativeContentResponse(Response):
     """Own production and its temporary file, including disconnect before headers."""
+
     media_type = "application/json"
 
     def __init__(self, runtime, conversation_id, selection, generation):
@@ -71,29 +77,42 @@ class NativeContentResponse(Response):
 
     async def __call__(self, scope, receive, send):
         content = None
+
         async def respond():
             nonlocal content
             try:
-                content = await self.runtime.public_entry(self.conversation_id, **self.selection,
-                                                         expected_generation = self.generation)
+                content = await self.runtime.public_entry(
+                    self.conversation_id, **self.selection, expected_generation = self.generation
+                )
             except CodingRuntimeError as exc:
                 error = _http_error(exc)
-                await JSONResponse({"detail": error.detail}, status_code = error.status_code,
-                                   headers = error.headers)(scope, receive, send)
+                await JSONResponse(
+                    {"detail": error.detail}, status_code = error.status_code, headers = error.headers
+                )(scope, receive, send)
                 return
-            await send({"type": "http.response.start", "status": 200,
-                        "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store")]})
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"cache-control", b"no-store"),
+                    ],
+                }
+            )
             while data := await anyio.to_thread.run_sync(content.read, 65536):
                 await send({"type": "http.response.body", "body": data, "more_body": True})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
 
         try:
             async with anyio.create_task_group() as tasks:
+
                 async def serve():
                     try:
                         await respond()
                     finally:
                         tasks.cancel_scope.cancel()
+
                 tasks.start_soon(serve)
                 while True:
                     message = await receive()
@@ -193,18 +212,34 @@ class PromptSubmission(BaseModel):
             previous_end = 0
             for mention in mentions:
                 if isinstance(mention, FileMention):
-                    if any(ord(char) < 32 or ord(char) == 127 for char in mention.path) or len(mention.path.encode("utf-8")) > 32768:
-                        raise ValueError("File references require a bounded path without control characters.")
-                    path = mention.path if mention.kind == "file" else mention.path.rstrip("/") + "/"
+                    if (
+                        any(ord(char) < 32 or ord(char) == 127 for char in mention.path)
+                        or len(mention.path.encode("utf-8")) > 32768
+                    ):
+                        raise ValueError(
+                            "File references require a bounded path without control characters."
+                        )
+                    path = (
+                        mention.path if mention.kind == "file" else mention.path.rstrip("/") + "/"
+                    )
                     expected = (("@" + path).encode("utf-8"), ('@"' + path + '"').encode("utf-8"))
                 else:
                     expected = (("@" + mention.name).encode("utf-8"),)
-                if mention.start < previous_end or mention.end <= mention.start or mention.end > len(encoded):
-                    raise ValueError("Mention ranges must be ordered, non-overlapping UTF-8 byte ranges in the exact text.")
-                if encoded[mention.start:mention.end] not in expected:
+                if (
+                    mention.start < previous_end
+                    or mention.end <= mention.start
+                    or mention.end > len(encoded)
+                ):
+                    raise ValueError(
+                        "Mention ranges must be ordered, non-overlapping UTF-8 byte ranges in the exact text."
+                    )
+                if encoded[mention.start : mention.end] not in expected:
                     raise ValueError("A mention range must match its exact @name or @path.")
                 previous_end = mention.end
-        mentions = sorted([*self.skill_mentions, *self.subagent_mentions, *self.file_mentions], key = lambda mention: mention.start)
+        mentions = sorted(
+            [*self.skill_mentions, *self.subagent_mentions, *self.file_mentions],
+            key = lambda mention: mention.start,
+        )
         if len(mentions) > 64:
             raise ValueError("A coding prompt accepts at most 64 selected mentions.")
         if any(left.end > right.start for left, right in zip(mentions, mentions[1:])):
@@ -214,10 +249,14 @@ class PromptSubmission(BaseModel):
             try:
                 raw = base64.b64decode(image.data, validate = True)
             except (ValueError, binascii.Error) as exc:
-                raise ValueError("Image data must be valid base64, not a URL or host file path.") from exc
+                raise ValueError(
+                    "Image data must be valid base64, not a URL or host file path."
+                ) from exc
             total += len(raw)
             if not raw or len(raw) > MAX_IMAGE_BYTES or total > MAX_TOTAL_IMAGE_BYTES:
-                raise ValueError("Coding images must be nonempty, at most 10 MiB each and 20 MiB total.")
+                raise ValueError(
+                    "Coding images must be nonempty, at most 10 MiB each and 20 MiB total."
+                )
             signatures = {
                 "image/png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
                 "image/jpeg": raw.startswith(b"\xff\xd8\xff"),
@@ -242,7 +281,9 @@ class PermissionsChange(BaseModel):
 
     @model_validator(mode = "after")
     def changes_something(self):
-        if not self.model_fields_set or None in {getattr(self, name) for name in self.model_fields_set}:
+        if not self.model_fields_set or None in {
+            getattr(self, name) for name in self.model_fields_set
+        }:
             raise ValueError("Set at least one permission to a value.")
         return self
 
@@ -276,9 +317,13 @@ class GoalChange(BaseModel):
     revision: str = Field(min_length = 1, max_length = 1024)
     action: Literal["start", "edit", "pause", "resume", "clear"]
     objective: str | None = Field(default = None, min_length = 1, max_length = 65536)
-    done_when: list[Annotated[str, Field(min_length = 1, max_length = 4096)]] | None = Field(default = None, max_length = 64)
+    done_when: list[Annotated[str, Field(min_length = 1, max_length = 4096)]] | None = Field(
+        default = None, max_length = 64
+    )
     max_rounds: int | None = Field(default = None, ge = 1, le = 9007199254740991, strict = True)
-    guidance: Annotated[AcceptAlternative | GoalGuidanceText, Field(discriminator = "kind")] | None = None
+    guidance: (
+        Annotated[AcceptAlternative | GoalGuidanceText, Field(discriminator = "kind")] | None
+    ) = None
 
     @model_validator(mode = "after")
     def valid_action_fields(self):
@@ -287,7 +332,9 @@ class GoalChange(BaseModel):
             if not self.objective or not self.objective.strip():
                 raise ValueError("Start and edit require a non-empty goal objective.")
         elif terms:
-            raise ValueError("Only start and edit accept an objective, done-when checks or a turn limit.")
+            raise ValueError(
+                "Only start and edit accept an objective, done-when checks or a turn limit."
+            )
         if any(not item.strip() for item in self.done_when or []):
             raise ValueError("Done-when checks cannot be blank.")
         if self.action != "resume" and "guidance" in self.model_fields_set:
@@ -362,15 +409,36 @@ _TRY_AGAIN = {
 
 def _http_error(exc: CodingRuntimeError) -> HTTPException:
     if exc.code == "overlap_required":
-        return HTTPException(status_code = 409, detail = {
-            "code": exc.code, "message": exc.message, "overlap": exc.overlap,
-        })
-    status = {"invalid": 400, "invalid_answer": 400, "unsupported_command": 400, "ambiguous_command": 400,
-              "not_found": 404, "denied": 403,
-              "busy": 409, "conflict": 409, "stale_answer": 409, "trust_conflict": 409,
-              "runtime_changed": 409, "stale_plan": 409, "stale_goal": 409,
-              "unavailable": 503, "disconnected": 503, "uncertain": 504,
-              "limit": 429, "failed": 502, "cleanup_failed": 502, "protocol": 502}.get(exc.code, 502)
+        return HTTPException(
+            status_code = 409,
+            detail = {
+                "code": exc.code,
+                "message": exc.message,
+                "overlap": exc.overlap,
+            },
+        )
+    status = {
+        "invalid": 400,
+        "invalid_answer": 400,
+        "unsupported_command": 400,
+        "ambiguous_command": 400,
+        "not_found": 404,
+        "denied": 403,
+        "busy": 409,
+        "conflict": 409,
+        "stale_answer": 409,
+        "trust_conflict": 409,
+        "runtime_changed": 409,
+        "stale_plan": 409,
+        "stale_goal": 409,
+        "unavailable": 503,
+        "disconnected": 503,
+        "uncertain": 504,
+        "limit": 429,
+        "failed": 502,
+        "cleanup_failed": 502,
+        "protocol": 502,
+    }.get(exc.code, 502)
     status, detail = _TRY_AGAIN.get(exc.code, (status, exc.message))
     headers = {"Cache-Control": "no-store"}
     if exc.requires_reopen:
@@ -384,7 +452,13 @@ async def _runtime(request: Request):
     return runtime
 
 
-async def _command(request: Request, method: str, params: dict | None = None, *, generation: int | None = None):
+async def _command(
+    request: Request,
+    method: str,
+    params: dict | None = None,
+    *,
+    generation: int | None = None,
+):
     try:
         runtime = await _runtime(request)
         if generation is None:
@@ -414,8 +488,12 @@ def _local_serving(request: Request, incarnation: str | None = None):
     token = header[7:] if header.lower().startswith("bearer ") else ""
     for runtime in active_runtimes(request.app):
         serving = runtime.local_serving
-        if (serving is not None and not serving.closing and secrets.compare_digest(token.encode(), serving.key.encode())
-                and (incarnation is None or incarnation == serving.incarnation)):
+        if (
+            serving is not None
+            and not serving.closing
+            and secrets.compare_digest(token.encode(), serving.key.encode())
+            and (incarnation is None or incarnation == serving.incarnation)
+        ):
             return serving
     raise HTTPException(403, "The local model session for this request has ended.")
 
@@ -424,7 +502,9 @@ class LocalModelLoad(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     config: ModelLoadConfig | None = None
     force_reload: bool = False
-    load_request_id: str = Field(min_length = 1, max_length = 128, pattern = r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    load_request_id: str = Field(
+        min_length = 1, max_length = 128, pattern = r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    )
 
 
 @router.get("/model-inventory")
@@ -448,25 +528,36 @@ async def browser_load_model(model_id: str, body: LocalModelLoad, request: Reque
     from routes.inference import load_model
     try:
         load = await local_load_request(
-            model_id, body.load_request_id, config = body.config, force_reload = body.force_reload,
+            model_id,
+            body.load_request_id,
+            config = body.config,
+            force_reload = body.force_reload,
         )
         # The shared loader consults Keep models loaded and owns slot placement.
-        return await load_model(load.model_copy(update = {"alongside": True}),
-                                request, request.state.coding_subject)
+        return await load_model(
+            load.model_copy(update = {"alongside": True}), request, request.state.coding_subject
+        )
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
 
 
 @router.post("/models/{model_id}/unload")
-async def browser_unload_model(model_id: str, request: Request, load_request_id: str | None = None):
+async def browser_unload_model(
+    model_id: str,
+    request: Request,
+    load_request_id: str | None = None,
+):
     from core.coding_local_models import local_load_request
     from models.inference import UnloadRequest
     from routes.inference import _model_key, unload_model
+
     try:
         load = await local_load_request(model_id)
         target = load.model_path if load_request_id else _model_key(load)
-        return await unload_model(UnloadRequest(model_path = target, cancel_load_request_id = load_request_id),
-                                  request.state.coding_subject)
+        return await unload_model(
+            UnloadRequest(model_path = target, cancel_load_request_id = load_request_id),
+            request.state.coding_subject,
+        )
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
 
@@ -476,9 +567,13 @@ async def local_models_catalog(request: Request):
     serving = _local_serving(request)
     from core.coding_local_models import local_catalog
     try:
-        return JSONResponse(await local_catalog(serving.subject), headers = {"Cache-Control": "no-store"})
+        return JSONResponse(
+            await local_catalog(serving.subject), headers = {"Cache-Control": "no-store"}
+        )
     except Exception:
-        raise HTTPException(503, "Studio downloaded model inventory is unavailable. Retry explicitly.") from None
+        raise HTTPException(
+            503, "Studio downloaded model inventory is unavailable. Retry explicitly."
+        ) from None
 
 
 @router.post("/local-models/acquire")
@@ -512,7 +607,11 @@ def _is_git_folder(path: Path) -> bool:
         return False
 
 
-def _browse(path: str | None, complete: bool = False, hidden: bool = False) -> dict:
+def _browse(
+    path: str | None,
+    complete: bool = False,
+    hidden: bool = False,
+) -> dict:
     """Read host folders only. Completion never grants project execution authority."""
     try:
         query = (path or "").strip()
@@ -548,19 +647,35 @@ def _browse(path: str | None, complete: bool = False, hidden: bool = False) -> d
                 if len(entries) == 200:
                     truncated = True
                     break
-                entries.append({"name": child.name, "path": child.path,
-                                "is_git": _is_git_folder(Path(child.path))})
+                entries.append(
+                    {
+                        "name": child.name,
+                        "path": child.path,
+                        "is_git": _is_git_folder(Path(child.path)),
+                    }
+                )
         entries.sort(key = lambda entry: entry["name"].casefold())
-        return {"path": str(target),
-                "parent": str(target.parent) if target.parent != target else None,
-                "entries": entries, "truncated": truncated, "filter": leaf,
-                "is_git": _is_git_folder(target)}
+        return {
+            "path": str(target),
+            "parent": str(target.parent) if target.parent != target else None,
+            "entries": entries,
+            "truncated": truncated,
+            "filter": leaf,
+            "is_git": _is_git_folder(target),
+        }
     except FileNotFoundError as exc:
-        raise HTTPException(404, "That host folder does not exist. Check the path or choose its parent.") from exc
+        raise HTTPException(
+            404, "That host folder does not exist. Check the path or choose its parent."
+        ) from exc
     except PermissionError as exc:
-        raise HTTPException(403, "The host OS denies access to that folder. Choose another folder or ask its owner for access.") from exc
+        raise HTTPException(
+            403,
+            "The host OS denies access to that folder. Choose another folder or ask its owner for access.",
+        ) from exc
     except (OSError, ValueError, RuntimeError) as exc:
-        raise HTTPException(400, "That host folder cannot be read. Check the path and host permissions.") from exc
+        raise HTTPException(
+            400, "That host folder cannot be read. Check the path and host permissions."
+        ) from exc
 
 
 @router.get("/runtime")
@@ -593,7 +708,9 @@ def _local_checkouts(path: str):
     try:
         listing = subprocess.run(
             ["git", "-C", str(project), "worktree", "list", "--porcelain", "-z"],
-            capture_output = True, timeout = 3, check = False,
+            capture_output = True,
+            timeout = 3,
+            check = False,
         )
     except FileNotFoundError:
         return []
@@ -613,11 +730,20 @@ def _local_checkouts(path: str):
         if not cwd.is_dir():
             continue
         branch = fields.get(b"branch", b"").removeprefix(b"refs/heads/")
-        checkouts.append({"cwd": str(cwd), "branch": os.fsdecode(branch) or None,
-                          "head": fields.get(b"HEAD", b"")[:8].decode("ascii"), "current": False})
+        checkouts.append(
+            {
+                "cwd": str(cwd),
+                "branch": os.fsdecode(branch) or None,
+                "head": fields.get(b"HEAD", b"")[:8].decode("ascii"),
+                "current": False,
+            }
+        )
     # A selected subdirectory belongs to its innermost checkout.
-    current = max((item for item in checkouts if project.is_relative_to(item["cwd"])),
-                  key = lambda item: len(item["cwd"]), default = None)
+    current = max(
+        (item for item in checkouts if project.is_relative_to(item["cwd"])),
+        key = lambda item: len(item["cwd"]),
+        default = None,
+    )
     if current:
         current["current"] = True
     return sorted(checkouts, key = lambda item: (not item["current"], item["branch"] or item["cwd"]))
@@ -636,7 +762,9 @@ async def local_branches(path: str = Query(min_length = 1, max_length = 32768)):
         result = await asyncio.to_thread(
             subprocess.run,
             ["git", "-C", path, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"],
-            capture_output = True, timeout = 5, check = True,
+            capture_output = True,
+            timeout = 5,
+            check = True,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise HTTPException(503, "Could not read local branches.") from exc
@@ -670,7 +798,9 @@ async def reveal_project(body: RevealProject):
 
 
 @router.get("/catalog")
-async def catalog(request: Request, cwd: str | None = Query(default = None, min_length = 1, max_length = 32768)):
+async def catalog(
+    request: Request, cwd: str | None = Query(default = None, min_length = 1, max_length = 32768)
+):
     # Model choices before any folder is chosen are the host home's effective settings.
     return await _command(request, "catalog", {"cwd": cwd or str(Path.home())})
 
@@ -687,68 +817,115 @@ async def refresh_models(conversation_id: str, request: Request):
     return JSONResponse(result, headers = {"Cache-Control": "no-store"})
 
 
-def _project_text(value: str, limit: int, *, relative: bool = False, empty: bool = False):
-    if ((not empty and not value.strip()) or len(value.encode("utf-8")) > limit
-            or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in value)
-            or (relative and ("\\" in value or ":" in value
-                              or (value and any(part in ("", ".", "..") for part in value.split("/")))))):
+def _project_text(
+    value: str,
+    limit: int,
+    *,
+    relative: bool = False,
+    empty: bool = False,
+):
+    if (
+        (not empty and not value.strip())
+        or len(value.encode("utf-8")) > limit
+        or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in value)
+        or (
+            relative
+            and (
+                "\\" in value
+                or ":" in value
+                or (value and any(part in ("", ".", "..") for part in value.split("/")))
+            )
+        )
+    ):
         raise HTTPException(422, "Choose a valid path or search within the selected project.")
 
 
 @router.get("/project/directory")
-async def project_directory(request: Request,
-                            project_path: str = Query(min_length = 1, max_length = 16384),
-                            path: str = Query(default = "", max_length = 16384),
-                            show_hidden: bool = False):
+async def project_directory(
+    request: Request,
+    project_path: str = Query(min_length = 1, max_length = 16384),
+    path: str = Query(default = "", max_length = 16384),
+    show_hidden: bool = False,
+):
     _project_text(project_path, 16384)
     _project_text(path, 16384, relative = True, empty = True)
-    return await _command(request, "project_directory", {
-        "project_path": project_path, "path": path, "show_hidden": show_hidden,
-    })
+    return await _command(
+        request,
+        "project_directory",
+        {
+            "project_path": project_path,
+            "path": path,
+            "show_hidden": show_hidden,
+        },
+    )
 
 
 @router.get("/project/search")
-async def project_search(request: Request,
-                         project_path: str = Query(min_length = 1, max_length = 16384),
-                         query: str = Query(min_length = 1, max_length = 1024),
-                         show_hidden: bool = False):
+async def project_search(
+    request: Request,
+    project_path: str = Query(min_length = 1, max_length = 16384),
+    query: str = Query(min_length = 1, max_length = 1024),
+    show_hidden: bool = False,
+):
     _project_text(project_path, 16384)
     _project_text(query, 1024)
-    return await _command(request, "project_search", {
-        "project_path": project_path, "query": query, "show_hidden": show_hidden,
-    })
+    return await _command(
+        request,
+        "project_search",
+        {
+            "project_path": project_path,
+            "query": query,
+            "show_hidden": show_hidden,
+        },
+    )
 
 
 @router.get("/project/file")
-async def project_file(request: Request,
-                       project_path: str = Query(min_length = 1, max_length = 16384),
-                       path: str = Query(min_length = 1, max_length = 16384),
-                       offset: int = Query(default = 0, ge = 0, le = 9007199254740991),
-                       limit: int = Query(default = 131072, ge = 4, le = 262144),
-                       revision: str | None = Query(default = None, min_length = 1, max_length = 128)):
+async def project_file(
+    request: Request,
+    project_path: str = Query(min_length = 1, max_length = 16384),
+    path: str = Query(min_length = 1, max_length = 16384),
+    offset: int = Query(default = 0, ge = 0, le = 9007199254740991),
+    limit: int = Query(default = 131072, ge = 4, le = 262144),
+    revision: str | None = Query(default = None, min_length = 1, max_length = 128),
+):
     _project_text(project_path, 16384)
     _project_text(path, 16384, relative = True)
     if offset and revision is None:
         raise HTTPException(422, "The next file section requires its previous revision.")
     if revision is not None:
         _project_text(revision, 128)
-    return await _command(request, "project_file", {
-        "project_path": project_path, "path": path, "offset": offset,
-        "limit": limit, "revision": revision,
-    })
+    return await _command(
+        request,
+        "project_file",
+        {
+            "project_path": project_path,
+            "path": path,
+            "offset": offset,
+            "limit": limit,
+            "revision": revision,
+        },
+    )
 
 
 @router.get("/conversations")
-async def conversations(request: Request, cursor: str | None = Query(default = None, max_length = 16384)):
+async def conversations(
+    request: Request, cursor: str | None = Query(default = None, max_length = 16384)
+):
     page = await _command(request, "list", {"cursor": cursor})
     metas = await asyncio.to_thread(coding_chats.read, current_account_id())
-    return {"conversations": [{**_conversation_info(info), "meta": metas.get(info["id"], coding_chats.DEFAULT_META)}
-                              for info in page["sessions"]],
-            "next_cursor": page.get("next_cursor")}
+    return {
+        "conversations": [
+            {**_conversation_info(info), "meta": metas.get(info["id"], coding_chats.DEFAULT_META)}
+            for info in page["sessions"]
+        ],
+        "next_cursor": page.get("next_cursor"),
+    }
 
 
 class ChatMetaChange(BaseModel):
     """Only the fields a request sends change anything."""
+
     model_config = ConfigDict(extra = "forbid", strict = True)
     title: str | None = None
     pinned: bool = False
@@ -759,19 +936,25 @@ class ChatMetaChange(BaseModel):
 
 @router.patch("/conversations/{conversation_id}/meta")
 async def change_chat_meta(conversation_id: str, body: ChatMetaChange):
-    if len(conversation_id) > 128 or any(unicodedata.category(char) == "Cc" for char in conversation_id):
+    if len(conversation_id) > 128 or any(
+        unicodedata.category(char) == "Cc" for char in conversation_id
+    ):
         raise HTTPException(422, "That chat ID is not valid.")
     changes = body.model_dump(exclude_unset = True)
     if not changes:
         raise HTTPException(422, "Send at least one change for this chat.")
     if changes.get("title") is not None:
         title = changes["title"].strip()
-        if not 1 <= len(title) <= 160 or any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in title):
+        if not 1 <= len(title) <= 160 or any(
+            unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in title
+        ):
             raise HTTPException(422, "Chat names must be one line of 1 to 160 characters.")
         changes["title"] = title
     if changes.pop("seen", False):
         changes["seen_at"] = time.time_ns() // 1_000_000
-    return await asyncio.to_thread(coding_chats.update, current_account_id(), conversation_id, changes)
+    return await asyncio.to_thread(
+        coding_chats.update, current_account_id(), conversation_id, changes
+    )
 
 
 # Qualified, so another plugin's `git-workspace` command can neither take it over nor make it ambiguous.
@@ -780,10 +963,20 @@ _GIT_WORKSPACE_COMMAND = "dev.mimir.git-workspace:git-workspace"
 
 async def _git_workspace(runtime, conversation_id: str, request: dict) -> dict:
     operation_id = str(uuid.uuid4())
-    reply = await runtime.command("command", {"conversation_id": conversation_id, "operation_id": operation_id,
-                                              "name": _GIT_WORKSPACE_COMMAND, "tail": json.dumps(request)})
+    reply = await runtime.command(
+        "command",
+        {
+            "conversation_id": conversation_id,
+            "operation_id": operation_id,
+            "name": _GIT_WORKSPACE_COMMAND,
+            "tail": json.dumps(request),
+        },
+    )
     if (reply.get("conversation_id"), reply.get("operation_id"), reply.get("outcome")) != (
-            conversation_id, operation_id, "display") or reply.get("clipped"):
+        conversation_id,
+        operation_id,
+        "display",
+    ) or reply.get("clipped"):
         raise ValueError("incomplete Git workspace result")
     result = json.loads(reply["text"])
     if not isinstance(result, dict):
@@ -796,7 +989,10 @@ def _count(value) -> int | None:
 
 
 @router.get("/conversations/{conversation_id}/git-summary")
-async def git_summary(request: Request, conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
+async def git_summary(
+    request: Request,
+    conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$"),
+):
     """Best effort for the chat list: null whenever the chat is not hosted or Git cannot be read."""
     try:
         runtime = await _runtime(request)
@@ -805,11 +1001,17 @@ async def git_summary(request: Request, conversation_id: str = ApiPath(min_lengt
         if branch is not None and not isinstance(branch, str):
             return None
         comparison = "task" if workspace.get("base") else "uncommitted"
-        changes = await _git_workspace(runtime, conversation_id, {"op": "changes", "comparison": comparison, "offset": 0})
+        changes = await _git_workspace(
+            runtime, conversation_id, {"op": "changes", "comparison": comparison, "offset": 0}
+        )
     except (CodingRuntimeError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return {"branch": branch, "additions": _count(changes.get("additions")), "deletions": _count(changes.get("deletions")),
-            "worktree": bool(workspace.get("base") and workspace.get("id"))}
+    return {
+        "branch": branch,
+        "additions": _count(changes.get("additions")),
+        "deletions": _count(changes.get("deletions")),
+        "worktree": bool(workspace.get("base") and workspace.get("id")),
+    }
 
 
 class ChatDeletion(BaseModel):
@@ -820,7 +1022,8 @@ class ChatDeletion(BaseModel):
 
 def _busy(state: dict) -> bool:
     return bool(state.get("active_request")) or any(
-        request.get("status") in ("queued", "running") for request in state.get("requests") or [])
+        request.get("status") in ("queued", "running") for request in state.get("requests") or []
+    )
 
 
 async def _unless_missing(call):
@@ -835,16 +1038,22 @@ async def _unless_missing(call):
 
 def _kept_chat(code: str, unreferenced_head) -> str:
     """What the person reads when the worktree went but the chat stays."""
-    then = ("The chat is open in another window or app, so it was not deleted. Close it there, then delete the chat again."
-            if code == "busy" else "The chat could not be deleted. Delete it again.")
+    then = (
+        "The chat is open in another window or app, so it was not deleted. Close it there, then delete the chat again."
+        if code == "busy"
+        else "The chat could not be deleted. Delete it again."
+    )
     if isinstance(unreferenced_head, str):
         then += f" The worktree's last commit, {unreferenced_head[:12]}, is on no branch. Keep it with git branch <name> {unreferenced_head[:12]}."
     return "The worktree was removed. " + then
 
 
 @router.delete("/conversations/{conversation_id}")
-async def delete_conversation(request: Request, body: ChatDeletion,
-                              conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")):
+async def delete_conversation(
+    request: Request,
+    body: ChatDeletion,
+    conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$"),
+):
     """Removes the chat's task worktree when asked, then deletes the chat's saved history.
 
     Git is reached only through the chat's open session, Mimir deletes only a chat no
@@ -862,10 +1071,14 @@ async def delete_conversation(request: Request, body: ChatDeletion,
     opened = False
     try:
         runtime = await _runtime(request)
-        state = await _unless_missing(runtime.command("state", {"conversation_id": conversation_id}))
+        state = await _unless_missing(
+            runtime.command("state", {"conversation_id": conversation_id})
+        )
         if body.remove_worktree and state is None:
             # Git is reached through the chat's own session.
-            state = await _unless_missing(runtime.command("open", {"conversation_id": conversation_id}))
+            state = await _unless_missing(
+                runtime.command("open", {"conversation_id": conversation_id})
+            )
             opened = state is not None
         if state is not None and _busy(state):
             raise HTTPException(409, "This chat is still working. Stop it before deleting it.")
@@ -874,14 +1087,20 @@ async def delete_conversation(request: Request, body: ChatDeletion,
                 workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
                 if not (workspace.get("base") and workspace.get("id")):
                     raise HTTPException(409, "This chat has no worktree to remove.")
-                removed = await _git_workspace(runtime, conversation_id,
-                                               {"op": "remove", "id": workspace["id"], "discard": body.discard})
+                removed = await _git_workspace(
+                    runtime,
+                    conversation_id,
+                    {"op": "remove", "id": workspace["id"], "discard": body.discard},
+                )
             except (ValueError, KeyError, TypeError) as exc:
                 raise HTTPException(502, "Studio could not read this chat's worktree.") from exc
             if removed.get("ok") is not True:
                 # The Git plugin's own refusal, for example uncommitted work; the chat stays.
-                return {"ok": False, "code": str(removed.get("code") or "failed"),
-                        "message": str(removed.get("message") or "The worktree could not be removed.")}
+                return {
+                    "ok": False,
+                    "code": str(removed.get("code") or "failed"),
+                    "message": str(removed.get("message") or "The worktree could not be removed."),
+                }
             removed_worktree = True
             # A detached worktree's last commit that no branch or tag holds any more.
             unreferenced_head = removed.get("unreferenced_head")
@@ -894,19 +1113,28 @@ async def delete_conversation(request: Request, body: ChatDeletion,
         except CodingRuntimeError as exc:
             if exc.code != "busy" or removed_worktree:
                 raise
-            return {"ok": False, "code": "busy",
-                    "message": "This chat is open in another window or app. Close it there, then delete it."}
+            return {
+                "ok": False,
+                "code": "busy",
+                "message": "This chat is open in another window or app. Close it there, then delete it.",
+            }
     except CodingRuntimeError as exc:
         if not removed_worktree:
             raise _http_error(exc) from exc
-        return {"ok": False, "code": "worktree_removed", "message": _kept_chat(exc.code, unreferenced_head)}
+        return {
+            "ok": False,
+            "code": "worktree_removed",
+            "message": _kept_chat(exc.code, unreferenced_head),
+        }
     finally:
         if opened:
             with anyio.CancelScope(shield = True):
                 try:
                     await runtime.command("close", {"conversation_id": conversation_id})
                 except CodingRuntimeError:
-                    logger.warning("A Coding chat opened to remove its worktree was not confirmed closed")
+                    logger.warning(
+                        "A Coding chat opened to remove its worktree was not confirmed closed"
+                    )
     await asyncio.to_thread(coding_chats.delete, current_account_id(), conversation_id)
     reply = {"ok": True}
     if isinstance(unreferenced_head, str):
@@ -935,7 +1163,9 @@ class SummaryModelTarget(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     provider: str = Field(min_length = 1, max_length = 1024)
     model: str = Field(min_length = 1, max_length = 1024)
-    thinking_effort: Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
+    thinking_effort: Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"] | None = (
+        None
+    )
 
     @model_validator(mode = "after")
     def valid_target(self):
@@ -958,7 +1188,6 @@ _SUMMARY_DEFAULT = "coding.summary-model"
 @router.get("/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True)
 def get_summary_default(response: Response):
     from storage.studio_db import get_app_setting
-
     response.headers["Cache-Control"] = "no-store"
     return SummaryDefault(target = get_app_setting(_SUMMARY_DEFAULT))
 
@@ -970,8 +1199,16 @@ async def set_summary_default(body: SummaryDefault, request: Request):
     target = body.target
     if target is not None:
         providers = await catalog(request, cwd = None)
-        model = next((model for provider in providers if provider["id"] == target.provider
-                      for model in provider["models"] if model["id"] == target.model), None)
+        model = next(
+            (
+                model
+                for provider in providers
+                if provider["id"] == target.provider
+                for model in provider["models"]
+                if model["id"] == target.model
+            ),
+            None,
+        )
         if model is None:
             raise HTTPException(422, "Choose an available summary model.")
         reasoning = model["reasoning"]
@@ -1017,7 +1254,9 @@ def always_allow_command(body: CommandAllowance):
 
 
 @router.delete("/command-allowlist")
-def stop_always_allowing(project: ProjectFolder, prefix: str = Query(min_length = 1, max_length = 1024)):
+def stop_always_allowing(
+    project: ProjectFolder, prefix: str = Query(min_length = 1, max_length = 1024)
+):
     project = _project_folder(project)
     return {"project": project, "prefixes": set_allowed(project, prefix, False)}
 
@@ -1028,14 +1267,30 @@ async def create_conversation(body: ProjectSelection, request: Request):
     generation = None
     if source := body.plan_source:
         generation = source.runtime_generation
-        state = await _command(request, "state", {"conversation_id": source.conversation_id}, generation = generation)
+        state = await _command(
+            request, "state", {"conversation_id": source.conversation_id}, generation = generation
+        )
         plan = state.get("plan") or {}
-        if (plan.get("id") != source.plan_id or plan.get("revision") != source.revision or
-                plan.get("status") not in {"review_pending", "saved_stopped"} or
-                plan.get("clipped") or plan.get("action_disabled_reason") or state.get("action_disabled_reason")):
-            raise HTTPException(409, "The plan changed or is busy. Review its latest version before implementing it.")
-        if cwd != _conversation_info(state["info"])["cwd"] or not body.configuration or body.configuration.mode != "build":
-            raise HTTPException(422, "Plan implementation requires Build mode in the source project.")
+        if (
+            plan.get("id") != source.plan_id
+            or plan.get("revision") != source.revision
+            or plan.get("status") not in {"review_pending", "saved_stopped"}
+            or plan.get("clipped")
+            or plan.get("action_disabled_reason")
+            or state.get("action_disabled_reason")
+        ):
+            raise HTTPException(
+                409,
+                "The plan changed or is busy. Review its latest version before implementing it.",
+            )
+        if (
+            cwd != _conversation_info(state["info"])["cwd"]
+            or not body.configuration
+            or body.configuration.mode != "build"
+        ):
+            raise HTTPException(
+                422, "Plan implementation requires Build mode in the source project."
+            )
     if cwd is None:
         root = _chat_workspaces()
         root.mkdir(parents = True, exist_ok = True)
@@ -1062,26 +1317,44 @@ async def create_conversation(body: ProjectSelection, request: Request):
 _open_views: set[tuple[str, asyncio.Queue]] = set()
 
 
-async def _hand_off_plan(request: Request, source: ReviewedPlanSource, status: str, implementer: str) -> None:
+async def _hand_off_plan(
+    request: Request, source: ReviewedPlanSource, status: str, implementer: str
+) -> None:
     """The source chat's plan stops waiting for a decision: it is saved there and implemented in `implementer`."""
     revision = source.revision
     if status == "review_pending":
         try:
-            await _command(request, "decide_plan", {
-                "conversation_id": source.conversation_id, "plan_id": source.plan_id,
-                "revision": source.revision, "decision": "save_and_stop",
-            }, generation = source.runtime_generation)
+            await _command(
+                request,
+                "decide_plan",
+                {
+                    "conversation_id": source.conversation_id,
+                    "plan_id": source.plan_id,
+                    "revision": source.revision,
+                    "decision": "save_and_stop",
+                },
+                generation = source.runtime_generation,
+            )
             # Saving gives the plan a new revision; the handoff names the saved one.
-            saved = (await _command(request, "state", {"conversation_id": source.conversation_id},
-                                    generation = source.runtime_generation)).get("plan") or {}
+            saved = (
+                await _command(
+                    request,
+                    "state",
+                    {"conversation_id": source.conversation_id},
+                    generation = source.runtime_generation,
+                )
+            ).get("plan") or {}
             if saved.get("id") == source.plan_id and saved.get("status") == "saved_stopped":
                 revision = saved["revision"]
         except HTTPException:
             # The fresh chat exists and is the answer to this request; the source plan just keeps waiting.
-            logger.warning("Saving the handed-off plan in %s failed", source.conversation_id, exc_info = True)
+            logger.warning(
+                "Saving the handed-off plan in %s failed", source.conversation_id, exc_info = True
+            )
     handoff = {"plan_id": source.plan_id, "revision": revision, "conversation_id": implementer}
-    await asyncio.to_thread(coding_chats.update, current_account_id(), source.conversation_id,
-                            {"plan_handoff": handoff})
+    await asyncio.to_thread(
+        coding_chats.update, current_account_id(), source.conversation_id, {"plan_handoff": handoff}
+    )
     # A view of the source that is already open recaptures, and its new state names the implementing chat.
     for conversation_id, queue in _open_views:
         if conversation_id == source.conversation_id:
@@ -1092,8 +1365,12 @@ def _attach_plan_handoff(event, handoff: coding_chats.PlanHandoff | None) -> Non
     """A saved plan this account implements in another chat names that chat."""
     try:
         plan = event["state"]["plan"]
-        handed_off = (handoff is not None and plan["status"] == "saved_stopped"
-                      and plan["id"] == handoff["plan_id"] and plan["revision"] == handoff["revision"])
+        handed_off = (
+            handoff is not None
+            and plan["status"] == "saved_stopped"
+            and plan["id"] == handoff["plan_id"]
+            and plan["revision"] == handoff["revision"]
+        )
     except (KeyError, TypeError):
         return
     if handed_off:
@@ -1113,12 +1390,18 @@ async def open_conversation(conversation_id: str, request: Request):
 
 
 @router.post("/conversations/{conversation_id}/configuration")
-async def configure_model(conversation_id: str, body: ModelConfiguration, request: Request,
-                          generation: Generation):
-    return await _command(request, "configure", {
-        "conversation_id": conversation_id,
-        "configuration": body.model_dump(exclude_unset = True),
-    }, generation = generation)
+async def configure_model(
+    conversation_id: str, body: ModelConfiguration, request: Request, generation: Generation
+):
+    return await _command(
+        request,
+        "configure",
+        {
+            "conversation_id": conversation_id,
+            "configuration": body.model_dump(exclude_unset = True),
+        },
+        generation = generation,
+    )
 
 
 @router.get("/conversations/{conversation_id}/overlap")
@@ -1137,40 +1420,78 @@ async def conversation_subagents(conversation_id: str, request: Request):
 
 
 @router.get("/conversations/{conversation_id}/files")
-async def conversation_files(conversation_id: str, request: Request,
-                             query: str = Query(default = "", max_length = 1024),
-                             max_results: int = Query(default = 40, ge = 1, le = 40)):
-    if len(query.encode("utf-8")) > 1024 or any(ord(char) < 32 or ord(char) == 127 for char in query):
+async def conversation_files(
+    conversation_id: str,
+    request: Request,
+    query: str = Query(default = "", max_length = 1024),
+    max_results: int = Query(default = 40, ge = 1, le = 40),
+):
+    if len(query.encode("utf-8")) > 1024 or any(
+        ord(char) < 32 or ord(char) == 127 for char in query
+    ):
         raise HTTPException(422, "File search text is too long or contains invalid characters.")
-    return await _command(request, "files", {"conversation_id": conversation_id, "query": query, "max_results": max_results})
+    return await _command(
+        request,
+        "files",
+        {"conversation_id": conversation_id, "query": query, "max_results": max_results},
+    )
 
 
 @router.post("/conversations/{conversation_id}/prompts", status_code = 202)
-async def submit_prompt(conversation_id: str, body: PromptSubmission, request: Request,
-                        generation: Generation):
+async def submit_prompt(
+    conversation_id: str, body: PromptSubmission, request: Request, generation: Generation
+):
     if body.text.lstrip().startswith("/"):
         raise HTTPException(400, "Run slash commands from the command menu.")
-    return await _command(request, "prompt", {"conversation_id": conversation_id, **body.model_dump(exclude_unset = True), "overlap_confirmed": body.overlap_confirmed}, generation = generation)
+    return await _command(
+        request,
+        "prompt",
+        {
+            "conversation_id": conversation_id,
+            **body.model_dump(exclude_unset = True),
+            "overlap_confirmed": body.overlap_confirmed,
+        },
+        generation = generation,
+    )
 
 
 @router.post("/conversations/{conversation_id}/requests/{request_id}/withdraw")
-async def withdraw_follow_up(conversation_id: str, request_id: str, request: Request,
-                             generation: Generation):
-    return await _command(request, "withdraw", {"conversation_id": conversation_id, "request_id": request_id}, generation = generation)
+async def withdraw_follow_up(
+    conversation_id: str, request_id: str, request: Request, generation: Generation
+):
+    return await _command(
+        request,
+        "withdraw",
+        {"conversation_id": conversation_id, "request_id": request_id},
+        generation = generation,
+    )
 
 
 @router.post("/conversations/{conversation_id}/requests/{request_id}/cancel")
-async def cancel_request(conversation_id: str, request_id: str, request: Request,
-                         generation: Generation):
-    return await _command(request, "cancel", {"conversation_id": conversation_id, "request_id": request_id}, generation = generation)
+async def cancel_request(
+    conversation_id: str, request_id: str, request: Request, generation: Generation
+):
+    return await _command(
+        request,
+        "cancel",
+        {"conversation_id": conversation_id, "request_id": request_id},
+        generation = generation,
+    )
 
 
 @router.post("/conversations/{conversation_id}/mode")
-async def select_mode(conversation_id: str, body: ModeSelection, request: Request,
-                      generation: Generation):
-    configuration = await _command(request, "configure", {
-        "conversation_id": conversation_id, "configuration": body.model_dump(),
-    }, generation = generation)
+async def select_mode(
+    conversation_id: str, body: ModeSelection, request: Request, generation: Generation
+):
+    configuration = await _command(
+        request,
+        "configure",
+        {
+            "conversation_id": conversation_id,
+            "configuration": body.model_dump(),
+        },
+        generation = generation,
+    )
     return {"conversation_id": conversation_id, "mode": configuration["mode"]}
 
 
@@ -1188,67 +1509,110 @@ _UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_
 _PERMISSIONS_COMMAND = "studio.sandbox-terminal:permissions"
 
 
-async def _terminal_permissions(request: Request, conversation_id: str, generation: int, change: dict) -> dict:
+async def _terminal_permissions(
+    request: Request, conversation_id: str, generation: int, change: dict
+) -> dict:
     """The terminal plugin's `permissions` command: an empty tail reads, a JSON tail changes and reads.
 
     Every value is null when the plugin is not loaded for this conversation."""
     operation_id = str(uuid.uuid4())
     try:
         runtime = await _runtime(request)
-        reply = await runtime.command("command", {
-            "conversation_id": conversation_id, "operation_id": operation_id,
-            "name": _PERMISSIONS_COMMAND, "tail": json.dumps(change) if change else "",
-        }, expected_generation = generation)
+        reply = await runtime.command(
+            "command",
+            {
+                "conversation_id": conversation_id,
+                "operation_id": operation_id,
+                "name": _PERMISSIONS_COMMAND,
+                "tail": json.dumps(change) if change else "",
+            },
+            expected_generation = generation,
+        )
     except CodingRuntimeError as exc:
         if exc.code != "unsupported_command":
             raise _http_error(exc) from exc
         if change:
-            raise HTTPException(409, "Terminal permissions are unavailable for this conversation.") from exc
+            raise HTTPException(
+                409, "Terminal permissions are unavailable for this conversation."
+            ) from exc
         return {"conversation_id": conversation_id, **_UNREAD_PERMISSIONS}
     try:
         if (reply["conversation_id"], reply["operation_id"], reply["outcome"]) != (
-                conversation_id, operation_id, "display") or reply.get("clipped"):
+            conversation_id,
+            operation_id,
+            "display",
+        ) or reply.get("clipped"):
             raise ValueError
         permissions = PermissionsReading.model_validate_json(reply["text"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(502, "The terminal plugin reported permissions Studio could not read.") from exc
+        raise HTTPException(
+            502, "The terminal plugin reported permissions Studio could not read."
+        ) from exc
     return {"conversation_id": conversation_id, **permissions.model_dump(exclude_none = True)}
 
 
 @router.get("/conversations/{conversation_id}/permissions")
-async def permissions(conversation_id: str, request: Request, response: Response, generation: Generation):
+async def permissions(
+    conversation_id: str, request: Request, response: Response, generation: Generation
+):
     response.headers["Cache-Control"] = "no-store"
     return await _terminal_permissions(request, conversation_id, generation, {})
 
 
 @router.put("/conversations/{conversation_id}/permissions")
-async def set_permissions(conversation_id: str, body: PermissionsChange, request: Request, generation: Generation):
+async def set_permissions(
+    conversation_id: str, body: PermissionsChange, request: Request, generation: Generation
+):
     from state.tool_policy import require_tool_access
-
     if body.terminal is not None:
         require_tool_access(body.terminal)
-    return await _terminal_permissions(request, conversation_id, generation, body.model_dump(exclude_unset = True))
+    return await _terminal_permissions(
+        request, conversation_id, generation, body.model_dump(exclude_unset = True)
+    )
 
 
 @router.post("/conversations/{conversation_id}/plan-actions")
-async def decide_plan(conversation_id: str, body: PlanSelection, request: Request,
-                      generation: Generation):
-    return await _command(request, "decide_plan", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
+async def decide_plan(
+    conversation_id: str, body: PlanSelection, request: Request, generation: Generation
+):
+    return await _command(
+        request,
+        "decide_plan",
+        {"conversation_id": conversation_id, **body.model_dump()},
+        generation = generation,
+    )
 
 
 @router.post("/conversations/{conversation_id}/goal")
-async def change_goal(conversation_id: str, body: GoalChange, request: Request,
-                      generation: Generation):
-    return await _command(request, "change_goal", {"conversation_id": conversation_id,
-                                                  **body.model_dump(exclude_unset = True)}, generation = generation)
+async def change_goal(
+    conversation_id: str, body: GoalChange, request: Request, generation: Generation
+):
+    return await _command(
+        request,
+        "change_goal",
+        {"conversation_id": conversation_id, **body.model_dump(exclude_unset = True)},
+        generation = generation,
+    )
 
 
 @router.post("/conversations/{conversation_id}/user-requests/{user_request_id}/answers")
-async def answer_user_request(conversation_id: str, user_request_id: str,
-                              body: AnswerSubmission, request: Request,
-                              generation: Generation):
-    return await _command(request, "answer", {"conversation_id": conversation_id,
-                          "user_request_id": user_request_id, **body.model_dump()}, generation = generation)
+async def answer_user_request(
+    conversation_id: str,
+    user_request_id: str,
+    body: AnswerSubmission,
+    request: Request,
+    generation: Generation,
+):
+    return await _command(
+        request,
+        "answer",
+        {
+            "conversation_id": conversation_id,
+            "user_request_id": user_request_id,
+            **body.model_dump(),
+        },
+        generation = generation,
+    )
 
 
 @router.get("/conversations/{conversation_id}/commands")
@@ -1257,8 +1621,9 @@ async def discover_commands(conversation_id: str, request: Request):
 
 
 @router.post("/conversations/{conversation_id}/commands")
-async def invoke_command(conversation_id: str, body: CommandInvocation, request: Request,
-                         generation: Generation):
+async def invoke_command(
+    conversation_id: str, body: CommandInvocation, request: Request, generation: Generation
+):
     params = {"conversation_id": conversation_id, **body.model_dump()}
     try:
         runtime = await _runtime(request)
@@ -1268,8 +1633,10 @@ async def invoke_command(conversation_id: str, body: CommandInvocation, request:
             if exc.code != "conflict":
                 raise
         # This operation ID already ran; its receipt says how, and nothing runs again.
-        receipt = await runtime.command("command_receipt", {"conversation_id": conversation_id,
-                                                            "operation_id": body.operation_id})
+        receipt = await runtime.command(
+            "command_receipt",
+            {"conversation_id": conversation_id, "operation_id": body.operation_id},
+        )
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
     if receipt.get("status") == "completed" and isinstance(receipt.get("result"), dict):
@@ -1277,7 +1644,11 @@ async def invoke_command(conversation_id: str, body: CommandInvocation, request:
     error = receipt.get("error")
     if receipt.get("status") == "failed" and isinstance(error, dict):
         raise _http_error(CodingRuntimeError(str(error.get("code")), str(error.get("message"))))
-    raise _http_error(CodingRuntimeError("uncertain", "This command is still running. Check its result before you run another."))
+    raise _http_error(
+        CodingRuntimeError(
+            "uncertain", "This command is still running. Check its result before you run another."
+        )
+    )
 
 
 class CommitMessageRequest(BaseModel):
@@ -1306,10 +1677,16 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
         return commit.UNAVAILABLE
 
     async def git(operation: dict) -> dict:
-        reply = await _command(request, "command", {
-            "conversation_id": conversation_id, "operation_id": uuid.uuid4().hex,
-            "name": _GIT_WORKSPACE_COMMAND, "tail": json.dumps(operation),
-        })
+        reply = await _command(
+            request,
+            "command",
+            {
+                "conversation_id": conversation_id,
+                "operation_id": uuid.uuid4().hex,
+                "name": _GIT_WORKSPACE_COMMAND,
+                "tail": json.dumps(operation),
+            },
+        )
         try:
             if reply["outcome"] != "display" or reply.get("clipped"):
                 raise ValueError
@@ -1333,18 +1710,29 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
 
 @router.get("/conversations/{conversation_id}/commands/{operation_id}")
 async def inspect_command_receipt(conversation_id: str, operation_id: str, request: Request):
-    return await _command(request, "command_receipt", {"conversation_id": conversation_id, "operation_id": operation_id})
+    return await _command(
+        request,
+        "command_receipt",
+        {"conversation_id": conversation_id, "operation_id": operation_id},
+    )
 
 
 @router.post("/conversations/{conversation_id}/entries")
-async def read_entries(conversation_id: str, body: HistorySelection, request: Request,
-                       generation: Generation):
-    return await _command(request, "read_entries", {"conversation_id": conversation_id, **body.model_dump()}, generation = generation)
+async def read_entries(
+    conversation_id: str, body: HistorySelection, request: Request, generation: Generation
+):
+    return await _command(
+        request,
+        "read_entries",
+        {"conversation_id": conversation_id, **body.model_dump()},
+        generation = generation,
+    )
 
 
 @router.post("/conversations/{conversation_id}/public-entry")
-async def read_public_entry(conversation_id: str, body: PublicEntrySelection, request: Request,
-                            generation: Generation):
+async def read_public_entry(
+    conversation_id: str, body: PublicEntrySelection, request: Request, generation: Generation
+):
     try:
         runtime = await _runtime(request)
     except CodingRuntimeError as exc:
@@ -1357,10 +1745,18 @@ AttemptNumber = Annotated[int, ApiPath(ge = 1, le = 4294967295)]
 
 
 @router.get("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}")
-async def child_detail(conversation_id: str, request: Request, handle: ChildHandle, attempt: AttemptNumber):
-    return await _command(request, "child_detail", {
-        "conversation_id": conversation_id, "handle": handle, "attempt": attempt,
-    })
+async def child_detail(
+    conversation_id: str, request: Request, handle: ChildHandle, attempt: AttemptNumber
+):
+    return await _command(
+        request,
+        "child_detail",
+        {
+            "conversation_id": conversation_id,
+            "handle": handle,
+            "attempt": attempt,
+        },
+    )
 
 
 class ChildMessage(BaseModel):
@@ -1390,61 +1786,109 @@ async def _control_child(request: Request, method: str, params: dict, generation
     return result
 
 
-@router.post("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/messages", status_code = 202)
-async def message_child(conversation_id: str, body: ChildMessage, request: Request, handle: ChildHandle,
-                        attempt: AttemptNumber, generation: Generation):
-    return await _control_child(request, "message_child", {
-        "conversation_id": conversation_id, "handle": handle, "attempt": attempt, "text": body.text,
-    }, generation)
+@router.post(
+    "/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/messages",
+    status_code = 202,
+)
+async def message_child(
+    conversation_id: str,
+    body: ChildMessage,
+    request: Request,
+    handle: ChildHandle,
+    attempt: AttemptNumber,
+    generation: Generation,
+):
+    return await _control_child(
+        request,
+        "message_child",
+        {
+            "conversation_id": conversation_id,
+            "handle": handle,
+            "attempt": attempt,
+            "text": body.text,
+        },
+        generation,
+    )
 
 
-@router.post("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/stop", status_code = 202)
-async def stop_child(conversation_id: str, request: Request, handle: ChildHandle, attempt: AttemptNumber,
-                     generation: Generation):
-    return await _control_child(request, "stop_child", {
-        "conversation_id": conversation_id, "handle": handle, "attempt": attempt,
-    }, generation)
+@router.post(
+    "/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/stop", status_code = 202
+)
+async def stop_child(
+    conversation_id: str,
+    request: Request,
+    handle: ChildHandle,
+    attempt: AttemptNumber,
+    generation: Generation,
+):
+    return await _control_child(
+        request,
+        "stop_child",
+        {
+            "conversation_id": conversation_id,
+            "handle": handle,
+            "attempt": attempt,
+        },
+        generation,
+    )
 
 
 NativeId = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")]
 
 
 @router.get("/conversations/{conversation_id}/terminals")
-async def background_terminals(conversation_id: NativeId, request: Request, response: Response,
-                               generation: Generation):
+async def background_terminals(
+    conversation_id: NativeId, request: Request, response: Response, generation: Generation
+):
     """The model's background commands; a running one carries the local URL its output names, else null."""
     response.headers["Cache-Control"] = "no-store"
-    listing = await _command(request, "terminals", {"conversation_id": conversation_id}, generation = generation)
+    listing = await _command(
+        request, "terminals", {"conversation_id": conversation_id}, generation = generation
+    )
     terminals = listing.get("terminals") if isinstance(listing, dict) else None
     if not isinstance(terminals, list) or not all(
-            isinstance(row, dict) and isinstance(row.get("launch_id"), str) for row in terminals):
+        isinstance(row, dict) and isinstance(row.get("launch_id"), str) for row in terminals
+    ):
         raise HTTPException(502, "Coding sent a background command list Studio could not read.")
 
     async def url(row: dict) -> str | None:
         if row.get("status") != "running":
             return None
         try:
-            tail = await _command(request, "terminal_tail", {"conversation_id": conversation_id,
-                                                             "launch_id": row["launch_id"]}, generation = generation)
+            tail = await _command(
+                request,
+                "terminal_tail",
+                {"conversation_id": conversation_id, "launch_id": row["launch_id"]},
+                generation = generation,
+            )
         except HTTPException:
             return None  # It ended between the two reads.
         return served_url(tail.get("output") if isinstance(tail, dict) else None)
 
     urls = await asyncio.gather(*(url(row) for row in terminals))
-    return {"conversation_id": conversation_id,
-            "terminals": [{**row, "url": served} for row, served in zip(terminals, urls, strict = True)]}
+    return {
+        "conversation_id": conversation_id,
+        "terminals": [{**row, "url": served} for row, served in zip(terminals, urls, strict = True)],
+    }
 
 
 @router.post("/conversations/{conversation_id}/terminals/{launch_id}/stop")
-async def stop_background_terminal(conversation_id: NativeId, launch_id: NativeId, request: Request,
-                                   generation: Generation):
+async def stop_background_terminal(
+    conversation_id: NativeId, launch_id: NativeId, request: Request, generation: Generation
+):
     """Replies once the command's processes are gone; `stopped` is false when it had already ended."""
     try:
-        return await _command(request, "stop_terminal", {"conversation_id": conversation_id, "launch_id": launch_id},
-                              generation = generation)
+        return await _command(
+            request,
+            "stop_terminal",
+            {"conversation_id": conversation_id, "launch_id": launch_id},
+            generation = generation,
+        )
     except HTTPException as exc:
         if exc.status_code == 404:
-            raise HTTPException(404, "This command has already ended.", headers = exc.headers) from exc
+            raise HTTPException(
+                404, "This command has already ended.", headers = exc.headers
+            ) from exc
         raise
 
 
@@ -1471,7 +1915,7 @@ def _attach_command_policy(event) -> None:
 def _home_relative(path: str) -> str:
     """A folder as the person reads it, with `~` for this host's home."""
     home = str(Path.home()).rstrip("/")
-    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+    return "~" + path[len(home) :] if path == home or path.startswith(home + "/") else path
 
 
 def _attach_turn_elapsed(event) -> None:
@@ -1496,17 +1940,25 @@ def _add_fragment(parts: list[dict], item: dict) -> dict | None:
     its last part. Raises ValueError for a sequence the harness never sends."""
     event, first = item["event"], parts[0] if parts else item
     data = event.get("data")
-    if (type(event.get("part")) is not int or event["part"] != len(parts) or not isinstance(data, str)
-            or (item.get("subscription"), item.get("position")) != (first.get("subscription"), first.get("position"))
-            or sum(len(part["event"]["data"]) for part in parts) + len(data) > VIEW_BUFFER_BYTES):
+    if (
+        type(event.get("part")) is not int
+        or event["part"] != len(parts)
+        or not isinstance(data, str)
+        or (item.get("subscription"), item.get("position"))
+        != (first.get("subscription"), first.get("position"))
+        or sum(len(part["event"]["data"]) for part in parts) + len(data) > VIEW_BUFFER_BYTES
+    ):
         raise ValueError("broken event parts")
     parts.append(item)
     if event.get("last") is not True:
         return None
     whole = json.loads("".join(part["event"]["data"] for part in parts))
     parts.clear()
-    if not isinstance(whole, dict) or not isinstance(whole.get("type"), str) or whole["type"] in (
-            "fragment", "closed", "invalidated"):
+    if (
+        not isinstance(whole, dict)
+        or not isinstance(whole.get("type"), str)
+        or whole["type"] in ("fragment", "closed", "invalidated")
+    ):
         raise ValueError("unreadable rebuilt event")
     return {**first, "event": whole}
 
@@ -1516,21 +1968,37 @@ def _split(envelope: dict) -> list[dict]:
     data = json.dumps(envelope["event"], separators = (",", ":"))
     if len(data) <= _EVENT_PART:
         return [envelope]
-    return [{**envelope, "event": {"type": "fragment", "part": part, "last": start + _EVENT_PART >= len(data),
-                                   "data": data[start:start + _EVENT_PART]}}
-            for part, start in enumerate(range(0, len(data), _EVENT_PART))]
+    return [
+        {
+            **envelope,
+            "event": {
+                "type": "fragment",
+                "part": part,
+                "last": start + _EVENT_PART >= len(data),
+                "data": data[start : start + _EVENT_PART],
+            },
+        }
+        for part, start in enumerate(range(0, len(data), _EVENT_PART))
+    ]
 
 
 def _disconnected(error: CodingRuntimeError) -> str:
-    return "event: disconnected\ndata: " + json.dumps({"message": error.message, "code": error.code, "requires_reopen": error.requires_reopen}) + "\n\n"
+    return (
+        "event: disconnected\ndata: "
+        + json.dumps(
+            {"message": error.message, "code": error.code, "requires_reopen": error.requires_reopen}
+        )
+        + "\n\n"
+    )
 
 
 @router.get("/conversations/{conversation_id}/events")
-async def conversation_events(conversation_id: str, request: Request,
-                              generation: Generation):
+async def conversation_events(conversation_id: str, request: Request, generation: Generation):
     try:
         runtime = await _runtime(request)
-        subscription, queue = await runtime.subscribe(conversation_id, expected_generation = generation)
+        subscription, queue = await runtime.subscribe(
+            conversation_id, expected_generation = generation
+        )
         observation_epoch = runtime.observation_epoch
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
@@ -1562,8 +2030,12 @@ async def conversation_events(conversation_id: str, request: Request,
                     elif parts and event.get("type") not in ("closed", "invalidated"):
                         raise ValueError("an event came between the parts of another")
                 except ValueError:
-                    yield _disconnected(CodingRuntimeError(
-                        "protocol", "Studio received an update it couldn't read. Reconnect to load the chat again."))
+                    yield _disconnected(
+                        CodingRuntimeError(
+                            "protocol",
+                            "Studio received an update it couldn't read. Reconnect to load the chat again.",
+                        )
+                    )
                     return
                 if item is None:
                     continue
@@ -1603,11 +2075,22 @@ async def conversation_summaries(request: Request):
                     yield ": keepalive\n\n"
                     continue
                 if isinstance(item, CodingRuntimeError):
-                    yield "event: disconnected\ndata: " + json.dumps({"message": item.message, "code": item.code}) + "\n\n"
+                    yield (
+                        "event: disconnected\ndata: "
+                        + json.dumps({"message": item.message, "code": item.code})
+                        + "\n\n"
+                    )
                     return
-                yield "event: view\ndata: " + json.dumps({"event": item}, separators = (",", ":")) + "\n\n"
+                yield (
+                    "event: view\ndata: "
+                    + json.dumps({"event": item}, separators = (",", ":"))
+                    + "\n\n"
+                )
         finally:
             runtime.summaries.unwatch(queue)
 
-    return StreamingResponse(events(), media_type = "text/event-stream",
-                             headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        events(),
+        media_type = "text/event-stream",
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

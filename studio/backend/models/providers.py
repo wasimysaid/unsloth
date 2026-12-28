@@ -241,8 +241,10 @@ class ExtraHeadersMixin(BaseModel):
 
 
 ContextWindows = Annotated[
-    dict[Annotated[str, Field(min_length = 1, max_length = 512)],
-         Annotated[int, Field(strict = True, gt = 0, le = MAX_JSON_SAFE_INTEGER)]],
+    dict[
+        Annotated[str, Field(min_length = 1, max_length = 512)],
+        Annotated[int, Field(strict = True, gt = 0, le = MAX_JSON_SAFE_INTEGER)],
+    ],
     Field(max_length = 500),
 ]
 

@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """What Git records about a linked worktree, read from its files without running Git."""
+
 from __future__ import annotations
 
 import os
 
 
-def _read_pointer(path: str, base: str, prefix: str = "") -> str | None:
+def _read_pointer(
+    path: str,
+    base: str,
+    prefix: str = "",
+) -> str | None:
     """The real path a one-line Git pointer file names, relative paths taken from ``base``."""
     try:
         with open(path, encoding = "utf-8") as stream:
@@ -15,7 +20,7 @@ def _read_pointer(path: str, base: str, prefix: str = "") -> str | None:
     line = text.removesuffix("\n")
     if len(text) > 4096 or "\n" in line or "\x00" in line or not line.startswith(prefix):
         return None
-    target = line[len(prefix):]
+    target = line[len(prefix) :]
     return os.path.realpath(os.path.join(base, target)) if target else None
 
 

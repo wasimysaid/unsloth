@@ -24,7 +24,9 @@ def isolated_studio(tmp_path, monkeypatch):
 
 def test_host_catalog_tracks_settings_without_copying_secrets(tmp_path):
     skills.create_skill("deploy", "Deployment", "Inspect the release.")
-    mcp_servers_db.create_server("remote", "Remote", "https://example.org/mcp", '{"Authorization":"private"}')
+    mcp_servers_db.create_server(
+        "remote", "Remote", "https://example.org/mcp", '{"Authorization":"private"}'
+    )
     mcp_servers_db.create_server("oauth", "OAuth", "https://example.org/auth", use_oauth = True)
     mcp_servers_db.create_server("stdio", "Local", "python example.py")
 
@@ -90,7 +92,9 @@ async def test_saved_http_tool_round_trip_and_revocation(tmp_path):
                         raise AssertionError("MCP fixture stopped before startup")
                     await asyncio.sleep(0.01)
                 mcp_servers_db.create_server(
-                    "fixture", "Fixture", f"http://127.0.0.1:{port}/mcp",
+                    "fixture",
+                    "Fixture",
+                    f"http://127.0.0.1:{port}/mcp",
                     headers_json = '{"x-fixture-key":"test-only"}',
                     disabled_tools_json = '["disabled"]',
                 )
@@ -101,7 +105,9 @@ async def test_saved_http_tool_round_trip_and_revocation(tmp_path):
                     assert [tool.name for tool in await client.list_tools()] == ["twice"]
                     assert (await client.call_tool_mcp("app_only", {})).is_error
                     assert (await client.call_tool_mcp("disabled", {})).is_error
-                    assert [str(resource.uri) for resource in await client.list_resources()] == ["demo://fixture/readme"]
+                    assert [str(resource.uri) for resource in await client.list_resources()] == [
+                        "demo://fixture/readme"
+                    ]
                     resource = await client.read_resource("demo://fixture/readme")
                     assert resource[0].text == "Shared information"
                     with pytest.raises(MCPError):

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Open conversations' summaries: one plugin subscription per process, fanned out to every chat list."""
+
 from __future__ import annotations
 
 import asyncio
@@ -17,40 +18,87 @@ from .test_coding import RuntimeDouble, coding_app  # noqa: F401
 
 
 def summary(conversation_id, **fields):
-    return {"conversation_id": conversation_id, "updated_at": "2026-12-09T10:00:00+00:00",
-            "running": False, "waiting": [], "todos": None, "children": [], **fields}
+    return {
+        "conversation_id": conversation_id,
+        "updated_at": "2026-12-09T10:00:00+00:00",
+        "running": False,
+        "waiting": [],
+        "todos": None,
+        "children": [],
+        **fields,
+    }
 
 
 def test_a_summary_keeps_only_what_the_chat_list_reads_and_skips_wait_kinds_it_does_not_know():
     board = SummaryBoard()
     queue = board.watch()
     child = {"kind": "child", "handle": "agent-7f23", "attempt": 1}
-    board.apply({"type": "summary", "summary": {
-        **summary("a"), "cwd": "/project", "goal_phase": "paused", "running": True,
-        "waiting": [
-            {"kind": "approval", "source": child, "request_id": "u1"},
-            {"kind": "goal_paused", "source": {"kind": "main"}, "cause": "round_limit", "reason": None},
-            {"kind": "something_new", "source": {"kind": "main"}},
-        ],
-        "todos": {"completed": 1, "total": 3, "in_progress": "Writing tests"},
-        "children": [{"handle": "agent-7f23", "attempt": 1, "status": "running", "label": "Check the export",
-                      "profile": "general-purpose", "activity": "starting"}],
-    }})
+    board.apply(
+        {
+            "type": "summary",
+            "summary": {
+                **summary("a"),
+                "cwd": "/project",
+                "goal_phase": "paused",
+                "running": True,
+                "waiting": [
+                    {"kind": "approval", "source": child, "request_id": "u1"},
+                    {
+                        "kind": "goal_paused",
+                        "source": {"kind": "main"},
+                        "cause": "round_limit",
+                        "reason": None,
+                    },
+                    {"kind": "something_new", "source": {"kind": "main"}},
+                ],
+                "todos": {"completed": 1, "total": 3, "in_progress": "Writing tests"},
+                "children": [
+                    {
+                        "handle": "agent-7f23",
+                        "attempt": 1,
+                        "status": "running",
+                        "label": "Check the export",
+                        "profile": "general-purpose",
+                        "activity": "starting",
+                    }
+                ],
+            },
+        }
+    )
     for unreadable in (
         {"kind": "approval", "source": child},
         {"kind": "plan_review", "from": "main"},
-        {"kind": "question", "source": {"kind": "child", "handle": "agent-7f23"}, "request_id": "u2"},
+        {
+            "kind": "question",
+            "source": {"kind": "child", "handle": "agent-7f23"},
+            "request_id": "u2",
+        },
         "approval",
     ):
         board.apply({"type": "summary", "summary": summary("b", waiting = [unreadable])})
-    assert drain(queue)[1:] == [{"type": "summary", "summary": summary(
-        "a", running = True,
-        waiting = [{"kind": "approval", "source": child, "request_id": "u1"},
-                   {"kind": "goal_paused", "source": {"kind": "main"}, "request_id": None}],
-        todos = {"in_progress": "Writing tests"},
-        children = [{"handle": "agent-7f23", "attempt": 1, "label": "Check the export",
-                     "profile": "general-purpose", "activity": "starting"}],
-    )}]
+    assert drain(queue)[1:] == [
+        {
+            "type": "summary",
+            "summary": summary(
+                "a",
+                running = True,
+                waiting = [
+                    {"kind": "approval", "source": child, "request_id": "u1"},
+                    {"kind": "goal_paused", "source": {"kind": "main"}, "request_id": None},
+                ],
+                todos = {"in_progress": "Writing tests"},
+                children = [
+                    {
+                        "handle": "agent-7f23",
+                        "attempt": 1,
+                        "label": "Check the export",
+                        "profile": "general-purpose",
+                        "activity": "starting",
+                    }
+                ],
+            ),
+        }
+    ]
 
 
 def test_a_summary_without_keys_that_may_be_null_reads_them_as_null():
@@ -64,10 +112,24 @@ def test_a_summary_without_keys_that_may_be_null_reads_them_as_null():
     board.apply({"type": "summary", "summary": sparse})
     nulls = {"label": None, "profile": None, "activity": None}
     assert drain(queue)[1:] == [
-        {"type": "summary", "summary": summary("a", updated_at = None, todos = {"in_progress": None},
-                                               children = [{"handle": "agent-1", "attempt": 1, **nulls}])},
-        {"type": "summary", "summary": summary("a", updated_at = None, todos = None,
-                                               children = [{"handle": "agent-1", "attempt": 1, **nulls}])},
+        {
+            "type": "summary",
+            "summary": summary(
+                "a",
+                updated_at = None,
+                todos = {"in_progress": None},
+                children = [{"handle": "agent-1", "attempt": 1, **nulls}],
+            ),
+        },
+        {
+            "type": "summary",
+            "summary": summary(
+                "a",
+                updated_at = None,
+                todos = None,
+                children = [{"handle": "agent-1", "attempt": 1, **nulls}],
+            ),
+        },
     ]
 
 
@@ -79,7 +141,9 @@ def test_an_unreadable_summary_takes_its_chat_off_the_board_instead_of_leaving_t
     queue = board.watch()
     board.apply({"type": "summary", "summary": summary("a", running = "yes")})
     board.apply({"type": "summary", "summary": summary("c", running = "yes")})
-    assert drain(queue)[1:] == [{"type": "summary_closed", "conversation_id": "a"}], "a chat never shown stays unshown"
+    assert drain(queue)[1:] == [
+        {"type": "summary_closed", "conversation_id": "a"}
+    ], "a chat never shown stays unshown"
     assert drain(board.watch()) == [{"type": "reset", "summaries": [summary("b")]}]
 
 
@@ -132,7 +196,12 @@ async def test_the_process_subscribes_once_and_its_frames_reach_the_board():
             command = json.loads(data[4:])
             sent.append(command["method"])
             feed({"id": command["id"], "result": {"subscription": "summaries"}})
-            feed({"subscription": "summaries", "event": {"type": "summary", "summary": summary("a", running = True)}})
+            feed(
+                {
+                    "subscription": "summaries",
+                    "event": {"type": "summary", "summary": summary("a", running = True)},
+                }
+            )
 
         async def drain(self):
             pass
@@ -141,7 +210,9 @@ async def test_the_process_subscribes_once_and_its_frames_reach_the_board():
             pass
 
     runtime = CodingRuntime()
-    runtime.process = SimpleNamespace(stdout = stream, stdin = Writer(), returncode = 0, wait = AsyncMock(return_value = 0))
+    runtime.process = SimpleNamespace(
+        stdout = stream, stdin = Writer(), returncode = 0, wait = AsyncMock(return_value = 0)
+    )
     reader = asyncio.create_task(runtime._read_responses())
     await runtime.watch_summaries()
     await runtime.watch_summaries()
@@ -152,8 +223,10 @@ async def test_the_process_subscribes_once_and_its_frames_reach_the_board():
     await reader
     await runtime._shutdown_task
     items = drain(queue)
-    assert items[:2] == [{"type": "reset", "summaries": [summary("a", running = True)]},
-                         {"type": "summary_closed", "conversation_id": "a"}]
+    assert items[:2] == [
+        {"type": "reset", "summaries": [summary("a", running = True)]},
+        {"type": "summary_closed", "conversation_id": "a"},
+    ]
     assert isinstance(items[2], CodingRuntimeError) and items[2].code == "disconnected"
     assert drain(runtime.summaries.watch()) == [{"type": "reset", "summaries": []}]
 
@@ -171,6 +244,7 @@ async def test_the_chat_list_stream_relays_the_board_as_view_events(coding_app):
 
     runtime = app.state.coding_runtime = Runtime()
     runtime.summaries.apply({"type": "summary", "summary": summary("a", running = True)})
+
     async def close_once_watched():
         while not runtime.summaries._watchers:
             await asyncio.sleep(0.01)
@@ -178,7 +252,9 @@ async def test_the_chat_list_stream_relays_the_board_as_view_events(coding_app):
         runtime.summaries.end(CodingRuntimeError("disconnected", "Coding stopped unexpectedly."))
 
     closing = asyncio.create_task(close_once_watched())
-    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers
+    ) as client:
         response = await client.get("/api/coding/summaries")
     await closing
     assert response.status_code == 200
@@ -186,10 +262,16 @@ async def test_the_chat_list_stream_relays_the_board_as_view_events(coding_app):
     frames = [line for line in response.text.splitlines() if line.startswith(("event:", "data:"))]
     assert subscribed == [True]
     assert frames == [
-        "event: view", "data: " + json.dumps({"event": {"type": "reset", "summaries": [summary("a", running = True)]}},
-                                             separators = (",", ":")),
-        "event: view", 'data: {"event":{"type":"summary_closed","conversation_id":"a"}}',
-        "event: disconnected", 'data: {"message": "Coding stopped unexpectedly.", "code": "disconnected"}',
+        "event: view",
+        "data: "
+        + json.dumps(
+            {"event": {"type": "reset", "summaries": [summary("a", running = True)]}},
+            separators = (",", ":"),
+        ),
+        "event: view",
+        'data: {"event":{"type":"summary_closed","conversation_id":"a"}}',
+        "event: disconnected",
+        'data: {"message": "Coding stopped unexpectedly.", "code": "disconnected"}',
     ]
 
 
@@ -202,6 +284,10 @@ async def test_a_stopped_coding_runtime_refuses_the_stream_plainly(coding_app):
             raise CodingRuntimeError("disconnected", "Coding stopped unexpectedly.")
 
     app.state.coding_runtime = Runtime()
-    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers
+    ) as client:
         response = await client.get("/api/coding/summaries")
-    assert response.status_code == 503 and response.json()["detail"] == "Coding stopped unexpectedly."
+    assert (
+        response.status_code == 503 and response.json()["detail"] == "Coding stopped unexpectedly."
+    )

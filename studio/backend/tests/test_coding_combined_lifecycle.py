@@ -4,6 +4,7 @@
 The framed child is a fault fixture, not the native scheduler. In particular,
 Studio's idle TTL here is not Mimir's separate conversation-retention clock.
 """
+
 import asyncio
 import time
 from types import SimpleNamespace
@@ -29,7 +30,7 @@ from .test_coding_model_protection import admission, owners
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shutdown", ["confirmed", "lost-process", "unconfirmed-drain"])
 async def test_authenticated_acquisition_survives_idle_and_only_confirmed_drain_releases(
-    coding_app, admission, monkeypatch, tmp_path, shutdown,
+    coding_app, admission, monkeypatch, tmp_path, shutdown
 ):
     app, _ = coding_app
     primary, _, _ = admission
@@ -41,8 +42,12 @@ async def test_authenticated_acquisition_survives_idle_and_only_confirmed_drain_
     serving = runtime.local_serving
     row = SimpleNamespace(
         capabilities = SimpleNamespace(can_chat = True, supports_vision = False),
-        id = "org/A", inventory_id = "org/A:Q4_K_M", load_id = "org/A",
-        display_name = "A", format_variant = "Q4_K_M", model_format = "gguf",
+        id = "org/A",
+        inventory_id = "org/A:Q4_K_M",
+        load_id = "org/A",
+        display_name = "A",
+        format_variant = "Q4_K_M",
+        model_format = "gguf",
     )
 
     async def inventory():
@@ -82,21 +87,33 @@ async def test_authenticated_acquisition_survives_idle_and_only_confirmed_drain_
     native = {"Authorization": "Bearer " + serving.key}
     await child_runtime(tmp_path, runtime = runtime, confirm = shutdown != "unconfirmed-drain")
     try:
-        async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = native) as client:
+        async with httpx.AsyncClient(
+            transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = native
+        ) as client:
             for owner in ("request-a", "request-b"):
-                response = await client.post("/api/coding/local-models/acquire", json = {
-                    "incarnation": serving.incarnation, "operation_id": owner,
-                    "conversation_id": owner + "-conversation", "request_id": owner,
-                    "model_id": choice["id"], "api_model": choice["api_model"],
-                })
+                response = await client.post(
+                    "/api/coding/local-models/acquire",
+                    json = {
+                        "incarnation": serving.incarnation,
+                        "operation_id": owner,
+                        "conversation_id": owner + "-conversation",
+                        "request_id": owner,
+                        "model_id": choice["id"],
+                        "api_model": choice["api_model"],
+                    },
+                )
                 assert response.status_code == 200, response.text
                 assert response.json()["token"] == owner
             assert kw.coding_model_protection_count(primary) == 2
             await expired_ticks()
             assert primary.is_loaded and primary.calls == []
-            released = await client.post("/api/coding/local-models/release", json = {
-                "incarnation": serving.incarnation, "operation_id": "request-a",
-            })
+            released = await client.post(
+                "/api/coding/local-models/release",
+                json = {
+                    "incarnation": serving.incarnation,
+                    "operation_id": "request-a",
+                },
+            )
             assert released.status_code == 200
             assert kw.coding_model_protection_count(primary) == 1
             await expired_ticks()

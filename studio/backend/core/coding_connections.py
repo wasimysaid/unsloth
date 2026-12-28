@@ -55,15 +55,20 @@ async def refresh_codex_catalogs(*, force: bool) -> None:
 
     rows = await asyncio.to_thread(providers_db.list_providers)
     for row in rows:
-        if (row["provider_type"] != "openai_codex" or not row["is_enabled"]
-                or not row.get("models") or row.get("shared_by_owner")):
+        if (
+            row["provider_type"] != "openai_codex"
+            or not row["is_enabled"]
+            or not row.get("models")
+            or row.get("shared_by_owner")
+        ):
             continue
         provider_id = row["id"]
         bundle = await asyncio.to_thread(auth.load_oauth_bundle, provider_id)
         if not bundle or bundle.get("reauthorization_required"):
             continue
         if not force and bundle["account_id"] in (
-            (bundle.get("plan_catalog") or {}).get("account_id"), bundle.get("catalog_account_id"),
+            (bundle.get("plan_catalog") or {}).get("account_id"),
+            bundle.get("catalog_account_id"),
         ):
             continue
         try:
@@ -79,8 +84,11 @@ def _codex_selection(row: dict | None) -> tuple[str | None, list[dict]]:
     from routes.providers import cached_catalog_model_context, cached_catalog_model_inputs
 
     if (
-        not row or row["provider_type"] != "openai_codex" or not row["is_enabled"]
-        or row.get("shared_by_owner") or row["base_url"] != auth.OPENAI_CODEX_API_BASE
+        not row
+        or row["provider_type"] != "openai_codex"
+        or not row["is_enabled"]
+        or row.get("shared_by_owner")
+        or row["base_url"] != auth.OPENAI_CODEX_API_BASE
     ):
         return None, []
     bundle = auth.load_oauth_bundle(row["id"])
@@ -102,15 +110,21 @@ def _codex_selection(row: dict | None) -> tuple[str | None, list[dict]]:
         entry = known.get(model, {}) if known is not None else {}
         vision = entry.get("vision")
         context = entry.get("context_length")
-        models.append({
-            "id": model, "name": entry.get("display_name") or model,
-            "supports_vision": vision if vision is not None else
-                "image" in (cached_catalog_model_inputs("openai", model) or ()),
-            "context_length": context if context and context > 0 else cached_catalog_model_context("openai", model),
-            "reasoning_efforts": entry.get("reasoning_efforts") or [],
-            "supports_tools": True,
-            "max_output_tokens": None,
-        })
+        models.append(
+            {
+                "id": model,
+                "name": entry.get("display_name") or model,
+                "supports_vision": vision
+                if vision is not None
+                else "image" in (cached_catalog_model_inputs("openai", model) or ()),
+                "context_length": context
+                if context and context > 0
+                else cached_catalog_model_context("openai", model),
+                "reasoning_efforts": entry.get("reasoning_efforts") or [],
+                "supports_tools": True,
+                "max_output_tokens": None,
+            }
+        )
     return account_id, models
 
 
@@ -121,19 +135,29 @@ def _chat_model(row: dict, info: dict, model: str) -> dict:
     # Local servers and gateways can reuse hosted slugs for a different deployment.
     default_url = info["base_url"].rstrip("/")
     hosted = (
-        bool(default_url) and kind not in {"ollama", "lmstudio", "llama_cpp", "vllm", "custom"}
+        bool(default_url)
+        and kind not in {"ollama", "lmstudio", "llama_cpp", "vllm", "custom"}
         and (row["base_url"] or default_url).rstrip("/") == default_url
     )
     namespace = "qwen" if kind == "qwencloud" else kind
     entry = cached_catalog_model_entry(namespace, model) if hosted else {}
-    output = min(filter(None, (row.get("max_output_tokens"), entry.get("output_tokens"))), default = None)
+    output = min(
+        filter(None, (row.get("max_output_tokens"), entry.get("output_tokens"))), default = None
+    )
     if isinstance(entry.get("input"), list) and model not in (info.get("model_capabilities") or {}):
         info = {**info, "model_capabilities": {model: {"vision": "image" in entry["input"]}}}
-    vision = hosted and external_model_accepts_images(kind, info.get("supports_vision", False), model, info)
+    vision = hosted and external_model_accepts_images(
+        kind, info.get("supports_vision", False), model, info
+    )
     return {
-        "id": model, "name": model,
+        "id": model,
+        "name": model,
         "supports_vision": vision,
-        **({"supports_tools": True} if info.get("supports_tool_calling") and entry.get("tool_call") is True else {}),
+        **(
+            {"supports_tools": True}
+            if info.get("supports_tool_calling") and entry.get("tool_call") is True
+            else {}
+        ),
         "context_length": (row.get("context_windows") or {}).get(model) or entry.get("context"),
         "max_output_tokens": min(output, 2**32 - 1) if output else None,
     }
@@ -157,12 +181,16 @@ def provider_snapshot(origin: str, token: str) -> list[dict]:
             models = [_chat_model(row, info, model) for model in dict.fromkeys(selected)]
         if not models:
             continue
-        providers.append({
-            "id": "studio-connection-" + row["id"], "name": row["display_name"],
-            "base_url": f"{origin}/api/coding/connections/{quote(row['id'], safe = '')}/v1",
-            "token": token, "models": models,
-            **({"api_format": "responses"} if kind == "openai_codex" else {}),
-        })
+        providers.append(
+            {
+                "id": "studio-connection-" + row["id"],
+                "name": row["display_name"],
+                "base_url": f"{origin}/api/coding/connections/{quote(row['id'], safe = '')}/v1",
+                "token": token,
+                "models": models,
+                **({"api_format": "responses"} if kind == "openai_codex" else {}),
+            }
+        )
     return providers
 
 
@@ -175,7 +203,11 @@ async def connection_request(connection_id: str, payload: dict):
 
     def resolve():
         row = providers_db.get_provider(connection_id)
-        if not row or shared != bool(row.get("shared_by_owner")) or model not in _chat_completion_models(row):
+        if (
+            not row
+            or shared != bool(row.get("shared_by_owner"))
+            or model not in _chat_completion_models(row)
+        ):
             raise HTTPException(404, "This model is no longer available from this connection.")
         account_access.require_connection_model_allowed(row, model)
         api_key = resolve_provider_api_key_or_400(connection_id, None)
@@ -188,14 +220,21 @@ async def connection_request(connection_id: str, payload: dict):
                 base_url = row["base_url"] or info["base_url"],
                 request_usage = row.get("request_usage", False),
                 first_token_timeout_minutes = row.get("first_token_timeout_minutes"),
-                api_key = api_key, extra_headers = row.get("extra_headers"),
+                api_key = api_key,
+                extra_headers = row.get("extra_headers"),
             )
         except ValueError:
-            raise HTTPException(400, "This connection has an invalid provider configuration.") from None
+            raise HTTPException(
+                400, "This connection has an invalid provider configuration."
+            ) from None
         client.set_header_context(None, model)
         cap = _chat_model(row, info, model)["max_output_tokens"]
         body = payload
-        if cap and (row.get("max_output_tokens") or "max_tokens" in payload or "max_completion_tokens" in payload):
+        if cap and (
+            row.get("max_output_tokens")
+            or "max_tokens" in payload
+            or "max_completion_tokens" in payload
+        ):
             field = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
             requested = payload.get(field)
             if requested is not None and (type(requested) is not int or requested <= 0):
@@ -221,8 +260,10 @@ class _ResponsesCall(usage_cap.ModelCall):
         elif kind in ("response.failed", "error"):
             super().read({"error": True})
         elif kind in (
-            "response.output_text.delta", "response.refusal.delta",
-            "response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+            "response.output_text.delta",
+            "response.refusal.delta",
+            "response.reasoning_summary_text.delta",
+            "response.reasoning_text.delta",
             "response.function_call_arguments.delta",
         ):
             self.hear(event.get("delta"))
@@ -241,5 +282,7 @@ async def codex_connection_request(connection_id: str, payload: dict):
         account = await asyncio.to_thread(authorize)
     meter = None
     if usage_cap.enabled():
-        meter = _ResponsesCall(usage_cap.CLOUD, {"messages": payload.get("input"), "tools": payload.get("tools")})
+        meter = _ResponsesCall(
+            usage_cap.CLOUD, {"messages": payload.get("input"), "tools": payload.get("tools")}
+        )
     return open_coding_responses(connection_id, payload, account_id = account), meter

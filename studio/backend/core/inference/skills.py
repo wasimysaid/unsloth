@@ -836,7 +836,8 @@ def enabled_skill_directories() -> list[Path]:
     roots = dict(_skill_roots())
     return [
         (roots[record["source"]] / record["name"]).absolute()
-        for record, directory, _ in _discover(None) if directory and record["enabled"]
+        for record, directory, _ in _discover(None)
+        if directory and record["enabled"]
     ]
 
 

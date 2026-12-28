@@ -796,7 +796,8 @@ async def update_provider_config(
             metadata_updates["context_windows"] = windows
         elif payload.models is not None and existing.get("context_windows"):
             metadata_updates["context_windows"] = {
-                model: value for model, value in existing["context_windows"].items()
+                model: value
+                for model, value in existing["context_windows"].items()
                 if model in payload.models
             }
         if max_output_tokens_requested:

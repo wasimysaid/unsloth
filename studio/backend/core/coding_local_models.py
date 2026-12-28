@@ -5,6 +5,7 @@ No saved inventory, download workflow, or compatibility/certification policy liv
 here. Identity and load resolution use the same current Studio inventory rows.
 The native execution owner, not the picker or browser, admits request protections.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -36,12 +37,18 @@ def reasoning_controls(path: str | None, model_id: str) -> dict:
 
 
 @functools.lru_cache(maxsize = 256)
-def _template_reasoning(path: str, _stamp: int, model_id: str) -> tuple[bool, bool, tuple[str, ...], bool | None]:
+def _template_reasoning(
+    path: str, _stamp: int, model_id: str
+) -> tuple[bool, bool, tuple[str, ...], bool | None]:
     from core.inference.llama_cpp import detect_reasoning_flags
     from utils.models.gguf_metadata import read_gguf_chat_template
 
     flags = detect_reasoning_flags(read_gguf_chat_template(path), model_id, log_level = "debug")
-    preserve = bool(flags.get("preserve_thinking_default")) if flags.get("supports_preserve_thinking") else None
+    preserve = (
+        bool(flags.get("preserve_thinking_default"))
+        if flags.get("supports_preserve_thinking")
+        else None
+    )
     if not flags["supports_reasoning"]:
         return _NO_REASONING
     if flags["reasoning_always_on"]:
@@ -54,7 +61,6 @@ def _template_reasoning(path: str, _stamp: int, model_id: str) -> tuple[bool, bo
     return True, True, levels if style == "enable_thinking_effort" else (), preserve
 
 
-
 def local_choice(row) -> dict:
     # Use the existing semantic inventory identity; the fallback covers old rows.
     identity = row.inventory_id or row.load_id or row.id
@@ -63,11 +69,20 @@ def local_choice(row) -> dict:
     variant = getattr(row, "format_variant", None)
     # Loose GGUF file paths already identify an exact quant. Folder/repository
     # choices must keep the explicit variant in their native API-model mapping.
-    api_model = f"{load_id}:{variant}" if variant and not load_id.lower().endswith(".gguf") else load_id
-    reasoning = getattr(row, "reasoning", None) or reasoning_controls(
-        load_id if load_id.lower().endswith(".gguf") else None, load_id,
+    api_model = (
+        f"{load_id}:{variant}" if variant and not load_id.lower().endswith(".gguf") else load_id
     )
-    return {"id": identifier, "name": row.display_name, "api_model": api_model, "reasoning": reasoning, "supports_vision": row.capabilities.supports_vision}
+    reasoning = getattr(row, "reasoning", None) or reasoning_controls(
+        load_id if load_id.lower().endswith(".gguf") else None,
+        load_id,
+    )
+    return {
+        "id": identifier,
+        "name": row.display_name,
+        "api_model": api_model,
+        "reasoning": reasoning,
+        "supports_vision": row.capabilities.supports_vision,
+    }
 
 
 async def _cached_gguf_rows() -> tuple[list, set[str]]:
@@ -75,12 +90,18 @@ async def _cached_gguf_rows() -> tuple[list, set[str]]:
     from hub.services.models.cache_inventory import list_cached_gguf_response
     from hub.services.models.gguf_variants import get_gguf_variants_answer
 
-    repos = [repo for repo in (await list_cached_gguf_response())["cached"]
-             if (repo.get("capabilities") or {}).get("can_chat")]
+    repos = [
+        repo
+        for repo in (await list_cached_gguf_response())["cached"]
+        if (repo.get("capabilities") or {}).get("can_chat")
+    ]
     answers = await asyncio.gather(
-        *(get_gguf_variants_answer(repo["repo_id"], prefer_local_cache = True, offline = True,
-                                   include_cache_locations = True)
-          for repo in repos),
+        *(
+            get_gguf_variants_answer(
+                repo["repo_id"], prefer_local_cache = True, offline = True, include_cache_locations = True
+            )
+            for repo in repos
+        ),
         return_exceptions = True,
     )
     rows, files = [], []
@@ -93,16 +114,35 @@ async def _cached_gguf_rows() -> tuple[list, set[str]]:
             if not variant.downloaded or variant.partial:
                 continue
             # The first file of the quant (shard 1 for splits) carries its chat template.
-            files.append((sources.get(variant.quant.lower()) or (
-                os.path.join(answer.context_source, variant.filename) if answer.context_source else None
-            ), repo_id))
-            rows.append(SimpleNamespace(
-                inventory_id = f"{repo.get('inventory_id') or repo_id}:{variant.quant}",
-                id = repo_id, load_id = repo.get("load_id") or repo_id, model_format = "gguf",
-                display_name = f"{repo_id.split('/')[-1]} · {variant.display_label or variant.quant}",
-                format_variant = variant.quant, partial = False, capabilities = SimpleNamespace(can_chat = True, supports_vision = repo["capabilities"].get("supports_vision", False)),
-            ))
-    controls = await asyncio.to_thread(lambda: [reasoning_controls(path, model) for path, model in files])
+            files.append(
+                (
+                    sources.get(variant.quant.lower())
+                    or (
+                        os.path.join(answer.context_source, variant.filename)
+                        if answer.context_source
+                        else None
+                    ),
+                    repo_id,
+                )
+            )
+            rows.append(
+                SimpleNamespace(
+                    inventory_id = f"{repo.get('inventory_id') or repo_id}:{variant.quant}",
+                    id = repo_id,
+                    load_id = repo.get("load_id") or repo_id,
+                    model_format = "gguf",
+                    display_name = f"{repo_id.split('/')[-1]} · {variant.display_label or variant.quant}",
+                    format_variant = variant.quant,
+                    partial = False,
+                    capabilities = SimpleNamespace(
+                        can_chat = True,
+                        supports_vision = repo["capabilities"].get("supports_vision", False),
+                    ),
+                )
+            )
+    controls = await asyncio.to_thread(
+        lambda: [reasoning_controls(path, model) for path, model in files]
+    )
     for row, reasoning in zip(rows, controls):
         row.reasoning = reasoning
     return rows, {repo["repo_id"] for repo in repos}
@@ -115,9 +155,14 @@ async def downloaded_rows():
     response = await list_local_models_response()
     # Studio's inventory chat classification covers everything outside the GGUF cache
     # (custom folders, loose files, safetensors). Partial downloads stay in model management.
-    others = [row for row in response.models
-              if row.capabilities.can_chat and not row.partial and row.id not in gguf_repos
-              and not (row.source == "hf_cache" and row.model_format in ("gguf", "unknown"))]
+    others = [
+        row
+        for row in response.models
+        if row.capabilities.can_chat
+        and not row.partial
+        and row.id not in gguf_repos
+        and not (row.source == "hf_cache" and row.model_format in ("gguf", "unknown"))
+    ]
     return gguf_rows + others
 
 
@@ -145,7 +190,9 @@ async def local_catalog(subject: str | None = None) -> dict:
                     "thinking": thinking,
                     "toggle": thinking and not always_on and style != "reasoning_effort",
                     "levels": levels,
-                    "preserve": status.preserve_thinking_default if status.supports_preserve_thinking else None,
+                    "preserve": status.preserve_thinking_default
+                    if status.supports_preserve_thinking
+                    else None,
                 },
             )
         models.append(choice)
@@ -156,30 +203,47 @@ async def resolve_local_choice(identifier: str):
     for row in await downloaded_rows():
         if local_choice(row)["id"] == identifier:
             return row
-    raise CodingRuntimeError("unavailable", "This model is no longer downloaded. Pick another model.")
+    raise CodingRuntimeError(
+        "unavailable", "This model is no longer downloaded. Pick another model."
+    )
 
 
 async def model_inventory() -> list[dict]:
-    return [{"id": local_choice(row)["id"], "group": row.load_id or row.id,
-             "quant": getattr(row, "format_variant", None), "name": row.display_name,
-             "is_lora": row.model_format == "adapter", "is_gguf": row.model_format == "gguf"}
-            for row in await downloaded_rows()]
+    return [
+        {
+            "id": local_choice(row)["id"],
+            "group": row.load_id or row.id,
+            "quant": getattr(row, "format_variant", None),
+            "name": row.display_name,
+            "is_lora": row.model_format == "adapter",
+            "is_gguf": row.model_format == "gguf",
+        }
+        for row in await downloaded_rows()
+    ]
 
 
 async def local_load_request(
-    identifier: str, load_request_id: str | None = None, *, row = None,
-    config: ModelLoadConfig | None = None, force_reload: bool = False,
+    identifier: str,
+    load_request_id: str | None = None,
+    *,
+    row = None,
+    config: ModelLoadConfig | None = None,
+    force_reload: bool = False,
 ):
     from models.inference import LoadRequest
     from utils.openai_auto_switch_settings import (
-        model_override_load_kwargs, resolve_override_for_load, stored_gpu_index_kind,
+        model_override_load_kwargs,
+        resolve_override_for_load,
+        stored_gpu_index_kind,
     )
 
     row = row if row is not None else await resolve_local_choice(identifier)
     load_id = row.load_id or row.id
     variant = row.format_variant if not load_id.lower().endswith(".gguf") else None
     if config is None:
-        _key, override = await asyncio.to_thread(resolve_override_for_load, load_id, row.id, variant)
+        _key, override = await asyncio.to_thread(
+            resolve_override_for_load, load_id, row.id, variant
+        )
     else:
         override = config.model_dump(exclude_none = True)
     launch = model_override_load_kwargs(override, is_gguf = row.model_format == "gguf")
@@ -192,11 +256,19 @@ async def local_load_request(
         from routes.inference import _override_gpu_ids_still_resolve
 
         # A saved split is ordered for the devices in the original GPU index space.
-        if not await _override_gpu_ids_still_resolve(launch["gpu_ids"], stored_gpu_index_kind(override)):
+        if not await _override_gpu_ids_still_resolve(
+            launch["gpu_ids"], stored_gpu_index_kind(override)
+        ):
             launch.pop("gpu_ids")
             launch.pop("tensor_split", None)
-    launch.update(model_path = load_id, gguf_variant = variant, force_reload = force_reload,
-                  force_cancel_active = False, alongside = False, force_alongside = False)
+    launch.update(
+        model_path = load_id,
+        gguf_variant = variant,
+        force_reload = force_reload,
+        force_cancel_active = False,
+        alongside = False,
+        force_alongside = False,
+    )
     if load_request_id:
         launch["load_request_id"] = load_request_id
     return LoadRequest(**launch)
@@ -206,17 +278,22 @@ async def _resident_status(requested: str, subject: str):
     from models.inference import InferenceStatusResponse
     from routes.inference import _loaded_satisfies, get_status, model_slots, routed_slot
 
-    loaded = await asyncio.to_thread(lambda: any(
-        model_slots.in_slot(slot, lambda: _loaded_satisfies(requested))
-        for slot in (None, *model_slots.visible())
-    ))
+    loaded = await asyncio.to_thread(
+        lambda: any(
+            model_slots.in_slot(slot, lambda: _loaded_satisfies(requested))
+            for slot in (None, *model_slots.visible())
+        )
+    )
     if not loaded:
         return None
     previous = routed_slot.set(None)
     try:
         status = await get_status(subject, model = requested)
-        if (isinstance(status, InferenceStatusResponse) and status.active_model
-                and await asyncio.to_thread(_loaded_satisfies, requested)):
+        if (
+            isinstance(status, InferenceStatusResponse)
+            and status.active_model
+            and await asyncio.to_thread(_loaded_satisfies, requested)
+        ):
             return status
         return None
     finally:
@@ -246,7 +323,9 @@ async def _status_target(identifier: str) -> _StatusTarget:
         return cached
 
     row = await resolve_local_choice(identifier)
-    target = _StatusTarget(epoch, time.monotonic() + 30, row.load_id or row.id, local_choice(row)["api_model"])
+    target = _StatusTarget(
+        epoch, time.monotonic() + 30, row.load_id or row.id, local_choice(row)["api_model"]
+    )
     # Status is polled frequently. Cache only route identity, and let external
     # filesystem changes that Studio didn't observe age out. Loads resolve fresh.
     if epoch == hf_cache_scans_epoch():
@@ -267,8 +346,11 @@ async def local_model_state(identifier: str, subject: str) -> dict:
     account_access.require_live_account()
     requested = target.api_model
     status = await _resident_status(requested, subject)
-    return {"loaded": status is not None, "loading": model_load_pending(requested, subject),
-            "status": status.model_dump() if status is not None else None}
+    return {
+        "loaded": status is not None,
+        "loading": model_load_pending(requested, subject),
+        "status": status.model_dump() if status is not None else None,
+    }
 
 
 def _load_error(exc: BaseException) -> CodingRuntimeError:
@@ -276,7 +358,9 @@ def _load_error(exc: BaseException) -> CodingRuntimeError:
     from fastapi import HTTPException
 
     if not isinstance(exc, HTTPException):
-        return CodingRuntimeError("failed", "Studio couldn't load the model. Studio's server log has the details.")
+        return CodingRuntimeError(
+            "failed", "Studio couldn't load the model. Studio's server log has the details."
+        )
     detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
     if isinstance(detail, str) and detail.strip():
         from hub.utils.download_registry import scrub_secrets
@@ -308,6 +392,7 @@ class CodingLocalServing:
     waits for that exact acquisition, and a release-before-acquire tombstone makes
     delayed delivery harmless. There is no clock-based request protection expiry.
     """
+
     def __init__(self, incarnation: str, key: str, subject: str):
         self.incarnation = incarnation
         self.key = key
@@ -320,14 +405,23 @@ class CodingLocalServing:
             row = await resolve_local_choice(body["model_id"])
             choice = local_choice(row)
             if body["api_model"] != choice["api_model"]:
-                raise CodingRuntimeError("conflict", "This model changed on disk. Pick it again from the model list.")
+                raise CodingRuntimeError(
+                    "conflict", "This model changed on disk. Pick it again from the model list."
+                )
             from routes.inference import load_model_for_coding
+
             await load_model_for_coding(
-                await local_load_request(body["model_id"], row = row), request, self.subject, body["operation_id"],
+                await local_load_request(body["model_id"], row = row),
+                request,
+                self.subject,
+                body["operation_id"],
             )
             operation.state = "protected"
-            operation.result = {"token": body["operation_id"], "model_id": choice["id"],
-                                "api_model": choice["api_model"]}
+            operation.result = {
+                "token": body["operation_id"],
+                "model_id": choice["id"],
+                "api_model": choice["api_model"],
+            }
             return operation.result
         except BaseException as exc:
             operation.state = "failed"
@@ -336,24 +430,38 @@ class CodingLocalServing:
 
     async def acquire(self, body: dict, request) -> dict:
         if self.closing:
-            raise CodingRuntimeError("unavailable", "The local serving incarnation is shutting down.")
+            raise CodingRuntimeError(
+                "unavailable", "The local serving incarnation is shutting down."
+            )
         identifier = body["operation_id"]
-        identity = tuple(body[key] for key in ("conversation_id", "request_id", "model_id", "api_model"))
+        identity = tuple(
+            body[key] for key in ("conversation_id", "request_id", "model_id", "api_model")
+        )
         operation = self.operations.get(identifier)
         if operation is not None:
             if operation.state == "released":
-                raise CodingRuntimeError("conflict", "This exact preparation was already released; submit new work explicitly.")
+                raise CodingRuntimeError(
+                    "conflict",
+                    "This exact preparation was already released; submit new work explicitly.",
+                )
             if operation.identity != identity:
-                raise CodingRuntimeError("conflict", "This model load doesn't match the request that started it.")
+                raise CodingRuntimeError(
+                    "conflict", "This model load doesn't match the request that started it."
+                )
         else:
             if len(self.operations) >= LOCAL_RECEIPT_LIMIT:
-                raise CodingRuntimeError("limit", "Too many local model loads are open. Let running work finish, then restart Coding.")
+                raise CodingRuntimeError(
+                    "limit",
+                    "Too many local model loads are open. Let running work finish, then restart Coding.",
+                )
             operation = LocalOperation(identity)
             self.operations[identifier] = operation
             operation.task = asyncio.create_task(self._load(body, request, operation))
             # Consume failures if a disconnected caller never resumes; the receipt
             # remains inspectable and the original exception is returned on retry.
-            operation.task.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
+            operation.task.add_done_callback(
+                lambda task: task.exception() if not task.cancelled() else None
+            )
         if operation.error:
             raise operation.error
         return await asyncio.shield(operation.task)

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Downloaded inventory projection, not a model-serving acceptance substitute."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -12,18 +13,31 @@ from core.coding_runtime import CodingRuntimeError
 def no_resident(monkeypatch):
     async def status(*args):
         return None
+
     monkeypatch.setattr("core.coding_local_models._resident_status", status)
 
 
 def row(identity = "semantic-a", **changes):
-    values = dict(inventory_id = identity, id = "wire-a", load_id = "/models/a.gguf", source = "custom",
-                  display_name = "Same label", partial = False, model_format = "gguf", format_variant = None,
-                  capabilities = SimpleNamespace(can_chat = True, supports_vision = False))
+    values = dict(
+        inventory_id = identity,
+        id = "wire-a",
+        load_id = "/models/a.gguf",
+        source = "custom",
+        display_name = "Same label",
+        partial = False,
+        model_format = "gguf",
+        format_variant = None,
+        capabilities = SimpleNamespace(can_chat = True, supports_vision = False),
+    )
     values.update(changes)
     return SimpleNamespace(**values)
 
 
-def cached_gguf(monkeypatch, repos = (), variants = None):
+def cached_gguf(
+    monkeypatch,
+    repos = (),
+    variants = None,
+):
     from hub.services.models import cache_inventory, gguf_variants
 
     async def cached():
@@ -31,8 +45,11 @@ def cached_gguf(monkeypatch, repos = (), variants = None):
 
     async def listing(repo_id, prefer_local_cache, offline, include_cache_locations):
         assert prefer_local_cache and offline and include_cache_locations
-        return SimpleNamespace(response = SimpleNamespace(variants = (variants or {})[repo_id]),
-                               context_source = None, variant_context_sources = None)
+        return SimpleNamespace(
+            response = SimpleNamespace(variants = (variants or {})[repo_id]),
+            context_source = None,
+            variant_context_sources = None,
+        )
 
     monkeypatch.setattr(cache_inventory, "list_cached_gguf_response", cached)
     monkeypatch.setattr(gguf_variants, "get_gguf_variants_answer", listing)
@@ -50,7 +67,9 @@ def inventory(monkeypatch, rows):
 async def test_catalog_lists_each_downloaded_quant_like_on_device(monkeypatch):
     def repo(repo_id, **changes):
         # list_cached_gguf_response returns plain dict rows.
-        values = dict(repo_id = repo_id, load_id = repo_id, inventory_id = None, capabilities = {"can_chat": True})
+        values = dict(
+            repo_id = repo_id, load_id = repo_id, inventory_id = None, capabilities = {"can_chat": True}
+        )
         values.update(changes)
         return values
 
@@ -59,14 +78,35 @@ async def test_catalog_lists_each_downloaded_quant_like_on_device(monkeypatch):
         values.update(changes)
         return SimpleNamespace(**values)
 
-    cached_gguf(monkeypatch, [repo("org/Split-27B-GGUF", capabilities = {"can_chat": True, "supports_vision": True}), repo("org/Speech-GGUF", capabilities = {"can_chat": False})], {
-        "org/Split-27B-GGUF": [quant("BF16"), quant("UD-Q4_K_XL", partial = True), quant("Q8_0", downloaded = False)],
-    })
+    cached_gguf(
+        monkeypatch,
+        [
+            repo("org/Split-27B-GGUF", capabilities = {"can_chat": True, "supports_vision": True}),
+            repo("org/Speech-GGUF", capabilities = {"can_chat": False}),
+        ],
+        {
+            "org/Split-27B-GGUF": [
+                quant("BF16"),
+                quant("UD-Q4_K_XL", partial = True),
+                quant("Q8_0", downloaded = False),
+            ],
+        },
+    )
     # The inventory's own row for a cached GGUF repo has no exact quant and may call a
     # complete split download "unknown"; the per-quant rows replace it.
-    inventory(monkeypatch, [row(id = "org/Split-27B-GGUF", source = "hf_cache", model_format = "unknown",
-                                capabilities = SimpleNamespace(can_chat = False), partial = True),
-                            row("custom", id = "/models/custom.gguf", load_id = "/models/custom.gguf")])
+    inventory(
+        monkeypatch,
+        [
+            row(
+                id = "org/Split-27B-GGUF",
+                source = "hf_cache",
+                model_format = "unknown",
+                capabilities = SimpleNamespace(can_chat = False),
+                partial = True,
+            ),
+            row("custom", id = "/models/custom.gguf", load_id = "/models/custom.gguf"),
+        ],
+    )
     models = (await local_catalog())["models"]
     assert [model["name"] for model in models] == ["Split-27B-GGUF · BF16", "Same label"]
     assert models[0]["supports_vision"] is True
@@ -77,9 +117,12 @@ async def test_catalog_lists_each_downloaded_quant_like_on_device(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_catalog_reuses_current_downloaded_inventory_and_exact_identity(monkeypatch):
-    rows = [row(), row("semantic-b", id = "wire-b", load_id = "/models/b.gguf"),
-            row("partial", partial = True),
-            row("encoder", capabilities = SimpleNamespace(can_chat = False))]
+    rows = [
+        row(),
+        row("semantic-b", id = "wire-b", load_id = "/models/b.gguf"),
+        row("partial", partial = True),
+        row("encoder", capabilities = SimpleNamespace(can_chat = False)),
+    ]
     cached_gguf(monkeypatch)
     inventory(monkeypatch, rows)
     catalog = await local_catalog()
@@ -101,19 +144,30 @@ def test_identity_survives_label_changes_and_never_encodes_credentials():
     choice = local_choice(row())
     assert choice["id"] == local_choice(row(display_name = "renamed"))["id"]
     assert set(choice) == {"id", "name", "api_model", "reasoning", "supports_vision"}
-    assert choice["reasoning"] == {"thinking": False, "toggle": False, "levels": [], "preserve": None}
+    assert choice["reasoning"] == {
+        "thinking": False,
+        "toggle": False,
+        "levels": [],
+        "preserve": None,
+    }
 
 
 def test_api_mapping_preserves_exact_repository_variant_but_not_duplicate_file_suffix():
-    assert local_choice(row(load_id = "org/repo", format_variant = "Q4_K_M"))["api_model"] == "org/repo:Q4_K_M"
+    assert (
+        local_choice(row(load_id = "org/repo", format_variant = "Q4_K_M"))["api_model"]
+        == "org/repo:Q4_K_M"
+    )
     assert local_choice(row(format_variant = "Q4_K_M"))["api_model"] == "/models/a.gguf"
 
 
 @pytest.mark.asyncio
-async def test_native_admission_reuses_studio_launch_preferences_without_force_or_wrong_mapping(monkeypatch):
+async def test_native_admission_reuses_studio_launch_preferences_without_force_or_wrong_mapping(
+    monkeypatch,
+):
     from core.coding_local_models import CodingLocalServing
     from routes import inference
     from utils import openai_auto_switch_settings as settings
+
     selected = row(load_id = "org/repo", format_variant = "Q4_K_M")
     choice = local_choice(selected)
     launches = []
@@ -129,10 +183,20 @@ async def test_native_admission_reuses_studio_launch_preferences_without_force_o
 
     monkeypatch.setattr("core.coding_local_models.resolve_local_choice", resolve)
     monkeypatch.setattr(inference, "load_model_for_coding", admit)
-    monkeypatch.setattr(settings, "resolve_override_for_load", lambda target, _alias, variant: (target, {"max_seq_length": 32768}))
+    monkeypatch.setattr(
+        settings,
+        "resolve_override_for_load",
+        lambda target, _alias, variant: (target, {"max_seq_length": 32768}),
+    )
     serving = CodingLocalServing("incarnation", "private-key", "unsloth")
-    request = dict(incarnation = "incarnation", operation_id = "exact-op", conversation_id = "session",
-                   request_id = "request", model_id = choice["id"], api_model = choice["api_model"])
+    request = dict(
+        incarnation = "incarnation",
+        operation_id = "exact-op",
+        conversation_id = "session",
+        request_id = "request",
+        model_id = choice["id"],
+        api_model = choice["api_model"],
+    )
     result = await serving.acquire(request, None)
     assert result["api_model"] == "org/repo:Q4_K_M"
     assert len(launches) == 1
@@ -149,41 +213,85 @@ async def test_native_admission_reuses_studio_launch_preferences_without_force_o
     with pytest.raises(CodingRuntimeError, match = "doesn't match the request"):
         await serving.acquire({**request, "api_model": "different"}, None)
     with pytest.raises(CodingRuntimeError) as changed:
-        await serving.acquire({**request, "operation_id": "forged-op", "api_model": "different"}, None)
+        await serving.acquire(
+            {**request, "operation_id": "forged-op", "api_model": "different"}, None
+        )
     assert changed.value.code == "conflict"
     assert len(launches) == 1
 
 
-@pytest.mark.parametrize("template, expected", [
-    ("{% if enable_thinking %}<think>{% endif %}", {"thinking": True, "toggle": True, "levels": []}),
-    ("{{ reasoning_effort }} {% if reasoning_effort == 'low' %}{% elif reasoning_effort == 'high' %}{% endif %}",
-     {"thinking": True, "toggle": False, "levels": ["low", "high"]}),
-    ("<think>{{ content }}</think>", {"thinking": True, "toggle": False, "levels": []}),
-    ("{{ messages }}", {"thinking": False, "toggle": False, "levels": [], "preserve": None}),
-])
-def test_reasoning_controls_follow_studio_template_detection(monkeypatch, tmp_path, template, expected):
+@pytest.mark.parametrize(
+    "template, expected",
+    [
+        (
+            "{% if enable_thinking %}<think>{% endif %}",
+            {"thinking": True, "toggle": True, "levels": []},
+        ),
+        (
+            "{{ reasoning_effort }} {% if reasoning_effort == 'low' %}{% elif reasoning_effort == 'high' %}{% endif %}",
+            {"thinking": True, "toggle": False, "levels": ["low", "high"]},
+        ),
+        ("<think>{{ content }}</think>", {"thinking": True, "toggle": False, "levels": []}),
+        ("{{ messages }}", {"thinking": False, "toggle": False, "levels": [], "preserve": None}),
+    ],
+)
+def test_reasoning_controls_follow_studio_template_detection(
+    monkeypatch, tmp_path, template, expected
+):
     from core import coding_local_models
     from utils.models import gguf_metadata
+
     path = tmp_path / "model.gguf"
     path.write_bytes(b"GGUF")
     coding_local_models._template_reasoning.cache_clear()
-    monkeypatch.setattr(gguf_metadata, "read_gguf_chat_template", lambda read: template if read == str(path) else None)
+    monkeypatch.setattr(
+        gguf_metadata,
+        "read_gguf_chat_template",
+        lambda read: template if read == str(path) else None,
+    )
     controls = coding_local_models.reasoning_controls(str(path), "org/model")
-    assert {**controls, "levels": [level for level in controls["levels"] if level in ("low", "high")]} == {**expected, "preserve": None}
-    assert coding_local_models.reasoning_controls(str(tmp_path / "missing.gguf"), "org/model")["thinking"] is False
+    assert {
+        **controls,
+        "levels": [level for level in controls["levels"] if level in ("low", "high")],
+    } == {**expected, "preserve": None}
+    assert (
+        coding_local_models.reasoning_controls(str(tmp_path / "missing.gguf"), "org/model")[
+            "thinking"
+        ]
+        is False
+    )
 
 
 def test_load_errors_say_why_without_host_paths():
     from fastapi import HTTPException
     from core.coding_local_models import _load_error
-    busy = _load_error(HTTPException(409, detail = {"error": "coding_model_busy",
-                                                  "message": "Studio is loading another model. Retry when it finishes."}))
-    assert (busy.code, busy.message) == ("busy", "Studio is loading another model. Retry when it finishes.")
-    failed = _load_error(HTTPException(500, detail = "Not enough GPU memory for /home/someone/.cache/huggingface/hub/x.gguf"))
+
+    busy = _load_error(
+        HTTPException(
+            409,
+            detail = {
+                "error": "coding_model_busy",
+                "message": "Studio is loading another model. Retry when it finishes.",
+            },
+        )
+    )
+    assert (busy.code, busy.message) == (
+        "busy",
+        "Studio is loading another model. Retry when it finishes.",
+    )
+    failed = _load_error(
+        HTTPException(
+            500, detail = "Not enough GPU memory for /home/someone/.cache/huggingface/hub/x.gguf"
+        )
+    )
     assert failed.code == "failed" and "Not enough GPU memory" in failed.message
     assert "/home/someone" not in failed.message
     unknown = _load_error(RuntimeError("secret token sk-abc at /home/someone"))
-    assert unknown.code == "failed" and "sk-abc" not in unknown.message and "/home" not in unknown.message
+    assert (
+        unknown.code == "failed"
+        and "sk-abc" not in unknown.message
+        and "/home" not in unknown.message
+    )
 
 
 @pytest.mark.parametrize("vision", [False, True])
@@ -191,16 +299,22 @@ def test_catalog_preserves_inventory_image_capability(vision):
     choice = local_choice(row(capabilities = SimpleNamespace(can_chat = True, supports_vision = vision)))
     assert choice["supports_vision"] is vision
 
+
 @pytest.mark.asyncio
 async def test_browser_preload_uses_same_launch_preferences_and_exact_quant(monkeypatch):
     from core.coding_local_models import local_load_request, model_inventory
     from utils import openai_auto_switch_settings as settings
+
     selected = row(load_id = "org/repo", format_variant = "Q4_K_M")
+
     async def downloaded():
         return [selected]
+
     monkeypatch.setattr("core.coding_local_models.downloaded_rows", downloaded)
     monkeypatch.setattr(settings, "resolve_override_for_load", lambda *args: ("key", {}))
-    monkeypatch.setattr(settings, "model_override_load_kwargs", lambda *args, **kwargs: {"max_seq_length": 8192})
+    monkeypatch.setattr(
+        settings, "model_override_load_kwargs", lambda *args, **kwargs: {"max_seq_length": 8192}
+    )
     request = await local_load_request(local_choice(selected)["id"], "preload-exact")
     assert request.model_path == "org/repo"
     assert request.gguf_variant == "Q4_K_M"
@@ -218,12 +332,16 @@ async def test_browser_preload_uses_same_launch_preferences_and_exact_quant(monk
 async def test_scoped_unload_names_load_attempt_path_not_quant_key(monkeypatch):
     from routes import coding, inference
     from models.inference import LoadRequest
+
     async def selected(*args, **kwargs):
         return LoadRequest(model_path = "org/repo", gguf_variant = "Q4_K_M")
+
     calls = []
+
     async def unload(request, subject):
         calls.append((request, subject))
         return {"status": "unloaded"}
+
     monkeypatch.setattr("core.coding_local_models.local_load_request", selected)
     monkeypatch.setattr(inference, "unload_model", unload)
     request = SimpleNamespace(state = SimpleNamespace(coding_subject = "account"))
@@ -239,12 +357,16 @@ def test_loading_state_matches_exact_quant_and_account_across_observers(monkeypa
     from routes import inference
     from models.inference import LoadRequest
     from hub.services.models import account_access
+
     monkeypatch.setattr(account_access, "account_scope", lambda: None)
     monkeypatch.setattr(inference, "_scoped_load_attempts", {})
     monkeypatch.setattr(inference, "_pending_load_attempts", {})
     monkeypatch.setattr(inference, "_scoped_load_cancel_tombstones", {})
     monkeypatch.setattr(inference, "_running_load_attempt", None)
-    attempt = inference._begin_load_attempt(LoadRequest(model_path = "org/repo", gguf_variant = "Q4_K_M", load_request_id = "browser-load"), "account-a")
+    attempt = inference._begin_load_attempt(
+        LoadRequest(model_path = "org/repo", gguf_variant = "Q4_K_M", load_request_id = "browser-load"),
+        "account-a",
+    )
     assert inference.model_load_pending("org/repo:Q4_K_M", "account-a")
     assert not inference.model_load_pending("org/repo:BF16", "account-a")
     assert not inference.model_load_pending("org/repo:Q4_K_M", "account-b")
@@ -257,14 +379,21 @@ def test_preserve_capability_retains_model_template_default(monkeypatch, tmp_pat
     from core import coding_local_models
     from utils.models import gguf_metadata
     from core.inference import llama_cpp
+
     path = tmp_path / "preserve.gguf"
     path.write_bytes(b"GGUF")
     coding_local_models._template_reasoning.cache_clear()
     monkeypatch.setattr(gguf_metadata, "read_gguf_chat_template", lambda path: "template")
-    monkeypatch.setattr(llama_cpp, "detect_reasoning_flags", lambda *args, **kwargs: {
-        "supports_reasoning": True, "reasoning_always_on": True,
-        "supports_preserve_thinking": True, "preserve_thinking_default": default,
-    })
+    monkeypatch.setattr(
+        llama_cpp,
+        "detect_reasoning_flags",
+        lambda *args, **kwargs: {
+            "supports_reasoning": True,
+            "reasoning_always_on": True,
+            "supports_preserve_thinking": True,
+            "preserve_thinking_default": default,
+        },
+    )
     assert coding_local_models.reasoning_controls(str(path), "model")["preserve"] is default
 
 
@@ -273,10 +402,13 @@ async def test_browser_state_checks_model_access_before_residency(monkeypatch):
     from core import coding_local_models
     from hub.services.models import account_access
     from fastapi import HTTPException
+
     async def resolve(identifier):
         return row()
+
     def deny(path):
         raise HTTPException(403, "No model access")
+
     monkeypatch.setattr(coding_local_models, "resolve_local_choice", resolve)
     monkeypatch.setattr(account_access, "managed_account", lambda: True)
     monkeypatch.setattr(account_access, "require_model_access", deny)

@@ -29,7 +29,8 @@ def test_active_subjects_share_native_history_without_studio_profiles(
     with TestClient(app) as client:
         for username in subjects:
             response = client.request(
-                method, f"/coding/conversations/{CONVERSATION_ID}/{suffix}",
+                method,
+                f"/coding/conversations/{CONVERSATION_ID}/{suffix}",
                 headers = {**bearer(username), "X-Mimir-Runtime-Generation": "1"},
             )
             assert response.status_code == 200, response.text
@@ -45,13 +46,17 @@ def test_active_subjects_share_native_history_without_studio_profiles(
     assert {name: snapshot_resource(account) for name, account in accounts.items()} == before
 
 
-def test_summary_model_is_private_and_snapshot_applies_only_to_new_conversations(accounts, monkeypatch):
+def test_summary_model_is_private_and_snapshot_applies_only_to_new_conversations(
+    accounts, monkeypatch
+):
     seen = []
     model = {"id": "small", "reasoning": {"levels": ["low", "high"]}}
 
     async def command(request, method, params, **kwargs):
         if method == "catalog":
-            return [{"id": "remote", "models": [model, {"id": "plain", "reasoning": "unsupported"}]}]
+            return [
+                {"id": "remote", "models": [model, {"id": "plain", "reasoning": "unsupported"}]}
+            ]
         seen.append((method, params.get("summary_model")))
         return {"info": {"id": params.get("conversation_id", str(len(seen))), "cwd": "/project"}}
 
@@ -63,11 +68,16 @@ def test_summary_model_is_private_and_snapshot_applies_only_to_new_conversations
     target = {"provider": "remote", "model": "small", "thinking_effort": "low"}
     alice, bob = bearer("alice"), bearer("bob")
     with TestClient(app) as client:
+
         def save(value):
             return client.put(url, headers = alice, json = {"target": value})
 
-        for bad in ({**target, "provider": "studio-local"}, {**target, "model": "missing"},
-                    {**target, "thinking_effort": "medium"}, {**target, "model": "plain"}):
+        for bad in (
+            {**target, "provider": "studio-local"},
+            {**target, "model": "missing"},
+            {**target, "thinking_effort": "medium"},
+            {**target, "model": "plain"},
+        ):
             assert save(bad).status_code == 422
         assert client.get(url, headers = alice).json() == {"target": None}
         assert save(target).json() == {"target": target}
@@ -83,5 +93,10 @@ def test_summary_model_is_private_and_snapshot_applies_only_to_new_conversations
         assert active.status_code == 201
         assert save(target).status_code == 200
         assert client.post(f"{chats}/{active.json()['id']}/open", headers = alice).status_code == 200
-        assert seen == [("create", target), ("open", target), ("open", None),
-                        ("create", None), ("open", None)]
+        assert seen == [
+            ("create", target),
+            ("open", target),
+            ("open", None),
+            ("create", None),
+            ("open", None),
+        ]

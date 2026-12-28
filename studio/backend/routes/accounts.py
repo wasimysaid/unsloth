@@ -248,15 +248,18 @@ async def _account_transition(account_id: str, request: Request):
 
 def _stop_account_coding(app, account_id: str) -> None:
     from core.coding_runtime import CodingRuntimeError, close_account_coding_runtimes
-
     active_generations.fence(account_id)
     try:
         anyio.from_thread.run(close_account_coding_runtimes, app, account_id)
     except CodingRuntimeError as exc:
-        raise HTTPException(409, "Account disabled. Coding could not confirm its work stopped.") from exc
+        raise HTTPException(
+            409, "Account disabled. Coding could not confirm its work stopped."
+        ) from exc
 
 
-@router.patch("/{account_id}", response_model = AccountResponse, dependencies = [Depends(_account_transition)])
+@router.patch(
+    "/{account_id}", response_model = AccountResponse, dependencies = [Depends(_account_transition)]
+)
 def set_account_active(account_id: str, payload: AccountActiveRequest, request: Request):
     with _account_errors():
         if payload.is_active and active_generations.fenced(account_id):
@@ -321,12 +324,20 @@ def set_account_permissions(account_id: str, payload: AccountPermissionsRequest)
     return result
 
 
-@router.delete("/{account_id}", status_code = status.HTTP_204_NO_CONTENT, dependencies = [Depends(_account_transition)])
+@router.delete(
+    "/{account_id}",
+    status_code = status.HTTP_204_NO_CONTENT,
+    dependencies = [Depends(_account_transition)],
+)
 def delete_account(account_id: str, request: Request):
     from core.training.account_jobs import AccountRetirementError
     with _account_errors():
         try:
-            storage.delete_account(account_id, retire_account_roots, after_disable = lambda account: _stop_account_coding(request.app, account))
+            storage.delete_account(
+                account_id,
+                retire_account_roots,
+                after_disable = lambda account: _stop_account_coding(request.app, account),
+            )
         except (OSError, AccountRetirementError) as exc:
             detail = "Could not retire account files. The account is disabled; retry deletion."
             if isinstance(exc, AccountRetirementError):

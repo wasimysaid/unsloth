@@ -11,8 +11,14 @@ from core.inference.engine_specs import EngineChoice
 from picker.schemas import MAX_CHAT_TEMPLATE_BYTES, chat_template_byte_length
 from utils.reasoning_budget import validate_reasoning_budget_message
 from utils.openai_auto_switch_settings import (
-    BATCH_SIZE_MAX, BATCH_SIZE_MIN, CACHE_RAM_MAX_MIB, CACHE_RAM_MIN_MIB,
-    CTX_CHECKPOINTS_MAX, MAX_GPU_ID, PARALLEL_SLOTS_MAX, PARALLEL_SLOTS_MIN,
+    BATCH_SIZE_MAX,
+    BATCH_SIZE_MIN,
+    CACHE_RAM_MAX_MIB,
+    CACHE_RAM_MIN_MIB,
+    CTX_CHECKPOINTS_MAX,
+    MAX_GPU_ID,
+    PARALLEL_SLOTS_MAX,
+    PARALLEL_SLOTS_MIN,
 )
 
 MAX_GPU_IDS = MAX_GPU_ID + 1

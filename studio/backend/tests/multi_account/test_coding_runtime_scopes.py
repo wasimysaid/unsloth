@@ -23,9 +23,13 @@ async def test_live_connections_follow_the_account_and_auth_method(accounts, mon
     runtime.process = SimpleNamespace(returncode = None)
     runtime._request = AsyncMock(return_value = {})
     runtime._connection_origin = "http://127.0.0.1:8902"
-    monkeypatch.setattr(coding_connections, "provider_snapshot", lambda origin, token: [
-        {"name": current_account_id(), "token": token},
-    ])
+    monkeypatch.setattr(
+        coding_connections,
+        "provider_snapshot",
+        lambda origin, token: [
+            {"name": current_account_id(), "token": token},
+        ],
+    )
     await arun_as(alice, runtime._sync_connections(0))
     first = runtime._request.call_args.args[1]["providers"][0]
     assert first["name"] == alice.account_id
@@ -57,7 +61,9 @@ async def test_unconfirmed_sync_is_retried_even_if_connection_was_removed(accoun
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("supports_responses", [True, False])
-async def test_subscription_registration_respects_installed_plugin_format_support(accounts, monkeypatch, supports_responses):
+async def test_subscription_registration_respects_installed_plugin_format_support(
+    accounts, monkeypatch, supports_responses
+):
     account = replace(accounts["alice"], credential_gen = "first")
     runtime = run_as(account, runtime_for, FastAPI())
     rows = [{"id": "ordinary"}, {"id": "subscription", "api_format": "responses"}]
@@ -77,7 +83,9 @@ async def test_subscription_registration_respects_installed_plugin_format_suppor
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rotation", ["rename", "password"])
-async def test_first_restart_after_login_change_rebinds_only_after_drain(accounts, monkeypatch, tmp_path, rotation):
+async def test_first_restart_after_login_change_rebinds_only_after_drain(
+    accounts, monkeypatch, tmp_path, rotation
+):
     import httpx
 
     from auth import storage
@@ -95,7 +103,9 @@ async def test_first_restart_after_login_change_rebinds_only_after_drain(account
     body = {"scope": "all_hosted_conversations"}
     previous = bearer("alice")
     try:
-        async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
+        async with httpx.AsyncClient(
+            transport = httpx.ASGITransport(app = app), base_url = "http://test"
+        ) as client:
             assert (await client.post(path, headers = previous, json = body)).status_code == 200
             original, process = runtime.local_serving, runtime.process
             name = "alice"
@@ -105,7 +115,10 @@ async def test_first_restart_after_login_change_rebinds_only_after_drain(account
             else:
                 _, hashed, secret, _ = storage.get_user_and_secret(name)
                 assert storage.update_account_password(
-                    name, "new-account-password", expect_password_hash = hashed, expect_secret = secret,
+                    name,
+                    "new-account-password",
+                    expect_password_hash = hashed,
+                    expect_secret = secret,
                 )
             assert (await client.post(path, headers = previous, json = body)).status_code == 401
             current = bearer(name)
@@ -123,6 +136,9 @@ async def test_first_restart_after_login_change_rebinds_only_after_drain(account
             assert process.returncode is not None and original.closing
             assert storage.validate_api_key(original.key) is None
             assert runtime.local_serving.subject == name
-            assert storage.validate_api_key_account(runtime.local_serving.key)[0]["account_id"] == alice.account_id
+            assert (
+                storage.validate_api_key_account(runtime.local_serving.key)[0]["account_id"]
+                == alice.account_id
+            )
     finally:
         await runtime.close()

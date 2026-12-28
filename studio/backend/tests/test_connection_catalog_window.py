@@ -109,10 +109,17 @@ def test_a_hosted_connection_reports_its_catalogued_window(
 
 
 @pytest.mark.parametrize("declared,expected", [(8192, 8192), (65536, 32768), (None, 32768)])
-def test_custom_window_uses_the_smaller_of_the_declaration_and_server(monkeypatch, declared, expected):
+def test_custom_window_uses_the_smaller_of_the_declaration_and_server(
+    monkeypatch, declared, expected
+):
     body = {"data": [{"id": "alias", "max_model_len": 32768}]}
-    answer, _ = _window(monkeypatch, "custom", body, "alias",
-                        context_windows = {"alias": declared} if declared else {})
+    answer, _ = _window(
+        monkeypatch,
+        "custom",
+        body,
+        "alias",
+        context_windows = {"alias": declared} if declared else {},
+    )
     assert answer == {"context_length": expected}
 
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An embedding-host catalog for new Mimir conversations."""
+
 import json
 import os
 import sys
@@ -41,12 +42,15 @@ def write_catalog(path: Path) -> None:
             "command": sys.executable,
             "args": ["-I", str(bridge), str(studio_root()), row["id"], row["updated_at"]],
         }
-        for row in mcp_servers_db.list_servers() if shared_http_server(row)
+        for row in mcp_servers_db.list_servers()
+        if shared_http_server(row)
     }
-    content = json.dumps({
-        "mcpServers": servers,
-        "agentSkillDirectories": [str(p) for p in skills.enabled_skill_directories()],
-    }).encode()
+    content = json.dumps(
+        {
+            "mcpServers": servers,
+            "agentSkillDirectories": [str(p) for p in skills.enabled_skill_directories()],
+        }
+    ).encode()
     if path.is_file() and path.read_bytes() == content:
         return
     staged = tempfile.NamedTemporaryFile(dir = path.parent, delete = False)

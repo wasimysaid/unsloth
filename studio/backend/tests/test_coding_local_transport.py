@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Deterministic incarnation authentication and uncertain-acquire reconciliation."""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -14,8 +15,14 @@ from .test_coding import coding_app
 
 
 def body(operation = "op-1"):
-    return dict(incarnation = "incarnation", operation_id = operation, conversation_id = "session",
-                request_id = operation, model_id = "local-model", api_model = "wire")
+    return dict(
+        incarnation = "incarnation",
+        operation_id = operation,
+        conversation_id = "session",
+        request_id = operation,
+        model_id = "local-model",
+        api_model = "wire",
+    )
 
 
 @pytest.mark.asyncio
@@ -26,12 +33,19 @@ async def test_browser_and_other_incarnation_cannot_control_protections(coding_a
     serving = CodingLocalServing("incarnation", key, "unsloth")
     app.state.coding_runtime = SimpleNamespace(local_serving = serving)
     monkeypatch.setattr("core.coding_local_models.local_catalog", _empty_catalog)
-    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
         for credential in (headers, {"Authorization": "Bearer " + other}):
-            for method, path, payload in (("GET", "/catalog", None), ("POST", "/acquire", body()),
-                                          ("POST", "/inspect", dict(incarnation = "incarnation", operation_id = "op-1")),
-                                          ("POST", "/release", dict(incarnation = "incarnation", operation_id = "op-1"))):
-                response = await client.request(method, "/api/coding/local-models" + path, json = payload, headers = credential)
+            for method, path, payload in (
+                ("GET", "/catalog", None),
+                ("POST", "/acquire", body()),
+                ("POST", "/inspect", dict(incarnation = "incarnation", operation_id = "op-1")),
+                ("POST", "/release", dict(incarnation = "incarnation", operation_id = "op-1")),
+            ):
+                response = await client.request(
+                    method, "/api/coding/local-models" + path, json = payload, headers = credential
+                )
                 assert response.status_code == 403
                 assert key not in response.text
         native = {"Authorization": "Bearer " + key}
@@ -39,8 +53,13 @@ async def test_browser_and_other_incarnation_cannot_control_protections(coding_a
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert key not in response.text
-        assert (await client.post("/api/coding/local-models/inspect", headers = native,
-                                  json = dict(incarnation = "other", operation_id = "op-1"))).status_code == 403
+        assert (
+            await client.post(
+                "/api/coding/local-models/inspect",
+                headers = native,
+                json = dict(incarnation = "other", operation_id = "op-1"),
+            )
+        ).status_code == 403
     assert not serving.operations
 
 
@@ -51,6 +70,7 @@ async def _empty_catalog(subject):
 @pytest.mark.asyncio
 async def test_disconnected_acquire_and_early_release_reconcile_exact_operation(monkeypatch):
     from core.inference import llama_keepwarm
+
     released = []
     monkeypatch.setattr(llama_keepwarm, "release_coding_model", released.append)
     started, finish = asyncio.Event(), asyncio.Event()
@@ -60,7 +80,9 @@ async def test_disconnected_acquire_and_early_release_reconcile_exact_operation(
         started.set()
         await finish.wait()
         operation.state = "protected"
-        operation.result = dict(token = data["operation_id"], model_id = data["model_id"], api_model = data["api_model"])
+        operation.result = dict(
+            token = data["operation_id"], model_id = data["model_id"], api_model = data["api_model"]
+        )
         return operation.result
 
     monkeypatch.setattr(serving, "_load", load)
@@ -104,11 +126,14 @@ async def test_receipt_capacity_fences_unadmitted_acquires_without_blocking_clea
 @pytest.mark.asyncio
 async def test_failed_cleanup_never_marks_released_or_drops_another_request(monkeypatch):
     from core.inference import llama_keepwarm
+
     serving = CodingLocalServing("incarnation", "private-key", "unsloth")
 
     async def load(data, request, operation):
         operation.state = "protected"
-        operation.result = dict(token = data["operation_id"], model_id = "local-model", api_model = "wire")
+        operation.result = dict(
+            token = data["operation_id"], model_id = "local-model", api_model = "wire"
+        )
         return operation.result
 
     monkeypatch.setattr(serving, "_load", load)
@@ -132,10 +157,17 @@ async def test_failed_cleanup_never_marks_released_or_drops_another_request(monk
 async def test_host_origin_is_socket_not_browser_host_and_key_is_revoked(coding_app, monkeypatch):
     app, _ = coding_app
     runtime = CodingRuntime()
-    scope = dict(type = "http", app = app, server = ("0.0.0.0", 8800), headers = [(b"host", b"credential-exfil.invalid")])
+    scope = dict(
+        type = "http",
+        app = app,
+        server = ("0.0.0.0", 8800),
+        headers = [(b"host", b"credential-exfil.invalid")],
+    )
     request = Request(scope)
     request.state.coding_subject = "unsloth"
-    request.state.coding_credential_generation = storage.credential_generation(storage.get_jwt_secret("unsloth"))
+    request.state.coding_credential_generation = storage.credential_generation(
+        storage.get_jwt_secret("unsloth")
+    )
     monkeypatch.delenv("UNSLOTH_MIMIR_STUDIO_URL", raising = False)
     await runtime.configure_local_serving(request)
     assert runtime._local_origin == "http://127.0.0.1:8800"
@@ -154,11 +186,15 @@ async def test_cold_events_configure_local_serving_before_native_start(coding_ap
 
     async def subscribe(identifier, *, expected_generation = None):
         assert expected_generation == 1, "SSE must preserve the opened owner's runtime fence"
-        assert runtime.local_serving is not None, "SSE must configure serving before starting native execution"
+        assert (
+            runtime.local_serving is not None
+        ), "SSE must configure serving before starting native execution"
         raise CodingRuntimeError("not_found", "Unknown saved conversation")
 
     monkeypatch.setattr(runtime, "subscribe", subscribe)
-    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers) as client:
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers
+    ) as client:
         response = await client.get("/api/coding/conversations/unknown/events")
         assert response.status_code == 404
     await runtime.close()
@@ -167,13 +203,17 @@ async def test_cold_events_configure_local_serving_before_native_start(coding_ap
 def setup_request(app):
     request = Request(dict(type = "http", app = app, server = ("127.0.0.1", 8800), headers = []))
     request.state.coding_subject = "unsloth"
-    request.state.coding_credential_generation = storage.credential_generation(storage.get_jwt_secret("unsloth"))
+    request.state.coding_credential_generation = storage.credential_generation(
+        storage.get_jwt_secret("unsloth")
+    )
     return request
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancel", [False, True, "twice"])
-async def test_inflight_credential_mint_is_reconciled_on_shutdown_or_cancellation(coding_app, monkeypatch, cancel):
+async def test_inflight_credential_mint_is_reconciled_on_shutdown_or_cancellation(
+    coding_app, monkeypatch, cancel
+):
     import threading
 
     app, _ = coding_app
@@ -228,8 +268,9 @@ async def test_already_reaped_process_retires_key_but_retains_failed_cleanup_hol
     async def wait():
         return 1
 
-    runtime.process = SimpleNamespace(stdout = reader, stdin = SimpleNamespace(close = lambda: None),
-                                      returncode = 1, wait = wait)
+    runtime.process = SimpleNamespace(
+        stdout = reader, stdin = SimpleNamespace(close = lambda: None), returncode = 1, wait = wait
+    )
     await runtime._read_responses()
     assert runtime._shutdown_task is not None
     await runtime._shutdown_task
@@ -238,19 +279,30 @@ async def test_already_reaped_process_retires_key_but_retains_failed_cleanup_hol
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("origin", [
-    "https://remote.invalid", "http://user:secret@localhost:8800",
-    "http://localhost:8800/path", "http://localhost:8800?key=secret",
-    "http://localhost:8800", "https://127.0.0.1:8800", "https://[::1]:8800",
-    "http://127.0.0.1:bad", "http://127.0.0.1:65536", "http://[invalid]:8800",
-])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://remote.invalid",
+        "http://user:secret@localhost:8800",
+        "http://localhost:8800/path",
+        "http://localhost:8800?key=secret",
+        "http://localhost:8800",
+        "https://127.0.0.1:8800",
+        "https://[::1]:8800",
+        "http://127.0.0.1:bad",
+        "http://127.0.0.1:65536",
+        "http://[invalid]:8800",
+    ],
+)
 async def test_unsafe_serving_origins_refused_without_minting_key(coding_app, monkeypatch, origin):
     app, _ = coding_app
     runtime = CodingRuntime()
     monkeypatch.setenv("UNSLOTH_MIMIR_STUDIO_URL", origin)
 
     def forbidden_mint(*args, **kwargs):
-        raise AssertionError("An unsupported native serving origin must be refused before credential creation")
+        raise AssertionError(
+            "An unsupported native serving origin must be refused before credential creation"
+        )
 
     monkeypatch.setattr(storage, "create_api_key", forbidden_mint)
     request = Request(dict(type = "http", app = app, headers = []))
@@ -264,7 +316,9 @@ async def test_unsafe_serving_origins_refused_without_minting_key(coding_app, mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("origin", ["http://127.0.0.1:8800", "http://[::1]:8800/"])
-async def test_supported_native_serving_origins_mint_and_retire_key(coding_app, monkeypatch, origin):
+async def test_supported_native_serving_origins_mint_and_retire_key(
+    coding_app, monkeypatch, origin
+):
     app, _ = coding_app
     runtime = CodingRuntime()
     monkeypatch.setenv("UNSLOTH_MIMIR_STUDIO_URL", origin)
@@ -279,7 +333,9 @@ async def test_supported_native_serving_origins_mint_and_retire_key(coding_app, 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("package", [False, True])
 @pytest.mark.parametrize("outcome", ["success", "error", "cancel"])
-async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spawn_outcome(monkeypatch, tmp_path, package, outcome):
+async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spawn_outcome(
+    monkeypatch, tmp_path, package, outcome
+):
     import json
     import os
     import stat
@@ -293,7 +349,9 @@ async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spaw
         (tmp_path / "mimir-plugin.toml").write_text('id = "studio.frontend"\n')
         runtime.package = str(tmp_path)
     runtime._local_origin = "http://127.0.0.1:8800"
-    runtime.local_serving = CodingLocalServing("4d6bb14e-2af3-446c-bfe3-c94d7cd08b55", "bounded-bootstrap-fixture", "unsloth")
+    runtime.local_serving = CodingLocalServing(
+        "4d6bb14e-2af3-446c-bfe3-c94d7cd08b55", "bounded-bootstrap-fixture", "unsloth"
+    )
     monkeypatch.setenv("MIMIR_STUDIO_LOCAL_FD", "ambient-inherited-fixture")
     descriptors = []
     calls = []
@@ -306,13 +364,17 @@ async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spaw
             assert "MIMIR_STUDIO_LOCAL_FD" not in environment
             assert not kwargs.get("pass_fds")
             return SimpleNamespace(wait = AsyncMock(return_value = 0), returncode = 0)
-        descriptor, = kwargs["pass_fds"]
+        (descriptor,) = kwargs["pass_fds"]
         descriptors.append(descriptor)
         assert environment["MIMIR_STUDIO_LOCAL_FD"] == str(descriptor)
         assert stat.S_ISFIFO(os.fstat(descriptor).st_mode)
         payload = os.read(descriptor, 16385)
         assert os.read(descriptor, 1) == b"", "The writer must be closed before native startup"
-        assert json.loads(payload) == {"origin": runtime._local_origin, "key": "bounded-bootstrap-fixture", "incarnation": runtime.local_serving.incarnation}
+        assert json.loads(payload) == {
+            "origin": runtime._local_origin,
+            "key": "bounded-bootstrap-fixture",
+            "incarnation": runtime.local_serving.incarnation,
+        }
         if outcome == "error":
             raise OSError("bounded spawn failure")
         if outcome == "cancel":
@@ -354,9 +416,11 @@ async def test_prewarm_installs_once_before_first_start_and_close_cancels_it(mon
     async def spawn(*args, **kwargs):
         calls.append(args[2])
         if args[2] == "install":
+
             async def wait():
                 await install_gate.wait()
                 return 0
+
             return SimpleNamespace(wait = wait, returncode = None, terminate = lambda: install_gate.set())
         return SimpleNamespace(stdin = None, returncode = 0, wait = AsyncMock(return_value = 0))
 
@@ -430,7 +494,9 @@ async def test_failed_mint_retirement_is_reconciled_before_replacement_key(codin
         assert runtime.local_serving is None
         await runtime.configure_local_serving(setup_request(app))
         original_active = storage.validate_api_key(keys[0]) is not None
-        assert not original_active, "The retired credential must be reconciled before its ownership ID is replaced"
+        assert (
+            not original_active
+        ), "The retired credential must be reconciled before its ownership ID is replaced"
         assert len(keys) == 2
         await runtime.close()
         active_credentials = sum(storage.validate_api_key(key) is not None for key in keys)

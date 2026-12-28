@@ -944,14 +944,31 @@ async def _validated_stream_response(
 
 # The Codex tool compiler rejects these schema keywords. Tool argument validation
 # still runs against each tool's original schema at its execution owner.
-_CODEX_UNSUPPORTED_KEYWORDS = frozenset({
-    "uniqueItems", "contains", "minContains", "maxContains", "propertyNames", "dependentRequired",
-    "dependentSchemas", "dependencies", "not", "if", "then", "else", "unevaluatedProperties",
-    "unevaluatedItems", "$dynamicRef", "$dynamicAnchor",
-})
+_CODEX_UNSUPPORTED_KEYWORDS = frozenset(
+    {
+        "uniqueItems",
+        "contains",
+        "minContains",
+        "maxContains",
+        "propertyNames",
+        "dependentRequired",
+        "dependentSchemas",
+        "dependencies",
+        "not",
+        "if",
+        "then",
+        "else",
+        "unevaluatedProperties",
+        "unevaluatedItems",
+        "$dynamicRef",
+        "$dynamicAnchor",
+    }
+)
 
 
-def _response_headers(token: str, account_id: str, affinity: str, request_id: str) -> dict[str, str]:
+def _response_headers(
+    token: str, account_id: str, affinity: str, request_id: str
+) -> dict[str, str]:
     return {
         "Authorization": f"Bearer {token}",
         "chatgpt-account-id": account_id,
@@ -969,7 +986,9 @@ def _response_headers(token: str, account_id: str, affinity: str, request_id: st
 async def open_coding_responses(provider_id: str, payload: dict[str, Any], *, account_id: str):
     """Keep Responses items and SSE events native end to end. Studio owns OAuth."""
     conversation = payload.get("prompt_cache_key") or secrets.token_urlsafe(24)
-    affinity = hashlib.sha256(f"{provider_id}\0{account_id}\0{conversation}".encode()).hexdigest()[:48]
+    affinity = hashlib.sha256(f"{provider_id}\0{account_id}\0{conversation}".encode()).hexdigest()[
+        :48
+    ]
     body = {
         key: payload[key]
         for key in ("model", "input", "reasoning", "text", "tool_choice", "service_tier")
@@ -992,7 +1011,9 @@ async def open_coding_responses(provider_id: str, payload: dict[str, Any], *, ac
         body["tools"] = [
             {
                 **tool,
-                "parameters": normalize_function_schema(tool.get("parameters"), omit = _CODEX_UNSUPPORTED_KEYWORDS),
+                "parameters": normalize_function_schema(
+                    tool.get("parameters"), omit = _CODEX_UNSUPPORTED_KEYWORDS
+                ),
             }
             for tool in tools
         ]
@@ -1004,7 +1025,9 @@ async def open_coding_responses(provider_id: str, payload: dict[str, Any], *, ac
     async def refresh_access():
         nonlocal token
         token, refreshed_account = await codex_auth.resolve_access(
-            provider_id, force_refresh = True, expected_access_token = token,
+            provider_id,
+            force_refresh = True,
+            expected_access_token = token,
         )
         if refreshed_account != account_id:
             raise codex_auth.CodexAuthError("ChatGPT connection changed accounts.")
@@ -1014,14 +1037,19 @@ async def open_coding_responses(provider_id: str, payload: dict[str, Any], *, ac
     client = _create_http_client()
     try:
         async with _validated_stream_response(
-            client, url = _validated_responses_url(), headers = headers, body = body,
-            cancel_event = None, refresh_access = refresh_access,
+            client,
+            url = _validated_responses_url(),
+            headers = headers,
+            body = body,
+            cancel_event = None,
+            refresh_access = refresh_access,
         ) as response:
             yield response
     except CodexReauthorizationError as exc:
         async with codex_auth.provider_oauth_write_guard(provider_id):
             codex_auth.mark_reauthorization_required(
-                provider_id, expected_access_token = exc.metadata["access_token"],
+                provider_id,
+                expected_access_token = exc.metadata["access_token"],
             )
         raise
     finally:

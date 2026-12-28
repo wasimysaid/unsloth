@@ -4,6 +4,7 @@
 # Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
 """Real production-plugin stdio test. No accepted prompts, inference or shared config."""
+
 from __future__ import annotations
 
 import argparse
@@ -30,8 +31,10 @@ def safe_trace(value):
     if isinstance(value, dict):
         if value.get("method") == "sync_providers":
             return {"id": value["id"], "method": "sync_providers"}
-        return {key: "<editor JSON redacted>" if key == "json" else safe_trace(item)
-                for key, item in value.items()}
+        return {
+            key: "<editor JSON redacted>" if key == "json" else safe_trace(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [safe_trace(item) for item in value]
     return value
@@ -40,9 +43,14 @@ def safe_trace(value):
 class Frontend:
     def __init__(self, binary: Path, env: dict, cwd: Path, out: Path, label: str, trace: list):
         self.stderr = (out / f"{label}.stderr.log").open("wb")
-        self.process = subprocess.Popen([str(binary), "plugin", "run", "studio.frontend"],
-                                        cwd = cwd, env = env, stdin = subprocess.PIPE,
-                                        stdout = subprocess.PIPE, stderr = self.stderr)
+        self.process = subprocess.Popen(
+            [str(binary), "plugin", "run", "studio.frontend"],
+            cwd = cwd,
+            env = env,
+            stdin = subprocess.PIPE,
+            stdout = subprocess.PIPE,
+            stderr = self.stderr,
+        )
         self.sequence = 0
         self.trace = trace
         self.label = label
@@ -62,7 +70,9 @@ class Frontend:
                     raise TimeoutError(f"{self.label}: framed read timed out")
                 chunk = os.read(self.process.stdout.fileno(), size - len(result))
                 if not chunk:
-                    raise RuntimeError(f"{self.label}: unexpected stdout EOF (exit={self.process.poll()})")
+                    raise RuntimeError(
+                        f"{self.label}: unexpected stdout EOF (exit={self.process.poll()})"
+                    )
                 result.extend(chunk)
         finally:
             selector.close()
@@ -85,7 +95,13 @@ class Frontend:
             frame = {**frame, "event": json.loads("".join(self.fragments.pop(key)))}
         self.events.append(frame)
 
-    def call(self, method: str, params: dict | None = None, error: str | None = None, split: bool = False):
+    def call(
+        self,
+        method: str,
+        params: dict | None = None,
+        error: str | None = None,
+        split: bool = False,
+    ):
         self.sequence += 1
         request = {"id": self.sequence, "method": method, "params": params or {}}
         body = json.dumps(request, separators = (",", ":")).encode()
@@ -106,7 +122,9 @@ class Frontend:
                 continue
             if response["id"] != self.sequence:
                 # A retained native invocation can finish after later replies, so correlate by ID.
-                assert 0 < response["id"] < self.sequence and response["id"] not in self.responses, response
+                assert (
+                    0 < response["id"] < self.sequence and response["id"] not in self.responses
+                ), response
                 self.responses[response["id"]] = response
                 continue
             self.trace.append({"process": self.label, "request": safe_trace(request)})
@@ -127,7 +145,7 @@ class Frontend:
         payload = b"".join(frame for _, frame in requests)
         # Split both length headers and JSON bodies.
         for start in range(0, len(payload), 7):
-            self.process.stdin.write(payload[start:start + 7])
+            self.process.stdin.write(payload[start : start + 7])
             self.process.stdin.flush()
         expected = {identifier for identifier, _ in requests}
         results = {}
@@ -143,7 +161,11 @@ class Frontend:
             results[identifier] = response["result"]
         return [results[identifier] for identifier, _ in requests]
 
-    def finish(self, success: bool = True, close_input: bool = True):
+    def finish(
+        self,
+        success: bool = True,
+        close_input: bool = True,
+    ):
         if close_input and self.process.stdin and not self.process.stdin.closed:
             self.process.stdin.close()
         code = self.process.wait(timeout = 30)
@@ -172,10 +194,16 @@ class Frontend:
 def check_studio_connections(owner, cwd, conversation, port):
     assert owner.call("connection_formats") == ["chat_completions", "responses"]
     model = {"id": "lab/shared", "name": "Shared model", "supports_vision": True}
+
     def connection(key, name):
-        return {"id": "studio-connection-" + key, "name": name,
-                "base_url": f"http://127.0.0.1:{port}/api/coding/connections/{key}/v1",
-                "token": "fixture-proxy-only", "models": [model]}
+        return {
+            "id": "studio-connection-" + key,
+            "name": name,
+            "base_url": f"http://127.0.0.1:{port}/api/coding/connections/{key}/v1",
+            "token": "fixture-proxy-only",
+            "models": [model],
+        }
+
     first, second = connection("first", "First lab"), connection("second", "Second lab")
     second.update(api_format = "responses", models = [{**model, "reasoning_efforts": ["none", "high"]}])
     snapshot = {"providers": [first, second]}
@@ -194,12 +222,28 @@ def check_studio_connections(owner, cwd, conversation, port):
     live = {row["id"]: row for row in owner.call("models", {"conversation_id": conversation})}
     assert live[first["id"]]["name"] == "Renamed lab"
     assert live[second["id"]]["models"][0]["id"] == "lab/new"
-    assert owner.call("configure", {"conversation_id": conversation, "configuration": {
-        "provider": second["id"], "model": "lab/new"}})["model"] == "lab/new"
+    assert (
+        owner.call(
+            "configure",
+            {
+                "conversation_id": conversation,
+                "configuration": {"provider": second["id"], "model": "lab/new"},
+            },
+        )["model"]
+        == "lab/new"
+    )
     owner.call("sync_providers", {"providers": []})
-    assert second["id"] not in {row["id"] for row in owner.call("models", {"conversation_id": conversation})}
-    owner.call("configure", {"conversation_id": conversation, "configuration": {
-        "provider": second["id"], "model": "lab/new"}}, error = "invalid")
+    assert second["id"] not in {
+        row["id"] for row in owner.call("models", {"conversation_id": conversation})
+    }
+    owner.call(
+        "configure",
+        {
+            "conversation_id": conversation,
+            "configuration": {"provider": second["id"], "model": "lab/new"},
+        },
+        error = "invalid",
+    )
 
 
 def main() -> None:
@@ -207,8 +251,12 @@ def main() -> None:
     parser.add_argument("--mimir", type = Path, required = True)
     parser.add_argument("--package", type = Path, required = True)
     parser.add_argument("--out", type = Path, required = True)
-    parser.add_argument("--install-timeout", type = int, default = TIMEOUT,
-                        help = "Cold component compilation setup deadline; protocol deadlines remain unchanged.")
+    parser.add_argument(
+        "--install-timeout",
+        type = int,
+        default = TIMEOUT,
+        help = "Cold component compilation setup deadline; protocol deadlines remain unchanged.",
+    )
     args = parser.parse_args()
     if not 1 <= args.install_timeout <= 600:
         parser.error("--install-timeout must be between 1 and 600 seconds")
@@ -222,51 +270,108 @@ def main() -> None:
     for path in [home, agent, first, second]:
         path.mkdir(parents = True)
     trace, processes, requests = [], [], []
-    report = {"workload_id": workload, "binary": str(binary), "package": str(package),
-              "artifacts": {name: hashlib.sha256((package / name).read_bytes()).hexdigest()
-                            for name in ["mimir-plugin.toml", "plugin.wasm"]},
-              "timeout_seconds": TIMEOUT, "install_timeout_seconds": args.install_timeout, "shutdown_timeout_seconds": 30,
-              "trace": str(out / "stdio.json"), "checks": [], "status": "running"}
+    report = {
+        "workload_id": workload,
+        "binary": str(binary),
+        "package": str(package),
+        "artifacts": {
+            name: hashlib.sha256((package / name).read_bytes()).hexdigest()
+            for name in ["mimir-plugin.toml", "plugin.wasm"]
+        },
+        "timeout_seconds": TIMEOUT,
+        "install_timeout_seconds": args.install_timeout,
+        "shutdown_timeout_seconds": 30,
+        "trace": str(out / "stdio.json"),
+        "checks": [],
+        "status": "running",
+    }
 
     class NoInference(BaseHTTPRequestHandler):
         def do_POST(self):
             requests.append(self.path)
             self.send_response(500)
             self.end_headers()
+
         def do_GET(self):
             requests.append(self.path)
             self.send_response(500)
             self.end_headers()
+
         def log_message(self, *unused):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), NoInference)
     thread = threading.Thread(target = server.serve_forever, daemon = True)
     thread.start()
-    env = {"HOME": str(home), "PATH": os.environ.get("PATH", ""),
-           "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
-           "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
-           "TERM": "xterm-256color", "NO_COLOR": "1"}
+    env = {
+        "HOME": str(home),
+        "PATH": os.environ.get("PATH", ""),
+        "MIMIR_CODING_AGENT_DIR": str(agent),
+        "MIMIR_DISABLE_MODELS_FETCH": "1",
+        "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
+        "TERM": "xterm-256color",
+        "NO_COLOR": "1",
+    }
     # No credentials are installed; any provider or catalog HTTP traffic fails the final check.
-    (agent / "settings.json").write_text(json.dumps({
-        "defaultProvider": "studio-offline", "defaultModel": "global-model",
-        "defaultProjectTrust": "always", "model": {"thinkingEffort": "high"}}), encoding="utf-8")
-    (agent / "models.json").write_text(json.dumps({"providers": {"studio-offline": {
-        "name": "Offline metadata only", "baseUrl": f"http://127.0.0.1:{server.server_port}",
-        "api": "openai-chat-completions", "auth": "none",
-        "models": {name: {"name": name, "limit": {"context": 128000},
-                          "input": ["text"], "reasoning": True,
-                          "thinkingLevelMap": {"high": "high", "low": "low"}}
-                   for name in ["global-model", "project-model"]}}}}), encoding="utf-8")
+    (agent / "settings.json").write_text(
+        json.dumps(
+            {
+                "defaultProvider": "studio-offline",
+                "defaultModel": "global-model",
+                "defaultProjectTrust": "always",
+                "model": {"thinkingEffort": "high"},
+            }
+        ),
+        encoding = "utf-8",
+    )
+    (agent / "models.json").write_text(
+        json.dumps(
+            {
+                "providers": {
+                    "studio-offline": {
+                        "name": "Offline metadata only",
+                        "baseUrl": f"http://127.0.0.1:{server.server_port}",
+                        "api": "openai-chat-completions",
+                        "auth": "none",
+                        "models": {
+                            name: {
+                                "name": name,
+                                "limit": {"context": 128000},
+                                "input": ["text"],
+                                "reasoning": True,
+                                "thinkingLevelMap": {"high": "high", "low": "low"},
+                            }
+                            for name in ["global-model", "project-model"]
+                        },
+                    }
+                }
+            }
+        ),
+        encoding = "utf-8",
+    )
     (first / ".mimir").mkdir()
-    (first / ".mimir/settings.json").write_text(json.dumps({
-        "defaultModel": "project-model", "model": {"thinkingEffort": "low"},
-        "hiddenModels": {"studio-offline": ["global-model"]},
-        "skills": {"studio-disabled": {"enabled": False}}}), encoding="utf-8")
-    for project, name in [(first, "studio-enabled"), (first, "studio-disabled"), (second, "studio-second")]:
+    (first / ".mimir/settings.json").write_text(
+        json.dumps(
+            {
+                "defaultModel": "project-model",
+                "model": {"thinkingEffort": "low"},
+                "hiddenModels": {"studio-offline": ["global-model"]},
+                "skills": {"studio-disabled": {"enabled": False}},
+            }
+        ),
+        encoding = "utf-8",
+    )
+    for project, name in [
+        (first, "studio-enabled"),
+        (first, "studio-disabled"),
+        (second, "studio-second"),
+    ]:
         skill = project / ".agents/skills" / name
         skill.mkdir(parents = True)
-        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: native fixture\n---\nPRIVATE_SKILL_BODY", encoding="utf-8")
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: native fixture\n---\nPRIVATE_SKILL_BODY",
+            encoding = "utf-8",
+        )
     trust_file = agent / "trust.json"
     trust_bytes = json.dumps({str(first.parent): False}).encode()
     trust_file.write_bytes(trust_bytes)
@@ -281,8 +386,13 @@ def main() -> None:
         report["checks"].append(label)
 
     try:
-        install = subprocess.run([str(binary), "plugin", "install", str(package)],
-                                 cwd = first, env = env, capture_output = True, timeout = args.install_timeout)
+        install = subprocess.run(
+            [str(binary), "plugin", "install", str(package)],
+            cwd = first,
+            env = env,
+            capture_output = True,
+            timeout = args.install_timeout,
+        )
         (out / "install.stdout.log").write_bytes(install.stdout)
         (out / "install.stderr.log").write_bytes(install.stderr)
         assert install.returncode == 0, install.stderr.decode(errors = "replace")
@@ -296,7 +406,7 @@ def main() -> None:
         owner.call("skills", {"conversation_id": "not-open", "load_body": True}, error = "invalid")
         owner.call("catalog", {"cwd": str(first / "absent")}, error = "not_found")
         file = first / "file.txt"
-        file.write_text("preserve me", encoding="utf-8")
+        file.write_text("preserve me", encoding = "utf-8")
         owner.call("create", {"cwd": str(file)}, error = "invalid")
         denied = first / "os-denied"
         denied.mkdir(mode = 0o700)
@@ -306,7 +416,9 @@ def main() -> None:
             owner.call("create", {"cwd": str(denied)}, error = "denied")
         finally:
             denied.chmod(0o700)
-        checked("split framing, execution/credential rejection, unopened view refusal and native missing/file/OS-denied directories")
+        checked(
+            "split framing, execution/credential rejection, unopened view refusal and native missing/file/OS-denied directories"
+        )
         catalog = owner.call("catalog", {"cwd": str(first)})
         provider = next(provider for provider in catalog if provider["id"] == "studio-offline")
         assert [model["id"] for model in provider["models"]] == ["project-model"], catalog
@@ -318,28 +430,56 @@ def main() -> None:
         id1, id2 = state1["info"]["id"], state2["info"]["id"]
         assert id1 != id2
         assert state1["info"]["cwd"] == str(first.resolve())
-        assert state1["configuration"] == {"provider": "studio-offline", "model": "project-model", "reasoning": "low", "preserve_thinking": None, "mode": "build"}
+        assert state1["configuration"] == {
+            "provider": "studio-offline",
+            "model": "project-model",
+            "reasoning": "low",
+            "preserve_thinking": None,
+            "mode": "build",
+        }
         assert state2["configuration"]["model"] == "global-model"
         assert state1["running_configuration"] is None and state2["running_configuration"] is None
+
         def configure(change, error = None):
-            return owner.call("configure", {"conversation_id": id2, "configuration": change}, error = error)
+            return owner.call(
+                "configure", {"conversation_id": id2, "configuration": change}, error = error
+            )
+
         check_studio_connections(owner, first, id2, server.server_port)
         configure({"provider": "studio-offline", "model": "global-model"})
-        checked("Studio connections share model IDs, rename, replace and withdraw from an open session")
+        checked(
+            "Studio connections share model IDs, rename, replace and withdraw from an open session"
+        )
         selected = configure({"reasoning": "low"})
-        assert selected == {"provider": "studio-offline", "model": "global-model", "reasoning": "low", "preserve_thinking": None, "mode": "build"}
+        assert selected == {
+            "provider": "studio-offline",
+            "model": "global-model",
+            "reasoning": "low",
+            "preserve_thinking": None,
+            "mode": "build",
+        }
         assert configure({"model": "global-model"})["reasoning"] == "low"
         assert configure({"model": "project-model"})["reasoning"] == "high"
         assert configure({"model": "global-model"})["reasoning"] == "high"
         configure({"reasoning": "max"}, error = "invalid")
         configure({"model": "missing"}, error = "invalid")
-        owner.call("configure", {"conversation_id": "not-open", "configuration": {}}, error = "not_found")
-        owner.call("configure", {"conversation_id": id2, "configuration": {"api_key": "not-accepted"}}, error = "invalid")
+        owner.call(
+            "configure", {"conversation_id": "not-open", "configuration": {}}, error = "not_found"
+        )
+        owner.call(
+            "configure",
+            {"conversation_id": id2, "configuration": {"api_key": "not-accepted"}},
+            error = "invalid",
+        )
         configured = owner.call("state", {"conversation_id": id2})
         assert configured["configuration"] == state2["configuration"]
         assert configured["running_configuration"] is None
-        checked("native configuration response, default reset, same identity retention and invalid/error isolation without inference")
-        checked("native canonical identities, independent conversations and saved ancestor distrust overridden by effective grant")
+        checked(
+            "native configuration response, default reset, same identity retention and invalid/error isolation without inference"
+        )
+        checked(
+            "native canonical identities, independent conversations and saved ancestor distrust overridden by effective grant"
+        )
         skills1 = owner.call("skills", {"conversation_id": id1})["skills"]
         skills2 = owner.call("skills", {"conversation_id": id2})["skills"]
         enabled = next(skill for skill in skills1 if skill["qualified_name"] == "studio-enabled")
@@ -349,22 +489,53 @@ def main() -> None:
         assert any(skill["name"] == "studio-second" for skill in skills2)
         assert all(skill["name"] != "studio-enabled" for skill in skills2)
         assert "PRIVATE_SKILL_BODY" not in json.dumps(skills1 + skills2)
-        checked("effective native project skill discovery, settings-disabled omission, exact disk identity, independent conversation scope and no body disclosure")
+        checked(
+            "effective native project skill discovery, settings-disabled omission, exact disk identity, independent conversation scope and no body disclosure"
+        )
+
         def png_chunk(kind, data):
-            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-        png = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + png_chunk(b"IDAT", zlib.compress(b"\0\0\0\0")) + png_chunk(b"IEND", b"")
-        rich = {"conversation_id": id1, "submission_key": "must-not-admit", "text": "é @studio-enabled", "skill_mentions": [{"name": enabled["name"], "path": enabled["path"], "start": 3, "end": 18}], "images": [{"mime_type": "image/png", "data": base64.b64encode(png).decode()}]}
+            return (
+                struct.pack(">I", len(data))
+                + kind
+                + data
+                + struct.pack(">I", zlib.crc32(kind + data))
+            )
+
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(b"\0\0\0\0"))
+            + png_chunk(b"IEND", b"")
+        )
+        rich = {
+            "conversation_id": id1,
+            "submission_key": "must-not-admit",
+            "text": "é @studio-enabled",
+            "skill_mentions": [
+                {"name": enabled["name"], "path": enabled["path"], "start": 3, "end": 18}
+            ],
+            "images": [{"mime_type": "image/png", "data": base64.b64encode(png).decode()}],
+        }
         owner.call("prompt", rich, error = "image_unsupported")
-        invalid = dict(rich, images = [{"mime_type": "image/jpeg", "data": base64.b64encode(png).decode()}])
+        invalid = dict(
+            rich, images = [{"mime_type": "image/jpeg", "data": base64.b64encode(png).decode()}]
+        )
         owner.call("prompt", invalid, error = "invalid_image")
         invalid = dict(rich, images = [{"mime_type": "image/png", "data": "not base64"}])
         owner.call("prompt", invalid, error = "invalid_image")
         invalid = dict(rich, images = rich["images"] * 5)
         owner.call("prompt", invalid, error = "image_limit")
-        invalid = dict(rich, skill_mentions = [{"name": enabled["name"], "path": enabled["path"], "start": 2, "end": 17}])
+        invalid = dict(
+            rich,
+            skill_mentions = [
+                {"name": enabled["name"], "path": enabled["path"], "start": 2, "end": 17}
+            ],
+        )
         owner.call("prompt", invalid, error = "invalid_skill")
         assert owner.call("state", {"conversation_id": id1})["requests"] == []
-        checked("actual native text-only image refusal, plugin corrupt/MIME/count/range rejection, zero durable accepted requests after failures")
+        checked(
+            "actual native text-only image refusal, plugin corrupt/MIME/count/range rejection, zero durable accepted requests after failures"
+        )
         page = owner.call("list", {"cwd": str(first)})
         assert any(item["id"] == id1 for item in page["sessions"])
         assert not any(item["id"] == id2 for item in page["sessions"])
@@ -377,11 +548,15 @@ def main() -> None:
         owner.call("close_view", {"subscription": duplicate["subscription"]})
         assert owner.call("state", {"conversation_id": id1})["info"]["id"] == id1
         assert owner.call("open", {"conversation_id": id1})["info"]["id"] == id1
-        checked("native scoped listing, multiple atomic lifecycle starts, view close without owner close, compatible reopen")
+        checked(
+            "native scoped listing, multiple atomic lifecycle starts, view close without owner close, compatible reopen"
+        )
         commands = [("state", {"conversation_id": identifier}) for identifier in [id1, id2] * 16]
         burst = owner.burst(commands)
         assert [state["info"]["id"] for state in burst] == [id1, id2] * 16
-        checked("all 32 pipelined commands sent in flushed seven-byte fragments answered with exact identities while multiple native views remain active")
+        checked(
+            "all 32 pipelined commands sent in flushed seven-byte fragments answered with exact identities while multiple native views remain active"
+        )
         contender = launch("busy-contender")
         contender.call("open", {"conversation_id": id1}, error = "busy")
         contender.finish()
@@ -391,9 +566,13 @@ def main() -> None:
         owner.finish()
         successor = launch("after-eof")
         for identifier in [id1, id2]:
-            assert successor.call("open", {"conversation_id": identifier})["info"]["id"] == identifier
+            assert (
+                successor.call("open", {"conversation_id": identifier})["info"]["id"] == identifier
+            )
         successor.finish()
-        checked("cross-process execution lease busy, explicit awaited close/reopen and EOF awaited handoff of both conversations")
+        checked(
+            "cross-process execution lease busy, explicit awaited close/reopen and EOF awaited handoff of both conversations"
+        )
         malformed = launch("invalid-length")
         malformed.call("open", {"conversation_id": id1})
         malformed.process.stdin.write(struct.pack(">I", MAX_FRAME + 1))
@@ -408,38 +587,63 @@ def main() -> None:
         successor = launch("after-protocol-errors")
         assert successor.call("open", {"conversation_id": id1})["info"]["id"] == id1
         successor.finish()
-        checked("oversized-header return with stdin still open, partial EOF failure and native lease release after both errors")
+        checked(
+            "oversized-header return with stdin still open, partial EOF failure and native lease release after both errors"
+        )
         bounded = launch("bounded")
         ids = [bounded.call("create", {"cwd": str(second)})["info"]["id"] for _ in range(32)]
         bounded.call("create", {"cwd": str(second)}, error = "limit")
-        subscriptions = [bounded.call("view", {"conversation_id": ids[0]})["subscription"] for _ in range(64)]
+        subscriptions = [
+            bounded.call("view", {"conversation_id": ids[0]})["subscription"] for _ in range(64)
+        ]
         bounded.call("view", {"conversation_id": ids[0]}, error = "limit")
         for subscription in subscriptions:
             bounded.call("close_view", {"subscription": subscription})
         replacement = bounded.call("view", {"conversation_id": ids[0]})
         assert replacement["event"]["type"] == "start"
         bounded.finish()
-        checked("32 owning attachment and 64 view limits; closed views physically released and capacity reusable")
+        checked(
+            "32 owning attachment and 64 view limits; closed views physically released and capacity reusable"
+        )
         empty_home, empty_agent = sandbox / "empty-home", sandbox / "empty-agent"
         empty_home.mkdir()
         empty_agent.mkdir()
-        empty_env = dict(env, HOME = str(empty_home), MIMIR_CODING_AGENT_DIR = str(empty_agent),
-                         MIMIR_MODELS_PATH = str(empty_agent / "no-models.json"))
-        install = subprocess.run([str(binary), "plugin", "install", str(package)],
-                                 cwd = second, env = empty_env, capture_output = True, timeout = args.install_timeout)
+        empty_env = dict(
+            env,
+            HOME = str(empty_home),
+            MIMIR_CODING_AGENT_DIR = str(empty_agent),
+            MIMIR_MODELS_PATH = str(empty_agent / "no-models.json"),
+        )
+        install = subprocess.run(
+            [str(binary), "plugin", "install", str(package)],
+            cwd = second,
+            env = empty_env,
+            capture_output = True,
+            timeout = args.install_timeout,
+        )
         assert install.returncode == 0, install.stderr.decode(errors = "replace")
         disconnected = launch("no-configured-model", empty_env)
         assert disconnected.call("catalog", {"cwd": str(second)}) == []
         disconnected_state = disconnected.call("create", {"cwd": str(second)})
-        assert disconnected_state["configuration"] == {"provider": None, "model": None, "reasoning": None, "preserve_thinking": None, "mode": "build"}
+        assert disconnected_state["configuration"] == {
+            "provider": None,
+            "model": None,
+            "reasoning": None,
+            "preserve_thinking": None,
+            "mode": "build",
+        }
         disconnected.finish()
         report["no_model_conversation_id"] = disconnected_state["info"]["id"]
-        checked("native creation without configured models or credentials; disconnected configuration remains null")
+        checked(
+            "native creation without configured models or credentials; disconnected configuration remains null"
+        )
         assert trust_file.read_bytes() == trust_bytes
         assert (agent / "settings.json").read_bytes() == before_settings
-        assert file.read_text(encoding="utf-8") == "preserve me"
+        assert file.read_text(encoding = "utf-8") == "preserve me"
         assert requests == [], requests
-        checked("no global/trust mutation, preserved project file, zero provider HTTP requests and no prompt workload")
+        checked(
+            "no global/trust mutation, preserved project file, zero provider HTTP requests and no prompt workload"
+        )
         report["status"] = "passed"
         report["conversation_ids"] = [id1, id2]
         report["bounded_conversation_ids"] = ids
@@ -454,9 +658,17 @@ def main() -> None:
         server.server_close()
         thread.join(timeout = 5)
         report["provider_requests"] = requests
-        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding="utf-8")
-        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding="utf-8")
-        print(json.dumps({"workload_id": workload, "status": report["status"], "report": str(out / "report.json")}))
+        (out / "stdio.json").write_text(json.dumps(trace, indent = 2), encoding = "utf-8")
+        (out / "report.json").write_text(json.dumps(report, indent = 2), encoding = "utf-8")
+        print(
+            json.dumps(
+                {
+                    "workload_id": workload,
+                    "status": report["status"],
+                    "report": str(out / "report.json"),
+                }
+            )
+        )
 
 
 if __name__ == "__main__":

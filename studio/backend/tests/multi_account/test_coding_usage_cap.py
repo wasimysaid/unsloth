@@ -20,9 +20,16 @@ from .test_coding_connections import _create, _login
 
 
 def _limit(account, cap = 50):
-    run_as(account, usage_cap.change_plan, {
-        "active": True, "separate": True, "cloud_cap": cap, "local_cap": cap,
-    })
+    run_as(
+        account,
+        usage_cap.change_plan,
+        {
+            "active": True,
+            "separate": True,
+            "cloud_cap": cap,
+            "local_cap": cap,
+        },
+    )
 
 
 def _used(account):
@@ -42,13 +49,18 @@ def caller(accounts, monkeypatch):
         yield client
 
 
-@pytest.mark.parametrize(("kind", "opt_in", "supported"), [
-    ("custom", False, False),
-    ("custom", True, True),
-    ("mistral", False, False),
-    ("ollama", False, True),
-])
-def test_native_usage_option_respects_provider_support(accounts, caller, monkeypatch, kind, opt_in, supported):
+@pytest.mark.parametrize(
+    ("kind", "opt_in", "supported"),
+    [
+        ("custom", False, False),
+        ("custom", True, True),
+        ("mistral", False, False),
+        ("ollama", False, True),
+    ],
+)
+def test_native_usage_option_respects_provider_support(
+    accounts, caller, monkeypatch, kind, opt_in, supported
+):
     alice = accounts["alice"]
     _create(alice, "saved", provider_type = kind, request_usage = opt_in)
 
@@ -57,18 +69,29 @@ def test_native_usage_option_respects_provider_support(accounts, caller, monkeyp
         assert ("stream_options" in body) == supported
         if supported:
             assert body["stream_options"] == {"include_usage": True}
-            return httpx.Response(200, content = b'data: {"usage":{"prompt_tokens":42,"completion_tokens":8}}\n\n')
-        return httpx.Response(200, content = b'data: {"choices":[{"delta":{"content":"abcdefgh"}}]}\n\n')
+            return httpx.Response(
+                200, content = b'data: {"usage":{"prompt_tokens":42,"completion_tokens":8}}\n\n'
+            )
+        return httpx.Response(
+            200, content = b'data: {"choices":[{"delta":{"content":"abcdefgh"}}]}\n\n'
+        )
 
     http = httpx.AsyncClient(transport = httpx.MockTransport(upstream))
     monkeypatch.setattr(external_provider, "_client", lambda: http)
-    payload = {"model": "my-model", "stream": True, "messages": [], "stream_options": {"include_usage": True}}
+    payload = {
+        "model": "my-model",
+        "stream": True,
+        "messages": [],
+        "stream_options": {"include_usage": True},
+    }
     reply = caller.post("/saved/v1/chat/completions", json = payload)
     assert reply.status_code == 200, reply.text
     assert _used(alice)["cloud"] == (50 if supported else 3)
 
 
-def test_shared_connection_charges_caller_once_and_refuses_before_next_dispatch(accounts, caller, monkeypatch):
+def test_shared_connection_charges_caller_once_and_refuses_before_next_dispatch(
+    accounts, caller, monkeypatch
+):
     owner, alice = accounts["unsloth"], accounts["alice"]
     _limit(owner)
     _create(owner, "team", shared = True)
@@ -97,12 +120,21 @@ def test_shared_connection_charges_caller_once_and_refuses_before_next_dispatch(
     assert len(calls) == 2
 
 
-def test_local_connection_releases_failed_estimate_and_counts_missing_usage(accounts, caller, monkeypatch):
+def test_local_connection_releases_failed_estimate_and_counts_missing_usage(
+    accounts, caller, monkeypatch
+):
     owner = _login(accounts["unsloth"])
     monkeypatch.setattr(coding_runtime, "connection_account_for", lambda app, token: owner)
     _limit(owner)
-    run_as(owner, providers_db.create_provider, "local", "custom", "Local",
-           "http://127.0.0.1:9999/v1", models = ["m"])
+    run_as(
+        owner,
+        providers_db.create_provider,
+        "local",
+        "custom",
+        "Local",
+        "http://127.0.0.1:9999/v1",
+        models = ["m"],
+    )
     wire = b'data: {"choices":[{"delta":{"content":"abcdefgh"}}]}\n\n'
     responses = iter([httpx.Response(500), httpx.Response(200, content = wire)])
     http = httpx.AsyncClient(transport = httpx.MockTransport(lambda request: next(responses)))
@@ -115,23 +147,30 @@ def test_local_connection_releases_failed_estimate_and_counts_missing_usage(acco
     assert _used(owner) == {"cloud": 0, "local": 3}
 
 
-@pytest.mark.parametrize(("wire", "charged"), [
-    (
-        b'data: {"type":"response.output_text.delta","delta":"hi"}\n\n'
-        b'data: {"type":"response.completed","response":{"usage":{"input_tokens":45,"output_tokens":5}}}\n\n',
-        50,
-    ),
-    (
-        b'data: {"type":"response.function_call_arguments.delta","delta":"abcdefgh"}\n\n'
-        b'data: {"type":"response.incomplete","response":{}}\n\n',
-        8,
-    ),
-    (b'data: {"type":"response.failed","response":{"error":{"code":"refused"}}}\n\n', 0),
-])
-def test_responses_charges_native_usage_or_estimates_deltas(accounts, caller, monkeypatch, wire, charged):
+@pytest.mark.parametrize(
+    ("wire", "charged"),
+    [
+        (
+            b'data: {"type":"response.output_text.delta","delta":"hi"}\n\n'
+            b'data: {"type":"response.completed","response":{"usage":{"input_tokens":45,"output_tokens":5}}}\n\n',
+            50,
+        ),
+        (
+            b'data: {"type":"response.function_call_arguments.delta","delta":"abcdefgh"}\n\n'
+            b'data: {"type":"response.incomplete","response":{}}\n\n',
+            8,
+        ),
+        (b'data: {"type":"response.failed","response":{"error":{"code":"refused"}}}\n\n', 0),
+    ],
+)
+def test_responses_charges_native_usage_or_estimates_deltas(
+    accounts, caller, monkeypatch, wire, charged
+):
     alice = accounts["alice"]
     _create(alice, "subscription", "openai_codex")
-    monkeypatch.setattr("core.coding_connections._codex_selection", lambda row: ("acct", [{"id": "m"}]))
+    monkeypatch.setattr(
+        "core.coding_connections._codex_selection", lambda row: ("acct", [{"id": "m"}])
+    )
     opened = []
 
     @asynccontextmanager
@@ -185,16 +224,30 @@ def test_disconnect_settles_only_work_started(accounts, partial):
     assert _used(alice) == {"cloud": 3 if partial else 0, "local": 0}
 
 
-@pytest.mark.parametrize(("hints", "expected"), [
-    ({"Retry-After": "123", "x-should-retry": "False"}, {"retry-after": "123", "x-should-retry": "false"}),
-    ({"Retry-After-Ms": "12.5", "x-should-retry": "true"}, {"retry-after-ms": "12.5", "x-should-retry": "true"}),
-    ({"Retry-After": "Wed, 21 Oct 2037 07:28:00 GMT"}, {"retry-after": "Wed, 21 Oct 2037 07:28:00 GMT"}),
-    ({"Retry-After": "9" * 100, "retry-after-ms": "NaN", "x-should-retry": "PRIVATE"}, {}),
-])
+@pytest.mark.parametrize(
+    ("hints", "expected"),
+    [
+        (
+            {"Retry-After": "123", "x-should-retry": "False"},
+            {"retry-after": "123", "x-should-retry": "false"},
+        ),
+        (
+            {"Retry-After-Ms": "12.5", "x-should-retry": "true"},
+            {"retry-after-ms": "12.5", "x-should-retry": "true"},
+        ),
+        (
+            {"Retry-After": "Wed, 21 Oct 2037 07:28:00 GMT"},
+            {"retry-after": "Wed, 21 Oct 2037 07:28:00 GMT"},
+        ),
+        ({"Retry-After": "9" * 100, "retry-after-ms": "NaN", "x-should-retry": "PRIVATE"}, {}),
+    ],
+)
 def test_proxy_only_forwards_validated_retry_hints(accounts, caller, monkeypatch, hints, expected):
     alice = accounts["alice"]
     _create(alice, "saved")
-    response = httpx.Response(429, text = "PRIVATE", headers = {**hints, "Set-Cookie": "PRIVATE", "X-Id": "PRIVATE"})
+    response = httpx.Response(
+        429, text = "PRIVATE", headers = {**hints, "Set-Cookie": "PRIVATE", "X-Id": "PRIVATE"}
+    )
     http = httpx.AsyncClient(transport = httpx.MockTransport(lambda request: response))
     monkeypatch.setattr(external_provider, "_client", lambda: http)
     reply = caller.post("/saved/v1/chat/completions", json = {"model": "my-model", "stream": True})
@@ -205,16 +258,26 @@ def test_proxy_only_forwards_validated_retry_hints(accounts, caller, monkeypatch
 
 
 @pytest.mark.parametrize("terminal", [True, False])
-def test_subscription_quota_retry_hints_exclude_private_metadata(accounts, caller, monkeypatch, terminal):
+def test_subscription_quota_retry_hints_exclude_private_metadata(
+    accounts, caller, monkeypatch, terminal
+):
     alice = accounts["alice"]
     _create(alice, "subscription", "openai_codex")
-    monkeypatch.setattr("core.coding_connections._codex_selection", lambda row: ("acct", [{"id": "m"}]))
+    monkeypatch.setattr(
+        "core.coding_connections._codex_selection", lambda row: ("acct", [{"id": "m"}])
+    )
 
     @asynccontextmanager
     async def exchange(*args, **kwargs):
-        raise codex.CodexQuotaError("PRIVATE", status = 429, metadata = {
-            "terminal": terminal, "retry_after": "1.5", "access_token": "PRIVATE",
-        })
+        raise codex.CodexQuotaError(
+            "PRIVATE",
+            status = 429,
+            metadata = {
+                "terminal": terminal,
+                "retry_after": "1.5",
+                "access_token": "PRIVATE",
+            },
+        )
         yield
 
     monkeypatch.setattr(codex, "open_coding_responses", exchange)

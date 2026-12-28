@@ -5,6 +5,7 @@ Not a mock server: launches the installed product plugin and real native runtime
 Unrelated ML/training routers and startup probes are deliberately not mounted.
 Run via studio/tools/coding_browser_acceptance.py, never as a production entrypoint.
 """
+
 from __future__ import annotations
 
 import os
@@ -30,7 +31,9 @@ def create_app() -> FastAPI:
             raise RuntimeError(f"Acceptance requires an isolated {key}")
     if get_user_record("unsloth") is None:
         import secrets
-        create_initial_user("unsloth", os.environ["CODING_ACCEPTANCE_PASSWORD"], secrets.token_hex(32))
+        create_initial_user(
+            "unsloth", os.environ["CODING_ACCEPTANCE_PASSWORD"], secrets.token_hex(32)
+        )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -44,7 +47,10 @@ def create_app() -> FastAPI:
     faults = {}
     app.add_middleware(CodingTransportFaults, faults = faults)
 
-    @app.post("/api/coding-acceptance/reset/{conversation_id}", dependencies = [Depends(get_current_subject)])
+    @app.post(
+        "/api/coding-acceptance/reset/{conversation_id}",
+        dependencies = [Depends(get_current_subject)],
+    )
     async def reset_next_view(conversation_id: str):
         # This test-only composition requires isolated history/auth above. The
         # production app has no fault endpoints or middleware. Native work and
@@ -61,9 +67,15 @@ def create_app() -> FastAPI:
 
     @app.get("/api/{path:path}")
     async def unavailable(path: str):
-        raise HTTPException(404, "This opening-only acceptance composition does not mount unrelated APIs.")
+        raise HTTPException(
+            404, "This opening-only acceptance composition does not mount unrelated APIs."
+        )
 
-    dist = Path(os.environ.get("CODING_ACCEPTANCE_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist")).resolve()
+    dist = Path(
+        os.environ.get(
+            "CODING_ACCEPTANCE_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist"
+        )
+    ).resolve()
     app.mount("/assets", StaticFiles(directory = dist / "assets"), name = "assets")
 
     @app.get("/{path:path}")

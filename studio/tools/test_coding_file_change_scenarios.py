@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """CPU-only acceptance-oracle tests; these are not browser/native execution claims."""
+
 import copy
 import json
 from pathlib import Path
@@ -8,49 +9,82 @@ import sys
 import unittest
 
 from coding_file_change_scenarios import (
-    EDITED, FILE_PATH, FINAL, INITIAL, inject_synthetic_history,
-    supplied_lines, synthetic_history_rows, verify_transition,
+    EDITED,
+    FILE_PATH,
+    FINAL,
+    INITIAL,
+    inject_synthetic_history,
+    supplied_lines,
+    synthetic_history_rows,
+    verify_transition,
 )
 
 
-def line(kind, content, old=None, new=None):
+def line(
+    kind,
+    content,
+    old = None,
+    new = None,
+):
     return {"kind": kind, "content": content, "old_line": old, "new_line": new}
 
 
-def profile(lines, *, created=False):
-    return {"path": FILE_PATH, "status": "created" if created else "updated",
-            "additions": sum(value["kind"] == "added" for value in lines),
-            "deletions": sum(value["kind"] == "removed" for value in lines),
-            "binary": False, "partial": False, "truncated": False,
-            "unavailable": False, "hunks": [{"lines": lines}]}
+def profile(lines, *, created = False):
+    return {
+        "path": FILE_PATH,
+        "status": "created" if created else "updated",
+        "additions": sum(value["kind"] == "added" for value in lines),
+        "deletions": sum(value["kind"] == "removed" for value in lines),
+        "binary": False,
+        "partial": False,
+        "truncated": False,
+        "unavailable": False,
+        "hunks": [{"lines": lines}],
+    }
 
 
 class NativeTransitionOracleTests(unittest.TestCase):
     def setUp(self):
-        self.write = profile([line("added", text, new=index + 1)
-                              for index, text in enumerate(INITIAL.splitlines(keepends=True))], created=True)
-        self.edit_one = profile([
-            line("context", "FILE_CHANGE_HEADER\n", 1, 1),
-            line("removed", "phase=one\n", 2), line("added", "phase=two\n", new=2),
-            line("context", "FILE_CHANGE_FOOTER\n", 3, 3)])
-        self.edit_two = profile([
-            line("context", "FILE_CHANGE_HEADER\n", 1, 1),
-            line("context", "phase=two\n", 2, 2),
-            line("removed", "FILE_CHANGE_FOOTER\n", 3),
-            line("added", "FILE_CHANGE_FOOTER_FINAL\n", new=3)])
+        self.write = profile(
+            [
+                line("added", text, new = index + 1)
+                for index, text in enumerate(INITIAL.splitlines(keepends = True))
+            ],
+            created = True,
+        )
+        self.edit_one = profile(
+            [
+                line("context", "FILE_CHANGE_HEADER\n", 1, 1),
+                line("removed", "phase=one\n", 2),
+                line("added", "phase=two\n", new = 2),
+                line("context", "FILE_CHANGE_FOOTER\n", 3, 3),
+            ]
+        )
+        self.edit_two = profile(
+            [
+                line("context", "FILE_CHANGE_HEADER\n", 1, 1),
+                line("context", "phase=two\n", 2, 2),
+                line("removed", "FILE_CHANGE_FOOTER\n", 3),
+                line("added", "FILE_CHANGE_FOOTER_FINAL\n", new = 3),
+            ]
+        )
 
     def test_three_independent_operations_match_real_native_line_endings(self):
         verify_transition(self.write, "", INITIAL)
         verify_transition(self.edit_one, INITIAL, EDITED)
         verify_transition(self.edit_two, EDITED, FINAL)
-        self.assertEqual(supplied_lines(self.edit_one), [
-            " FILE_CHANGE_HEADER", "-phase=one", "+phase=two", " FILE_CHANGE_FOOTER"])
+        self.assertEqual(
+            supplied_lines(self.edit_one),
+            [" FILE_CHANGE_HEADER", "-phase=one", "+phase=two", " FILE_CHANGE_FOOTER"],
+        )
 
     def test_second_edit_cannot_be_substituted_with_cumulative_change(self):
         cumulative = copy.deepcopy(self.edit_two)
         cumulative["hunks"][0]["lines"][1:2] = [
-            line("removed", "phase=one\n", 2), line("added", "phase=two\n", new=2)]
-        cumulative.update(additions=2, deletions=2)
+            line("removed", "phase=one\n", 2),
+            line("added", "phase=two\n", new = 2),
+        ]
+        cumulative.update(additions = 2, deletions = 2)
         with self.assertRaises(AssertionError):
             verify_transition(cumulative, EDITED, FINAL)
 
@@ -58,15 +92,20 @@ class NativeTransitionOracleTests(unittest.TestCase):
         for key, value in (("additions", None), ("deletions", 0), ("additions", 10)):
             wrong = copy.deepcopy(self.edit_one)
             wrong[key] = value
-            with self.subTest(key=key, value=value), self.assertRaises(AssertionError):
+            with self.subTest(key = key, value = value), self.assertRaises(AssertionError):
                 verify_transition(wrong, INITIAL, EDITED)
 
     def test_wrong_path_and_partial_unavailable_or_binary_are_not_complete_proof(self):
-        for key, value in (("path", "different.txt"), ("binary", True),
-                           ("partial", True), ("truncated", True), ("unavailable", True)):
+        for key, value in (
+            ("path", "different.txt"),
+            ("binary", True),
+            ("partial", True),
+            ("truncated", True),
+            ("unavailable", True),
+        ):
             wrong = copy.deepcopy(self.edit_one)
             wrong[key] = value
-            with self.subTest(key=key), self.assertRaises(AssertionError):
+            with self.subTest(key = key), self.assertRaises(AssertionError):
                 verify_transition(wrong, INITIAL, EDITED)
 
     def test_prefixes_preserve_spaces_and_only_remove_native_line_endings(self):
@@ -90,7 +129,9 @@ class SyntheticRenderedHistoryTests(unittest.TestCase):
                 self.assertIsInstance(value[key], bool)
 
     def test_unknown_counts_binary_and_unavailable_never_invent_text(self):
-        files = [row["tool"]["output_profile"]["files"][0] for row in synthetic_history_rows("entry")]
+        files = [
+            row["tool"]["output_profile"]["files"][0] for row in synthetic_history_rows("entry")
+        ]
         for value in files[:3]:
             self.assertIsNone(value["additions"])
             self.assertIsNone(value["deletions"])
@@ -111,9 +152,14 @@ class SyntheticRenderedHistoryTests(unittest.TestCase):
         self.assertLess(len(json.dumps(large).encode()), 128 * 1024)
 
     def test_interception_preserves_cut_pagination_and_original_without_mutation(self):
-        native = {"cut": {"journal": "root", "leaf": "immutable-real-cut"},
-                  "rows": [{"id": "real-row", "kind": "assistant", "text": "actual public output"}],
-                  "older": False, "newer": False, "first_id": "real-first", "last_id": "real-last"}
+        native = {
+            "cut": {"journal": "root", "leaf": "immutable-real-cut"},
+            "rows": [{"id": "real-row", "kind": "assistant", "text": "actual public output"}],
+            "older": False,
+            "newer": False,
+            "first_id": "real-first",
+            "last_id": "real-last",
+        }
         unchanged = copy.deepcopy(native)
         injected = inject_synthetic_history(native)
         self.assertEqual(native, unchanged)
@@ -133,8 +179,13 @@ class SyntheticRenderedHistoryTests(unittest.TestCase):
 class DriverWiringTests(unittest.TestCase):
     def test_cli_exposes_both_workloads_without_starting_application(self):
         driver = Path(__file__).with_name("coding_browser_acceptance.py")
-        result = subprocess.run([sys.executable, str(driver), "--help"], capture_output=True,
-                                text=True, timeout=15, check=True)
+        result = subprocess.run(
+            [sys.executable, str(driver), "--help"],
+            capture_output = True,
+            text = True,
+            timeout = 15,
+            check = True,
+        )
         self.assertIn("file-changes", result.stdout)
         self.assertIn("file-changes-live", result.stdout)
 

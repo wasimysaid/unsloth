@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Bridge delivery/reconstruction tests; these are not live-native acceptance."""
+
 from __future__ import annotations
 
 import asyncio
@@ -25,8 +26,11 @@ from .test_coding_maintenance import child_runtime
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["prompt", "cancel", "change_goal", "answer"])
-async def test_uncertain_command_is_not_replayed_and_late_ack_does_not_poison_reconciliation(monkeypatch, operation):
+async def test_uncertain_command_is_not_replayed_and_late_ack_does_not_poison_reconciliation(
+    monkeypatch, operation
+):
     import core.coding_runtime as module
+
     monkeypatch.setattr(module, "COMMAND_TIMEOUT", 0.01)
     stream = asyncio.StreamReader()
     commands = []
@@ -51,8 +55,9 @@ async def test_uncertain_command_is_not_replayed_and_late_ack_does_not_poison_re
             commands.append({"method": "stdin-close"})
 
     runtime = CodingRuntime()
-    runtime.process = SimpleNamespace(stdout = stream, stdin = Writer(), returncode = 0,
-                                      wait = AsyncMock(return_value = 0))
+    runtime.process = SimpleNamespace(
+        stdout = stream, stdin = Writer(), returncode = 0, wait = AsyncMock(return_value = 0)
+    )
     reader = asyncio.create_task(runtime._read_responses())
     with pytest.raises(CodingRuntimeError) as failure:
         await runtime.command(operation, {"conversation_id": "saved", "submission_key": "original"})
@@ -71,19 +76,34 @@ async def test_uncertain_command_is_not_replayed_and_late_ack_does_not_poison_re
 @pytest.mark.asyncio
 async def test_last_event_id_does_not_turn_new_view_into_arbitrary_replay(monkeypatch, tmp_path):
     monkeypatch.setattr(storage, "DB_PATH", tmp_path / "auth.db")
-    storage.create_initial_user("unsloth", "isolated-test-password", "isolated-signing-secret-long-enough")
+    storage.create_initial_user(
+        "unsloth", "isolated-test-password", "isolated-signing-secret-long-enough"
+    )
     app = FastAPI()
     app.include_router(router, prefix = "/api/coding")
     opened = []
     released = []
 
     class NativeViews(CodingRuntime):
-        async def subscribe(self, conversation, *, expected_generation = None):
+        async def subscribe(
+            self,
+            conversation,
+            *,
+            expected_generation = None,
+        ):
             assert expected_generation == 1
             opened.append(conversation)
             queue = asyncio.Queue()
-            queue.put_nowait({"subscription": "fresh-view", "position": 100,
-                              "event": {"type": "start", "root": {"cut": {"journal": "root", "leaf": "captured"}}}})
+            queue.put_nowait(
+                {
+                    "subscription": "fresh-view",
+                    "position": 100,
+                    "event": {
+                        "type": "start",
+                        "root": {"cut": {"journal": "root", "leaf": "captured"}},
+                    },
+                }
+            )
             queue.put_nowait({"subscription": "fresh-view", "event": {"type": "closed"}})
             return "fresh-view", queue
 
@@ -91,9 +111,17 @@ async def test_last_event_id_does_not_turn_new_view_into_arbitrary_replay(monkey
             released.append(subscription)
 
     app.state.coding_runtime = NativeViews()
-    headers = {"Authorization": "Bearer " + create_access_token("unsloth"), "Last-Event-ID": "arbitrary-obsolete-position", "X-Mimir-Runtime-Generation": "1"}
-    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
-        response = await client.get("/api/coding/conversations/exact-saved-id/events", headers = headers)
+    headers = {
+        "Authorization": "Bearer " + create_access_token("unsloth"),
+        "Last-Event-ID": "arbitrary-obsolete-position",
+        "X-Mimir-Runtime-Generation": "1",
+    }
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
+        response = await client.get(
+            "/api/coding/conversations/exact-saved-id/events", headers = headers
+        )
     assert response.status_code == 200
     assert '"type":"start"' in response.text
     assert '"leaf":"captured"' in response.text
@@ -103,13 +131,24 @@ async def test_last_event_id_does_not_turn_new_view_into_arbitrary_replay(monkey
 
 @pytest.mark.asyncio
 async def test_acceptance_reset_uses_actual_capture_and_monotonic_transport_positions():
-    captured = {"subscription": "native", "position": 3, "event": {
-        "type": "start", "state": {"info": {"id": "saved", "cwd": "/canonical"}},
-        "root": {"cut": {"journal": "root", "leaf": "immutable-native-cut"}}, "recovering": False,
-    }}
-    checkpoint = {"subscription": "native", "position": 7, "event": {
-        "type": "checkpoint", "cut": {"journal": "root", "leaf": "next-native-cut"},
-    }}
+    captured = {
+        "subscription": "native",
+        "position": 3,
+        "event": {
+            "type": "start",
+            "state": {"info": {"id": "saved", "cwd": "/canonical"}},
+            "root": {"cut": {"journal": "root", "leaf": "immutable-native-cut"}},
+            "recovering": False,
+        },
+    }
+    checkpoint = {
+        "subscription": "native",
+        "position": 7,
+        "event": {
+            "type": "checkpoint",
+            "cut": {"journal": "root", "leaf": "next-native-cut"},
+        },
+    }
     messages = []
 
     async def native_transport(scope, receive, send):
@@ -127,7 +166,11 @@ async def test_acceptance_reset_uses_actual_capture_and_monotonic_transport_posi
 
     faults = {"reset_conversation": "saved"}
     middleware = CodingTransportFaults(native_transport, faults)
-    await middleware({"type": "http", "method": "GET", "path": "/api/coding/conversations/saved/events"}, receive, send)
+    await middleware(
+        {"type": "http", "method": "GET", "path": "/api/coding/conversations/saved/events"},
+        receive,
+        send,
+    )
     body = b"".join(message.get("body", b"") for message in messages)
     items = [json.loads(frame.split(b"data: ", 1)[1]) for frame in body.split(b"\n\n") if frame]
     assert [item["position"] for item in items] == [6, 7, 14]
@@ -159,10 +202,14 @@ async def test_admitted_view_keeps_its_observation_epoch_after_runtime_restart(c
     runtime.subscribe = subscribe
     runtime.unsubscribe = AsyncMock()
     app.state.coding_runtime = runtime
-    async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
         response = await client.get("/api/coding/conversations/saved/events", headers = headers)
     assert response.status_code == 200
-    observed = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    observed = [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
     assert observed == [{**native, "observation_epoch": old_epoch}]
     runtime.unsubscribe.assert_awaited_once_with("old-view")
 
@@ -172,7 +219,7 @@ def replacement_frontend(tmp_path, runtime):
     bootstrap = tmp_path / "replacement-bootstrap.json"
     trace = tmp_path / "replacement-commands.jsonl"
     executable = tmp_path / "replacement-frontend"
-    executable.write_text(f'''#!{sys.executable}
+    executable.write_text(f"""#!{sys.executable}
 import sys,os,struct,json
 fd=os.environ.get('MIMIR_STUDIO_LOCAL_FD')
 provider=json.loads(os.read(int(fd),4096)) if fd else None
@@ -186,7 +233,7 @@ while True:
     result={{'protocol':1,'plugin':'studio.frontend'}} if command['method']=='ping' else {{'cleanup_confirmed':True}}
     payload=json.dumps({{'id':command['id'],'result':result}}).encode()
     sys.stdout.buffer.write(struct.pack('>I',len(payload))+payload);sys.stdout.buffer.flush()
-''')
+""")
     executable.chmod(0o700)
     runtime.executable, runtime.package = str(executable), None
     return bootstrap, trace
@@ -194,7 +241,9 @@ while True:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("process_loss", [False, True])
-async def test_local_provider_is_fresh_and_authenticated_after_explicit_restart(coding_app, monkeypatch, tmp_path, process_loss):
+async def test_local_provider_is_fresh_and_authenticated_after_explicit_restart(
+    coding_app, monkeypatch, tmp_path, process_loss
+):
     app, _ = coding_app
     runtime = CodingRuntime()
     await runtime.configure_local_serving(setup_request(app))
@@ -208,7 +257,11 @@ async def test_local_provider_is_fresh_and_authenticated_after_explicit_restart(
 
     async def catalog(subject):
         assert subject == "unsloth"
-        return {"id": "studio-local", "name": "Studio local", "models": [{"id": "downloaded-model"}]}
+        return {
+            "id": "studio-local",
+            "name": "Studio local",
+            "models": [{"id": "downloaded-model"}],
+        }
 
     monkeypatch.setattr("core.coding_local_models.local_catalog", catalog)
     try:
@@ -228,14 +281,27 @@ async def test_local_provider_is_fresh_and_authenticated_after_explicit_restart(
         assert storage.validate_api_key(old_key) is None
         assert storage.validate_api_key(serving.key) == "unsloth"
         assert json.loads(bootstrap.read_text()) == {
-            "origin": "http://127.0.0.1:8800", "key": serving.key, "incarnation": serving.incarnation,
+            "origin": "http://127.0.0.1:8800",
+            "key": serving.key,
+            "incarnation": serving.incarnation,
         }
-        async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
+        async with httpx.AsyncClient(
+            transport = httpx.ASGITransport(app = app), base_url = "http://test"
+        ) as client:
             native = {"Authorization": "Bearer " + serving.key}
-            assert (await client.get("/api/coding/local-models/catalog", headers = native)).json()["models"] == [{"id": "downloaded-model"}]
-            assert (await client.get("/api/coding/local-models/catalog", headers = {"Authorization": "Bearer " + old_key})).status_code in (401, 403)
+            assert (await client.get("/api/coding/local-models/catalog", headers = native)).json()[
+                "models"
+            ] == [{"id": "downloaded-model"}]
+            assert (
+                await client.get(
+                    "/api/coding/local-models/catalog",
+                    headers = {"Authorization": "Bearer " + old_key},
+                )
+            ).status_code in (401, 403)
             stale = {"incarnation": old_serving.incarnation, "operation_id": "old-operation"}
-            assert (await client.post("/api/coding/local-models/release", headers = native, json = stale)).status_code == 403
+            assert (
+                await client.post("/api/coding/local-models/release", headers = native, json = stale)
+            ).status_code == 403
         with pytest.raises(CodingRuntimeError) as failure:
             await runtime.command("prompt", {"submission_key": "old-owner"}, expected_generation = 1)
         assert failure.value.code == "runtime_changed" and failure.value.requires_reopen
@@ -257,16 +323,23 @@ async def test_non_posix_listener_can_start_coding_without_local_serving(coding_
 
 
 @pytest.mark.asyncio
-async def test_cold_restart_sets_up_local_provider_before_native_launch(coding_app, monkeypatch, tmp_path):
+async def test_cold_restart_sets_up_local_provider_before_native_launch(
+    coding_app, monkeypatch, tmp_path
+):
     app, headers = coding_app
     monkeypatch.setenv("UNSLOTH_MIMIR_STUDIO_URL", "http://127.0.0.1:8800")
     runtime = CodingRuntime()
     app.state.coding_runtime = runtime
     bootstrap, trace = replacement_frontend(tmp_path, runtime)
     try:
-        async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
-            response = await client.post("/api/coding/runtime/restart", headers = headers,
-                                        json = {"scope": "all_hosted_conversations"})
+        async with httpx.AsyncClient(
+            transport = httpx.ASGITransport(app = app), base_url = "http://test"
+        ) as client:
+            response = await client.post(
+                "/api/coding/runtime/restart",
+                headers = headers,
+                json = {"scope": "all_hosted_conversations"},
+            )
         assert response.status_code == 200
         assert runtime.local_serving is not None
         assert not runtime.local_serving.closing
@@ -279,7 +352,9 @@ async def test_cold_restart_sets_up_local_provider_before_native_launch(coding_a
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("exit_code", [0, 9])
-async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit(coding_app, monkeypatch, tmp_path, exit_code):
+async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit(
+    coding_app, monkeypatch, tmp_path, exit_code
+):
     from core.coding_local_models import LocalOperation
     from core.inference import llama_keepwarm as kw
 
@@ -289,7 +364,9 @@ async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit
     await runtime.configure_local_serving(setup_request(app))
     serving, key = runtime.local_serving, runtime.local_serving.key
     backend = SimpleNamespace(is_loaded = True, model_identifier = "resident-model")
-    hold = kw.hold_coding_model("unconfirmed-owner", backend, identity = kw.coding_model_identity(backend))
+    hold = kw.hold_coding_model(
+        "unconfirmed-owner", backend, identity = kw.coding_model_identity(backend)
+    )
     serving.operations["unconfirmed-owner"] = LocalOperation((), state = "protected")
     await child_runtime(tmp_path, runtime = runtime, exit_code = exit_code)
     replacement_frontend(tmp_path, runtime)
@@ -315,7 +392,9 @@ async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit
 
 
 @pytest.mark.asyncio
-async def test_busy_restart_preserves_current_local_credentials_and_protections(coding_app, tmp_path):
+async def test_busy_restart_preserves_current_local_credentials_and_protections(
+    coding_app, tmp_path
+):
     from core.coding_local_models import LocalOperation
 
     app, _ = coding_app
@@ -342,7 +421,9 @@ async def test_busy_restart_preserves_current_local_credentials_and_protections(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure_kind", ["release", "retirement"])
-async def test_failed_local_cleanup_retains_receipts_and_refuses_replacement(coding_app, monkeypatch, tmp_path, failure_kind):
+async def test_failed_local_cleanup_retains_receipts_and_refuses_replacement(
+    coding_app, monkeypatch, tmp_path, failure_kind
+):
     from core.coding_local_models import LocalOperation
     from core.inference import llama_keepwarm as kw
 
@@ -352,7 +433,9 @@ async def test_failed_local_cleanup_retains_receipts_and_refuses_replacement(cod
     await runtime.configure_local_serving(setup_request(app))
     serving = runtime.local_serving
     backend = SimpleNamespace(is_loaded = True, model_identifier = "resident-model")
-    hold = kw.hold_coding_model("cleanup-owner", backend, identity = kw.coding_model_identity(backend))
+    hold = kw.hold_coding_model(
+        "cleanup-owner", backend, identity = kw.coding_model_identity(backend)
+    )
     serving.operations["cleanup-owner"] = LocalOperation((), state = "protected")
     await child_runtime(tmp_path, runtime = runtime)
     old = runtime.process
@@ -387,11 +470,23 @@ async def test_failed_local_cleanup_retains_receipts_and_refuses_replacement(cod
                 assert runtime._local_key_id is not None
                 assert storage.validate_api_key(serving.key) == "unsloth"
                 # Storage failure cannot keep the old incarnation authoritative.
-                async with httpx.AsyncClient(transport = httpx.ASGITransport(app = app), base_url = "http://test") as client:
+                async with httpx.AsyncClient(
+                    transport = httpx.ASGITransport(app = app), base_url = "http://test"
+                ) as client:
                     native = {"Authorization": "Bearer " + serving.key}
-                    assert (await client.get("/api/coding/local-models/catalog", headers = native)).status_code == 403
-                    assert (await client.post("/api/coding/local-models/release", headers = native,
-                                              json = {"incarnation": serving.incarnation, "operation_id": "cleanup-owner"})).status_code == 403
+                    assert (
+                        await client.get("/api/coding/local-models/catalog", headers = native)
+                    ).status_code == 403
+                    assert (
+                        await client.post(
+                            "/api/coding/local-models/release",
+                            headers = native,
+                            json = {
+                                "incarnation": serving.incarnation,
+                                "operation_id": "cleanup-owner",
+                            },
+                        )
+                    ).status_code == 403
     finally:
         await runtime.close()
         kw.release_coding_model("cleanup-owner")
@@ -399,7 +494,9 @@ async def test_failed_local_cleanup_retains_receipts_and_refuses_replacement(cod
 
 
 @pytest.mark.asyncio
-async def test_replacement_credential_remains_bound_to_authenticated_generation(coding_app, monkeypatch, tmp_path):
+async def test_replacement_credential_remains_bound_to_authenticated_generation(
+    coding_app, monkeypatch, tmp_path
+):
     app, _ = coding_app
     runtime = CodingRuntime()
     await runtime.configure_local_serving(setup_request(app))
@@ -421,7 +518,10 @@ async def test_replacement_credential_remains_bound_to_authenticated_generation(
         result = await runtime.restart()
         assert result["state"] == "running"
         assert storage.validate_api_key(runtime.local_serving.key) == "unsloth"
-        assert [json.loads(line)["method"] for line in (tmp_path / "replacement-commands.jsonl").read_text().splitlines()] == ["ping"]
+        assert [
+            json.loads(line)["method"]
+            for line in (tmp_path / "replacement-commands.jsonl").read_text().splitlines()
+        ] == ["ping"]
     finally:
         await runtime.close()
 
@@ -429,6 +529,7 @@ async def test_replacement_credential_remains_bound_to_authenticated_generation(
 @pytest.mark.asyncio
 async def test_stalled_write_settles_prompt_and_stop_and_reaps_transport(monkeypatch):
     import core.coding_runtime as module
+
     monkeypatch.setattr(module, "COMMAND_TIMEOUT", 0.02)
     draining = asyncio.Event()
     written = []
@@ -463,9 +564,12 @@ async def test_stalled_write_settles_prompt_and_stop_and_reaps_transport(monkeyp
 @pytest.mark.asyncio
 async def test_command_deadline_includes_waiting_for_writer(monkeypatch):
     import core.coding_runtime as module
+
     monkeypatch.setattr(module, "COMMAND_TIMEOUT", 0.01)
     runtime = CodingRuntime()
-    runtime.process = SimpleNamespace(stdin = SimpleNamespace(write = lambda _: pytest.fail("unexpected write")))
+    runtime.process = SimpleNamespace(
+        stdin = SimpleNamespace(write = lambda _: pytest.fail("unexpected write"))
+    )
     async with runtime._write_lock:
         with pytest.raises(CodingRuntimeError) as failure:
             await asyncio.wait_for(runtime._request("prompt"), 1)

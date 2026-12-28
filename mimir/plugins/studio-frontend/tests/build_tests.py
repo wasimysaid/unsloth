@@ -17,7 +17,11 @@ spec.loader.exec_module(builder)
 
 
 class CargoHomeRemapping(unittest.TestCase):
-    def build_flags(self, explicit, lexical=False):
+    def build_flags(
+        self,
+        explicit,
+        lexical = False,
+    ):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             home = root / "home"
@@ -35,29 +39,33 @@ class CargoHomeRemapping(unittest.TestCase):
                     cargo_environment.update(kwargs["env"])
                     flags.extend(kwargs["env"]["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"))
                     artifact = target / "wasm32-wasip2/release/studio_frontend.wasm"
-                    artifact.parent.mkdir(parents=True)
+                    artifact.parent.mkdir(parents = True)
                     artifact.write_bytes(b"build-command test artifact")
 
             environment = {"CARGO_HOME": str(cargo_home)} if explicit else {}
-            with patch.dict(os.environ, environment, clear=True), \
-                 patch.object(Path, "home", return_value=home), \
-                 patch.object(builder.subprocess, "run", side_effect=run), \
-                 patch.object(builder.shutil, "which", return_value=None), \
-                 patch("sys.argv", [str(BUILDER), "--output", str(root / "package"),
-                                    "--target-dir", str(target)]):
+            with (
+                patch.dict(os.environ, environment, clear = True),
+                patch.object(Path, "home", return_value = home),
+                patch.object(builder.subprocess, "run", side_effect = run),
+                patch.object(builder.shutil, "which", return_value = None),
+                patch(
+                    "sys.argv",
+                    [str(BUILDER), "--output", str(root / "package"), "--target-dir", str(target)],
+                ),
+            ):
                 builder.main()
             self.assertIn(f"--remap-path-prefix={cargo_home.resolve()}=/cargo-home", flags)
             if lexical:
                 self.assertEqual(cargo_environment["CARGO_HOME"], str(cargo_home.resolve()))
 
     def test_default_cargo_home_is_remapped(self):
-        self.build_flags(explicit=False)
+        self.build_flags(explicit = False)
 
     def test_explicit_cargo_home_is_remapped(self):
-        self.build_flags(explicit=True)
+        self.build_flags(explicit = True)
 
     def test_lexical_cargo_home_is_canonicalized_before_build(self):
-        self.build_flags(explicit=True, lexical=True)
+        self.build_flags(explicit = True, lexical = True)
 
 
 if __name__ == "__main__":

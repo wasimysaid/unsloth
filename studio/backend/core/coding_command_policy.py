@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """What a terminal command does to its project, and which commands a project always allows."""
+
 from __future__ import annotations
 
 import fnmatch
@@ -22,32 +23,134 @@ class CommandPolicy(TypedDict):
 
 # The longest key that starts a command decides its effect and is its "Always allow" prefix.
 _TABLE: dict[Effect, tuple[str, ...]] = {
-    "read_only": ("cat", "ls", "head", "tail", "wc", "grep", "rg", "find", "pwd", "echo", "printf", "diff",
-                  "stat", "du", "which", "cd", "git status", "git diff", "git log", "git show", "git blame",
-                  "git ls-files", "git rev-parse"),
-    "runs_tests": ("pytest", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest",
-                   "uv run pytest", "npm test",
-                   "npm run test", "pnpm test", "yarn test", "bun test", "cargo test", "go test", "make test"),
-    "writes": ("mkdir", "touch", "cp", "mv", "ln", "tee", "git add", "git commit", "git fetch", "git pull",
-               "git merge", "git mv", "npm install", "npm ci", "pnpm install", "yarn install", "bun install",
-               "pip install", "uv sync", "uv add", "cargo build", "go build"),
-    "deletes": ("rm", "rmdir", "unlink", "shred", "git clean", "git rm", "git reset --hard", "git checkout --",
-                "git checkout ."),
+    "read_only": (
+        "cat",
+        "ls",
+        "head",
+        "tail",
+        "wc",
+        "grep",
+        "rg",
+        "find",
+        "pwd",
+        "echo",
+        "printf",
+        "diff",
+        "stat",
+        "du",
+        "which",
+        "cd",
+        "git status",
+        "git diff",
+        "git log",
+        "git show",
+        "git blame",
+        "git ls-files",
+        "git rev-parse",
+    ),
+    "runs_tests": (
+        "pytest",
+        "python -m pytest",
+        "python3 -m pytest",
+        "python -m unittest",
+        "python3 -m unittest",
+        "uv run pytest",
+        "npm test",
+        "npm run test",
+        "pnpm test",
+        "yarn test",
+        "bun test",
+        "cargo test",
+        "go test",
+        "make test",
+    ),
+    "writes": (
+        "mkdir",
+        "touch",
+        "cp",
+        "mv",
+        "ln",
+        "tee",
+        "git add",
+        "git commit",
+        "git fetch",
+        "git pull",
+        "git merge",
+        "git mv",
+        "npm install",
+        "npm ci",
+        "pnpm install",
+        "yarn install",
+        "bun install",
+        "pip install",
+        "uv sync",
+        "uv add",
+        "cargo build",
+        "go build",
+    ),
+    "deletes": (
+        "rm",
+        "rmdir",
+        "unlink",
+        "shred",
+        "git clean",
+        "git rm",
+        "git reset --hard",
+        "git checkout --",
+        "git checkout .",
+    ),
 }
-_EFFECTS = {tuple(prefix.split()): effect for effect, prefixes in _TABLE.items() for prefix in prefixes}
+_EFFECTS = {
+    tuple(prefix.split()): effect for effect, prefixes in _TABLE.items() for prefix in prefixes
+}
 _DELETERS = {key[0] for key, effect in _EFFECTS.items() if effect == "deletes" and len(key) == 1}
 # Options that make a listed command write a file or run another program.
-_UNSURE = {"-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls", "--output", "--pre",
-           "--upload-pack"}
+_UNSURE = {
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "-fprint",
+    "-fprint0",
+    "-fprintf",
+    "-fls",
+    "--output",
+    "--pre",
+    "--upload-pack",
+}
 _FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
 # Options whose argument find matches names against, rather than a file it reads.
-_FIND_PATTERNS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-lname",
-                  "-ilname"}
+_FIND_PATTERNS = {
+    "-name",
+    "-iname",
+    "-path",
+    "-ipath",
+    "-wholename",
+    "-iwholename",
+    "-regex",
+    "-iregex",
+    "-lname",
+    "-ilname",
+}
 # Programs that run a program named in their arguments.
 _RUNNERS = {"sudo", "doas", "env", "xargs", "nice", "nohup", "timeout", "exec", "watch"}
 _SHELLS = {"sh", "bash", "zsh", "dash"}
 _PROGRAMS = {key[0] for key in _EFFECTS} | _RUNNERS | _SHELLS
-_KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "time"}
+_KEYWORDS = {
+    "if",
+    "then",
+    "elif",
+    "else",
+    "fi",
+    "while",
+    "until",
+    "do",
+    "done",
+    "!",
+    "{",
+    "}",
+    "time",
+}
 _REDIRECTIONS = ("&>>", "&>", "<<<", "<<", ">>", ">|", ">&", "<&", "<>", ">", "<")
 _OPERATORS = (*_REDIRECTIONS, "&&", "||", ";;", "|&", ";", "&", "|", "(", ")", "\n")
 _WORD_END = frozenset(" \t\n;&|()<>")
@@ -65,6 +168,7 @@ class _Unreadable(Exception):
 
 class _Part(NamedTuple):
     """One simple command. None stands for a word an expansion decides."""
+
     words: list[str | None]
     # Redirection targets and the values of leading VAR=value assignments.
     paths: list[str | None]
@@ -79,7 +183,7 @@ def _expansion(text: str, i: int, nested: list, quoted: bool) -> int:
             end += 2 if text[end] == "\\" else 1
         if end >= len(text):
             raise _Unreadable
-        nested.append(_scan(text[i + 1:end], 0, nested, False)[0])
+        nested.append(_scan(text[i + 1 : end], 0, nested, False)[0])
         return end + 1
     if text.startswith(("$(", "<(", ">("), i):
         tokens, end = _scan(text, i + 2, nested, True)
@@ -113,7 +217,7 @@ def _word(text: str, i: int, nested: list) -> tuple[str | None, int]:
             end = text.find("'", i + 1)
             if end < 0:
                 raise _Unreadable
-            chars.append(text[i + 1:end])
+            chars.append(text[i + 1 : end])
             i = end + 1
         elif ch == '"':
             i += 1
@@ -125,7 +229,7 @@ def _word(text: str, i: int, nested: list) -> tuple[str | None, int]:
                 if text[i] in "$`":
                     known = False
                     i = _expansion(text, i, nested, True)
-                elif text[i] == "\\" and text[i + 1:i + 2] in ("$", "`", '"', "\\", "\n"):
+                elif text[i] == "\\" and text[i + 1 : i + 2] in ("$", "`", '"', "\\", "\n"):
                     chars.append(text[i + 1] if text[i + 1] != "\n" else "")
                     i += 2
                 else:
@@ -144,7 +248,9 @@ def _word(text: str, i: int, nested: list) -> tuple[str | None, int]:
     return ("".join(chars) if known else None), i
 
 
-def _scan(text: str, i: int, nested: list, closes: bool) -> tuple[list[tuple[bool, str | None]], int]:
+def _scan(
+    text: str, i: int, nested: list, closes: bool
+) -> tuple[list[tuple[bool, str | None]], int]:
     """(is_operator, text) tokens up to the end, or past the `)` that closes a substitution."""
     tokens: list[tuple[bool, str | None]] = []
     depth = 0
@@ -161,8 +267,11 @@ def _scan(text: str, i: int, nested: list, closes: bool) -> tuple[list[tuple[boo
             continue
         if text[i] == ")" and closes and not depth:
             return tokens, i + 1
-        op = None if text.startswith(("<(", ">("), i) else next(
-            (op for op in _OPERATORS if text.startswith(op, i)), None)
+        op = (
+            None
+            if text.startswith(("<(", ">("), i)
+            else next((op for op in _OPERATORS if text.startswith(op, i)), None)
+        )
         if op == "<<":
             raise _Unreadable
         if op:
@@ -230,7 +339,8 @@ def _deletes(words: list[str | None]) -> bool:
         return True
     if program == "find":
         return "-delete" in words or any(
-            _deletes(words[i + 1:]) for i, word in enumerate(words[:-1]) if word in _FIND_RUNS)
+            _deletes(words[i + 1 :]) for i, word in enumerate(words[:-1]) if word in _FIND_RUNS
+        )
     if program in _RUNNERS:
         # The first word naming a known program is the one this runner runs.
         inner = next((i for i, word in enumerate(words[1:], 1) if _name(word) in _PROGRAMS), None)
@@ -266,7 +376,9 @@ def _effect(part: _Part) -> Effect | None:
 def _reads_credentials(part: _Part) -> bool:
     words = part.words
     find = _name(words[0]) == "find" if words else False
-    named = [word for i, word in enumerate(words[1:], 1) if not (find and words[i - 1] in _FIND_PATTERNS)]
+    named = [
+        word for i, word in enumerate(words[1:], 1) if not (find and words[i - 1] in _FIND_PATTERNS)
+    ]
     return any(map(_command_references_sensitive, filter(None, named + part.paths)))
 
 
@@ -276,7 +388,10 @@ def _escapes(path: str, cwd: str) -> bool:
     if path == "/dev/null":
         return False
     # A glob such as `.*` can match `..`.
-    names = [".." if name[:1] == "." and fnmatch.fnmatchcase("..", name) else name for name in path.split("/")]
+    names = [
+        ".." if name[:1] == "." and fnmatch.fnmatchcase("..", name) else name
+        for name in path.split("/")
+    ]
     resolved = os.path.normpath(os.path.join(cwd, "/".join(names)))
     return resolved != cwd and not resolved.startswith(cwd.rstrip("/") + "/")
 
@@ -291,7 +406,11 @@ def _outside(parts: list[_Part], cwd: str) -> bool | None:
                 unknown = True
                 continue
             # The value of `--opt=value` and of a short option written as `-o/tmp/x` is a path too.
-            values = (word, word.partition("=")[2], word[2:] if word[:1] == "-" and word[1:2] != "-" else "")
+            values = (
+                word,
+                word.partition("=")[2],
+                word[2:] if word[:1] == "-" and word[1:2] != "-" else "",
+            )
             if any(_escapes(value, cwd) for value in values):
                 return True
     return None if unknown else False
@@ -307,16 +426,38 @@ def classify(command: str, cwd: str) -> CommandPolicy:
         effects = [_effect(part) for part in parts]
     except RecursionError:
         return unknown
-    effect = "deletes" if "deletes" in effects else None if None in effects else max(effects, key = _RANK.index)
+    effect = (
+        "deletes"
+        if "deletes" in effects
+        else None
+        if None in effects
+        else max(effects, key = _RANK.index)
+    )
     outside = _outside(parts, os.path.normpath(cwd))
     # Reading a credential is never safe to run unasked, so it gets no safe tag.
-    if effect in ("read_only", "runs_tests") and outside is False and any(map(_reads_credentials, parts)):
+    if (
+        effect in ("read_only", "runs_tests")
+        and outside is False
+        and any(map(_reads_credentials, parts))
+    ):
         effect = None
     first = parts[0]
-    simple = len(parts) == 1 and not first.paths and not first.assigns and not _NOT_SIMPLE & set(
-        _FD_DUPLICATION.sub(" ", command))
-    key = _key(first.words) if simple and effect not in (None, "deletes") and outside is False else None
-    return {"effect": effect, "outside_project": outside, "always_allow": " ".join(key) if key else None}
+    simple = (
+        len(parts) == 1
+        and not first.paths
+        and not first.assigns
+        and not _NOT_SIMPLE & set(_FD_DUPLICATION.sub(" ", command))
+    )
+    key = (
+        _key(first.words)
+        if simple and effect not in (None, "deletes") and outside is False
+        else None
+    )
+    return {
+        "effect": effect,
+        "outside_project": outside,
+        "always_allow": " ".join(key) if key else None,
+    }
 
 
 def reads_only_inside(command: str, cwd: str) -> bool:
@@ -337,13 +478,11 @@ _writing = threading.Lock()
 def allowlists() -> dict[str, list[str]]:
     """Each resolved project folder's sorted always-allowed prefixes."""
     from storage.studio_db import get_app_setting
-
     return get_app_setting(_ALLOWLIST, {})
 
 
 def set_allowed(project: str, prefix: str, allowed: bool) -> list[str]:
     from storage.studio_db import upsert_app_settings
-
     with _writing:
         stored = allowlists()
         prefixes = set(stored.pop(project, ()))

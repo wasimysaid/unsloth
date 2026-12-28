@@ -110,7 +110,6 @@ def refusal_for(
 
 def _evict_chat() -> None:
     from core.inference.llama_keepwarm import coding_model_mutation
-
     with coding_model_mutation(action = "Evicting chat models for a GPU handoff"):
         _evict_chat_unprotected()
 
@@ -723,7 +722,8 @@ def acquire_for(
 
             guard = (
                 coding_model_mutation(action = "Transferring the GPU from chat")
-                if CHAT in others else nullcontext()
+                if CHAT in others
+                else nullcontext()
             )
             with guard:
                 sink = evicted if evicted is not None else eviction_sink.get()

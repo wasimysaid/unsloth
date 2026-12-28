@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Driver-level checks only. Production-native validation is the separate CLI run."""
+
 from __future__ import annotations
 
 import base64
@@ -14,14 +15,19 @@ from unittest.mock import Mock
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("coding_interaction_acceptance", TOOLS / "coding_interaction_acceptance.py")
+spec = importlib.util.spec_from_file_location(
+    "coding_interaction_acceptance", TOOLS / "coding_interaction_acceptance.py"
+)
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
 
 
 class InteractionDriverTests(unittest.TestCase):
     def body(self):
-        selected = [{"path": "notes/é report.txt", "kind": "file"}, {"path": "notes", "kind": "directory"}]
+        selected = [
+            {"path": "notes/é report.txt", "kind": "file"},
+            {"path": "notes", "kind": "directory"},
+        ]
         text = 'é 😀 @"notes/é report.txt" @notes/ Inspect.'
         encoded = text.encode()
         mentions = []
@@ -71,15 +77,24 @@ class InteractionDriverTests(unittest.TestCase):
         self.assertTrue(frame.startswith(b"data: ") and frame.endswith(b"\n\n"))
         delta = json.loads(frame[6:])["choices"][0]["delta"]
         self.assertEqual(delta["reasoning_content"], "Readable explanation.")
-        self.assertEqual(delta["reasoning_details"], [{"type": "reasoning.encrypted", "data": "opaque-test-value"}])
+        self.assertEqual(
+            delta["reasoning_details"],
+            [{"type": "reasoning.encrypted", "data": "opaque-test-value"}],
+        )
 
     def test_rich_draft_requires_latest_text_and_exact_image(self):
-        expected = {"text": "Latest é 😀 draft", "images": [{"filename": "landing.png", "sha256": "abc123"}]}
+        expected = {
+            "text": "Latest é 😀 draft",
+            "images": [{"filename": "landing.png", "sha256": "abc123"}],
+        }
         driver.assert_rich_draft(json.loads(json.dumps(expected)), expected, 1)
         mutations = [
             {"text": "Earlier draft", "images": expected["images"]},
             {"text": expected["text"], "images": []},
-            {"text": expected["text"], "images": [{"filename": "landing.png", "sha256": "different"}]},
+            {
+                "text": expected["text"],
+                "images": [{"filename": "landing.png", "sha256": "different"}],
+            },
             {"text": expected["text"], "images": [{"filename": "other.png", "sha256": "abc123"}]},
             {"text": expected["text"], "images": expected["images"] * 2},
         ]
@@ -93,21 +108,33 @@ class InteractionDriverTests(unittest.TestCase):
     def test_auto_send_requires_landing_text_and_exact_image_once(self):
         png, other = b"\x89PNG\r\n\x1a\nlanding", b"\x89PNG\r\n\x1a\nother"
         encoded = base64.b64encode(png).decode()
-        expected = {"text": "Latest é 😀 draft", "images": [{"filename": "landing.png", "sha256": hashlib.sha256(png).hexdigest()}]}
-        body = {"submission_key": "key", "text": expected["text"], "images": [{"mime_type": "image/png", "data": encoded}]}
+        expected = {
+            "text": "Latest é 😀 draft",
+            "images": [{"filename": "landing.png", "sha256": hashlib.sha256(png).hexdigest()}],
+        }
+        body = {
+            "submission_key": "key",
+            "text": expected["text"],
+            "images": [{"mime_type": "image/png", "data": encoded}],
+        }
         driver.assert_auto_sent(body, expected, 1)
         mutations = [
             {**body, "text": "Earlier draft"},
             {**body, "images": []},
             {key: value for key, value in body.items() if key != "images"},
-            {**body, "images": [{"mime_type": "image/png", "data": base64.b64encode(other).decode()}]},
+            {
+                **body,
+                "images": [{"mime_type": "image/png", "data": base64.b64encode(other).decode()}],
+            },
             {**body, "images": body["images"] * 2},
         ]
         for sent in mutations:
             with self.subTest(sent = sent), self.assertRaises(AssertionError):
                 driver.assert_auto_sent(sent, expected, 1)
         with self.assertRaises(ValueError):
-            driver.assert_auto_sent({**body, "images": [{"mime_type": "image/png", "data": "not base64!"}]}, expected, 1)
+            driver.assert_auto_sent(
+                {**body, "images": [{"mime_type": "image/png", "data": "not base64!"}]}, expected, 1
+            )
         for count in (0, 2):
             with self.subTest(prompt_count = count), self.assertRaises(AssertionError):
                 driver.assert_auto_sent(body, expected, count)
@@ -118,7 +145,9 @@ class InteractionDriverTests(unittest.TestCase):
         creation.request.method = "POST"
         creation.fetch.return_value = SimpleNamespace(ok = True, status = 201)
         evidence = []
-        with driver.ResponseGate(page, "http://127.0.0.1/conversations", evidence, method = "POST") as gate:
+        with driver.ResponseGate(
+            page, "http://127.0.0.1/conversations", evidence, method = "POST"
+        ) as gate:
             gate.hold(listing)
             listing.continue_.assert_called_once()
             listing.fetch.assert_not_called()
@@ -147,7 +176,9 @@ class InteractionDriverTests(unittest.TestCase):
         ready = False
         evidence = []
         later.fetch.return_value = SimpleNamespace(ok = True, status = 200)
-        with driver.ResponseGate(page, "http://127.0.0.1/entries", evidence, ready = lambda: ready) as gate:
+        with driver.ResponseGate(
+            page, "http://127.0.0.1/entries", evidence, ready = lambda: ready
+        ) as gate:
             gate.hold(early)
             early.continue_.assert_called_once()
             early.fetch.assert_not_called()
