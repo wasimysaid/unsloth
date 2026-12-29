@@ -4,35 +4,45 @@ The Code page at `/code` connects to a Mimir process that Studio supervises. Old
 
 Start a new agent feature in a plugin. When a plugin needs a capability that the SDK lacks, expose a reusable operation or event. Extend the runtime only for state or behavior that Mimir itself must own. For example, `git-workspace` reads changes from Git, and Studio displays them in the shared panel. Closing that panel leaves the turn running.
 
-## Install what Coding needs
+## Build Code from this checkout
 
-The Python package omits the Mimir runtime and plugins. For development, start from a Git checkout and install the Studio backend dependencies, Node and the Rust toolchain named in `mimir/rust-toolchain.toml`. From the repository root, `python3 scripts/mimir_dev.py --frontend-build` builds the bundled Mimir binary, its frontend plugin and the Studio web app. Open `http://127.0.0.1:8899/code`. Use `--mimir /path/to/mimir` or `MIMIR_SOURCE` to try a separate checkout. The ticket runner's external runtime lock is independent of this development build.
+The [Mimir workspace](../../mimir/Cargo.toml) and the [first-party plugins](../../mimir/plugins/) live in this repository. The CLI works independently. Each plugin has its own manifest, lockfile and tests and uses the local SDK. The Studio Python package alone does not include the native executable or Wasm packages.
 
-Build the Git and terminal plugins separately. In a checkout of [mimir-plugins](https://github.com/wasimysaid/mimir-plugins#packaged-sdk-setup), follow the packaged SDK setup including the local Cargo override. Set `MIMIR` to the absolute path of the Studio repository's `mimir/` directory to package SDK **0.18.0**, even if an older README names another revision.
+For development, install the Studio backend dependencies, Node, Python 3.11 or newer and rustup. The [toolchain file](../../mimir/rust-toolchain.toml) selects Rust and the `wasm32-wasip2` target. Run this from the repository root.
 
-If both plugins already pin `mimir-plugin-sdk` **0.18.0**, go straight to their README build and install commands. For [older checkouts](https://github.com/wasimysaid/mimir-plugins/tree/fdb5617b6e1159de9f6362558004442d87c28df5) pinned to **0.17.0**, use a disposable copy. In each of `plugins/git-workspace` and `plugins/studio-sandbox-terminal`, change the SDK dependency in `Cargo.toml` from `"=0.17.0"` to `"=0.18.0"` and run `cargo update -p mimir-plugin-sdk` to refresh that plugin's lockfile before building.
+```sh
+python3 scripts/mimir_dev.py --frontend-build
+```
 
-Use Studio's Mimir binary (`$MIMIR/target/debug/mimir` by default in development) and agent directory for both installs. Check that `mimir plugin list --json` reports both packages as compatible.
+The launcher builds the CLI and packages the three plugins under `mimir/target/studio-plugins/`. It serves Studio at `http://127.0.0.1:8899`. Use `--watch` for native and plugin changes, `--release` for an optimized host or `--mimir PATH` for another checkout. For a single package, run `python3 plugins/build.py git-workspace --output target/studio-plugins/git-workspace` from `mimir/`.
 
-- **Mimir.** `UNSLOTH_MIMIR_EXECUTABLE` names the executable. Without it, Studio runs `mimir` from `PATH`.
-- **`studio.frontend`.** Set `UNSLOTH_MIMIR_PLUGIN_PACKAGE` to the built package folder. Studio checks that its `mimir-plugin.toml` ID is `studio.frontend` and runs `mimir plugin install` before it starts Mimir. At backend startup it does this ahead of time for the owner's process. Without the setting, install the package yourself.
-- **`studio.sandbox-terminal` 0.4.0 or later.** This plugin runs the shell. Studio offers terminal permissions only when `mimir plugin list --json` reports the package as compatible, with `session` lifetime, enabled for the `headless` frontend. Studio also requires Linux, a single-owner installation and the owner's interactive sign-in.
-- **`dev.mimir.git-workspace`.** This plugin provides Git status, Changes, commits and worktrees through its `git-workspace` command. Studio has no version check for it. Use version 0.4.0 for isolated file comparisons.
+Studio only checks Code setup when the signed-in owner opens Code. Chat does no plugin installation. The first development launch can take a minute to compile Wasm. Other tabs share that work. If a check fails, repair the installation and choose **Check again**.
 
-Three more settings change how Studio runs Mimir:
+| Component | Minimum version | Responsibility |
+| --- | --- | --- |
+| Mimir CLI | 0.2.55 | Runs sessions and enforces host-required plugins |
+| `studio.frontend` | 0.2.2 | Connects Studio to Mimir through the headless runtime protocol |
+| `studio.sandbox-terminal` | 0.5.1 | Applies shell and file approval policy, even on hosts without terminal execution |
+| `dev.mimir.git-workspace` | 0.4.0 | Provides optional Git comparisons and actions |
+
+For these pre-1.0 contracts Studio accepts stable patch updates within the listed minor versions. `mimir plugin list --json` reports the host version, compatibility, lifetime and enabled frontends. Each plugin must be enabled for `headless`. The frontend has runtime lifetime and the other two have session lifetime. A missing or incompatible Git plugin only removes dependent actions. Folder selection, files, ordinary edits and the independent checkout list remain available.
+
+`UNSLOTH_MIMIR_EXECUTABLE` selects a binary. Without it Studio searches `PATH` for `mimir`. The development launcher sets `UNSLOTH_MIMIR_PLUGINS` to the package root. Studio uses one subfolder per plugin and installs into `<studio_root>/coding/agent` by default. Without a package root Studio uses the existing Mimir installation and leaves its plugins alone. Set `MIMIR_CODING_AGENT_DIR` to use a specific profile, including when opening an existing development history. Only point it at a profile whose plugins and history you intend Studio to use.
+
+The local inference bridge has two settings.
 
 - `UNSLOTH_MIMIR_STUDIO_URL` overrides the origin Mimir uses to reach Studio. It must be a plain `http` loopback address such as `http://127.0.0.1:8888`.
 - `UNSLOTH_MIMIR_LOCAL_SERVING=0` turns off Studio's local models in Coding.
-- `MIMIR_CODING_AGENT_DIR` is for isolated test runs. Production uses the normal Mimir configuration and history.
 
 ## How Studio runs Mimir
 
-- The owner's interactive sign-in gets one Mimir process. Every other account gets its own, and API-key callers get a separate one. All processes share Mimir's saved history, and Mimir's session lease keeps two processes from owning one conversation.
+- Only a signed-in installation owner can use Code. A managed account or Studio API key cannot browse the host, read Mimir history, or start a session. Adding another account leaves the owner's work running. Studio keeps the terminal runner restricted to single-owner Linux hosts.
+- Studio passes `MIMIR_REQUIRED_SESSION_PLUGINS=studio.sandbox-terminal` to its child. This generic host setting accepts a comma-separated list. Mimir checks actual session activation, including project settings. If a required plugin becomes inactive, tool execution stops for the session and its children until the plugin returns. A standalone CLI without this setting has no such requirement.
 - Studio starts the process on the first command with `mimir plugin run studio.frontend`. It writes length-prefixed JSON frames to stdin and reads replies and view events from stdout. It discards stderr, which can carry credentials. Each command has 60 seconds.
 - For the owner, Studio writes a capability file and points `MIMIR_HOST_CONFIG` at it. The file lists Studio's enabled shared HTTP MCP servers, reached through `coding_mcp_bridge.py`, and Studio's enabled skill folders. Studio refreshes it before each create and open.
 - On Linux and macOS, Studio passes Mimir a private key and its origin through an inherited pipe. Mimir's `studio-local` provider uses them to reach Studio's downloaded models. On Windows, Coding runs with Mimir's own providers only.
 - For an interactive sign-in, Studio syncs the account's saved provider connections into Mimir before each catalog, model list, create, open and configure command. Mimir sends inference for those connections back through Studio, which checks the account and reads the current key on every request.
-- Closing a browser tab closes only its view. The conversation keeps running. Studio never restarts Mimir by itself and never replays a command.
+- Closing a tab only detaches its view. Token refresh keeps the same session. Signing out one device ends that device's streams and leaves other signed-in devices working. The last sign-out or an owner password change retires the process and its model credentials. A subsequent login waits for cleanup before starting a replacement. A CLI password reset is detected at the next owner request. Studio never replays a command automatically.
 
 ## Runtime generation
 
@@ -40,11 +50,11 @@ Each Mimir process gets a new generation number. `POST /conversations` and `POST
 
 ## Routes
 
-Every route below is under `/api/coding` and needs a signed-in Studio account. `{id}` is the conversation ID. G marks a route that needs the runtime generation header.
+Routes below are under `/api/coding`. Interactive routes require the signed-in owner. Mimir uses separate private credentials for local model leases and saved-connection callbacks. `{id}` is the conversation ID. G marks a route that needs the runtime generation header.
 
 ### Runtime
 
-- `GET /runtime` reads the process state without starting Mimir. It adds `terminal_permissions` (`available`, `plugin_outdated` or `unavailable`) once Studio has checked the terminal plugin.
+- `GET /runtime` checks setup without starting an agent session. `setup.state` is `checking`, `ready`, `missing` or `incompatible`. When ready it also returns `git_workspace` and `terminal_permissions` (`available` or `unavailable`).
 - `POST /runtime/restart` restarts Mimir for every hosted conversation. The body must be `{"scope":"all_hosted_conversations"}`.
 
 ### Projects and files
@@ -92,7 +102,7 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 - `POST /conversations` creates a conversation. `cwd` is optional. `configuration` sets its first model and `mode`. `plan_source` implements a reviewed plan in a fresh chat.
 - `POST /conversations/{id}/open` opens a saved conversation in the current process.
 - `PATCH /conversations/{id}/meta` sets this account's `title`, `pinned`, `archived`, `unread` or `seen` for one chat.
-- `DELETE /conversations/{id}` deletes a chat's saved history for every account, and its worktree when asked. Only the installation owner may call it. See [Delete a chat](#delete-a-chat).
+- `DELETE /conversations/{id}` deletes a chat's saved history and its worktree when asked. See [Delete a chat](#delete-a-chat).
 - `GET /conversations/{id}/git-summary` returns the branch, added and deleted line counts, and whether the chat has its own worktree. It returns `null` when the chat is not open in Mimir or Git cannot be read.
 - `GET /summaries` streams, as `view` events, the status of every conversation the Mimir process has open: a `reset` with all of them, then each `summary` and `summary_closed`. A summary carries `conversation_id`, `updated_at`, `running`, `waiting` (`approval` and `question` with `request_id`, `plan_review`, `goal_blocked`, `goal_paused`, each with its `source`), `todos.in_progress` and the running `children`. Wait kinds Studio does not know are left out, and a key that may be null may also be missing. An unreadable summary takes that chat's earlier status off the list with `summary_closed`. When the process ends, the stream ends with `event: disconnected`.
 
@@ -101,6 +111,10 @@ These routes live in `routes/coding_connections.py` and are left out of the API 
 - `GET /conversations/{id}/events` (G) streams the conversation as server-sent events.
 - `POST /conversations/{id}/entries` (G) reads a page of history, at most 128 entries and 256 KiB.
 - `POST /conversations/{id}/public-entry` (G) streams one full history entry.
+
+### Model selection across tabs
+
+The browser sends the reviewed provider and model as `expected_route` on prompt, queue, steer, plan implementation and goal launch requests. The native frontend checks the selection in the same conversation as the action. If another tab changes providers, refresh the selection before sending. A fresh implementation checks the reviewed source and the destination separately. Stopping, pausing and clearing remain available without a working model.
 
 ### Prompts
 
@@ -190,7 +204,7 @@ Mimir's native `shell` tool is the only shell. The `studio.sandbox-terminal` plu
 - `UNSLOTH_CODING_SANDBOX_PYTHON` is Studio's Python interpreter.
 - `UNSLOTH_CODING_SANDBOX_RUNNER` is the launcher's absolute path.
 
-Every other process gets neither. Without them, the plugin registers no `permissions` command, and Mimir refuses every shell run with `Shell launch refused: Studio's terminal runner is unavailable.`
+Without the launcher, the command for editing file permissions remains available. The plugin refuses shell runs and changes to terminal mode. The launcher also checks the installation's account policy on each run.
 
 ### Check a command
 
@@ -253,7 +267,7 @@ Every other case runs the command in the OS sandbox with the checkout as its roo
 
 Both replies carry `notice`, a sentence for the person, only when the plugin could not read the conversation's saved permissions and is using the defaults, or could not save a change that is nonetheless in force. The plugin sends each notice once.
 
-Before a conversation exists, the composer reads `terminal_permissions` from `GET /runtime` to decide whether to show the picker. With `plugin_outdated` (the package is installed but older than 0.4.0 or not compatible with this Mimir), the picker's place reads "Terminal plugin needs updating", on the landing and in a chat.
+The composer uses `terminal_permissions` to decide which commands to show. When the terminal is unavailable the menu still offers **Ask before edits**. A file that changes while an approval is pending must be reviewed again. Changing terminal mode invalidates pending shell approvals, even if the mode is changed back.
 
 ## Operator notes
 
@@ -263,7 +277,9 @@ Mimir leaves subagent tools disabled by default to save context. To enable them,
 
 ### Projects and No project
 
-The project picker offers a project folder, **No project**, the repository's local checkouts and **Open folder…**. The composer remembers the last choice across New and reloads. Without a `cwd`, `POST /conversations` creates a private folder under `<studio_root>/coding/chats/`. Those chats list with `cwd: null`, show as No project, and never appear in recent projects. A folder is a working directory, not a sandbox.
+The project picker offers a project folder, **No project**, the repository's local checkouts and **Open folder…**. The composer remembers the last choice across New and reloads. Without a `cwd`, `POST /conversations` creates a private folder under `<studio_root>/coding/chats/`. Those chats list with `cwd: null`, show as No project, and never appear in recent projects. The folder sets the working directory. Terminal access depends on the selected permission and host policy.
+
+Studio respects Mimir's existing project trust when listing models, creating a conversation and reopening one. The default headless policy keeps project-provided settings, hooks, MCP servers, skills and custom agents inactive until the folder is trusted. File access and project instructions in `AGENTS.md` remain available. To grant trust for a new project with local extensions, run interactive `mimir` in the folder using the same profile and choose **Trust this folder**. Reopen the session after changing trust.
 
 ### Models and Run settings
 
@@ -291,7 +307,7 @@ Explicit actions such as committing, pushing, opening a pull request or creating
 
 ### Delete a chat
 
-`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. Only the installation owner may delete a chat, because history is shared and removing a worktree can discard uncommitted work; any other account gets 403, and its chat list does not offer Delete. It fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes it and calls Mimir's `delete`, which removes its saved history for every account (Mimir's history is shared). The reply is `{"ok": true}`, also for a chat already deleted. When the removed worktree was on a detached HEAD whose commit no branch or tag holds, the reply adds `unreferenced_head`, that commit's ID. Git may delete it later. A chat another Mimir process has open is not deleted: `{"ok": false, "code": "busy", "message": ...}`. Git acts before the close because it needs the open session, so a refusal from the close or the delete can come after the worktree is removed. Then the reply is `{"ok": false, "code": "worktree_removed", "message": ...}`: the worktree is gone, the chat stays, and the message says what to do. A chat Studio opened only to reach Git is closed again however the delete ends.
+`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. Removing a worktree can discard uncommitted changes. Deletion fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes it and calls Mimir's `delete`, which removes the saved conversation from this Mimir profile. The reply is `{"ok": true}`, also for a chat already deleted. When the removed worktree was on a detached HEAD whose commit no branch or tag holds, the reply adds `unreferenced_head`, that commit's ID. Git may delete it later. A chat another Mimir process has open is not deleted: `{"ok": false, "code": "busy", "message": ...}`. Git acts before the close because it needs the open session, so a refusal from the close or the delete can come after the worktree is removed. Then the reply is `{"ok": false, "code": "worktree_removed", "message": ...}`: the worktree is gone, the chat stays, and the message says what to do. A chat Studio opened only to reach Git is closed again however the delete ends.
 
 ### Files
 
