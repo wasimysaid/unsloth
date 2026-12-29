@@ -3,6 +3,8 @@ mod actions;
 #[cfg(any(target_os = "wasi", test))]
 mod diff;
 #[cfg(any(target_os = "wasi", test))]
+mod review;
+#[cfg(any(target_os = "wasi", test))]
 mod workspace;
 
 #[cfg(target_os = "wasi")]
@@ -31,10 +33,12 @@ impl Git<'_> {
         cwd: &str,
         args: &[&str],
         limit: usize,
+        env: &[(&str, &str)],
     ) -> Result<GitOutput, String> {
         let out = std::process::Command::new(program)
             .args(args)
             .current_dir(cwd)
+            .envs(env.iter().copied())
             // Let each fixture's Git config determine the committer's name.
             .env_remove("GIT_COMMITTER_NAME")
             .output()
@@ -51,14 +55,26 @@ impl Git<'_> {
 
 #[cfg(any(target_os = "wasi", test))]
 impl Git<'_> {
-    /// A read the plugin makes on its own, for example while a frontend polls.
+    /// Only metadata queries may read repository configuration. File comparisons
+    /// require the isolated configuration in review::Review.
     async fn run(self, cwd: &str, args: &[&str], limit: usize) -> Result<GitOutput, String> {
-        self.git(cwd, READ_OPTIONS, args, limit).await
+        if !matches!(
+            args,
+            ["rev-parse" | "symbolic-ref" | "for-each-ref", ..]
+                | ["remote"]
+                | ["config", "--get", _]
+                | ["worktree", "list", ..]
+                | ["hash-object", "-t", "tree", "--stdin"]
+                | ["ls-files", "--others", ..]
+        ) {
+            return Err("Unsupported Git metadata query.".into());
+        }
+        self.git(cwd, READ_OPTIONS, args, limit, READ_ENV).await
     }
 
     /// The person's own action, with the repository's hooks, filters and helpers.
     async fn act(self, cwd: &str, args: &[&str], limit: usize) -> Result<GitOutput, String> {
-        self.git(cwd, &[], args, limit).await
+        self.git(cwd, &[], args, limit, &[]).await
     }
 
     async fn git(
@@ -67,6 +83,7 @@ impl Git<'_> {
         options: &[&str],
         args: &[&str],
         limit: usize,
+        env: &[(&str, &str)],
     ) -> Result<GitOutput, String> {
         let args: Vec<_> = GIT_OPTIONS
             .iter()
@@ -74,7 +91,7 @@ impl Git<'_> {
             .chain(args)
             .copied()
             .collect();
-        self.exec("git", cwd, &args, limit).await
+        self.exec("git", cwd, &args, limit, env).await
     }
 }
 
@@ -88,10 +105,10 @@ const GIT_OPTIONS: &[&str] = &[
     "color.ui=false",
 ];
 
-/// None of these changes what a read reports. The fsmonitor only tells Git
-/// which files it may skip checking, a read starts no hook except
-/// `post-index-change` when it refreshes the index, and that refresh only
-/// saves later commands some checking.
+// A missing object must not start a fetch or a remote helper while polling.
+#[cfg(any(target_os = "wasi", test))]
+const READ_ENV: &[(&str, &str)] = &[("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "")];
+
 #[cfg(any(target_os = "wasi", test))]
 const READ_OPTIONS: &[&str] = &[
     "--no-optional-locks",

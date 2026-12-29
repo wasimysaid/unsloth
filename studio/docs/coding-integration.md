@@ -17,7 +17,7 @@ Use Studio's Mimir binary (`$MIMIR/target/debug/mimir` by default in development
 - **Mimir.** `UNSLOTH_MIMIR_EXECUTABLE` names the executable. Without it, Studio runs `mimir` from `PATH`.
 - **`studio.frontend`.** Set `UNSLOTH_MIMIR_PLUGIN_PACKAGE` to the built package folder. Studio checks that its `mimir-plugin.toml` ID is `studio.frontend` and runs `mimir plugin install` before it starts Mimir. At backend startup it does this ahead of time for the owner's process. Without the setting, install the package yourself.
 - **`studio.sandbox-terminal` 0.4.0 or later.** This plugin runs the shell. Studio offers terminal permissions only when `mimir plugin list --json` reports the package as compatible, with `session` lifetime, enabled for the `headless` frontend. Studio also requires Linux, a single-owner installation and the owner's interactive sign-in.
-- **`dev.mimir.git-workspace`.** This plugin provides Git status, Changes, commits and worktrees through its `git-workspace` command. Studio has no version check for it. This branch was tested with 0.3.0.
+- **`dev.mimir.git-workspace`.** This plugin provides Git status, Changes, commits and worktrees through its `git-workspace` command. Studio has no version check for it. Use version 0.4.0 for isolated file comparisons.
 
 Three more settings change how Studio runs Mimir:
 
@@ -283,10 +283,11 @@ Studio reads Git for a project chat through the `git-workspace` command. The bac
 
 ### What Git runs on the host
 
-The Git workspace plugin runs Git on the host, outside the sandbox. The agent's sandboxed commands can still write the checkout's Git settings: `.git/config`, `.git/hooks`, `.gitattributes` and nested repositories. In a worktree chat in Build mode the agent can write the settings of the repository the worktree belongs to, which every checkout of that repository uses, exactly as an agent in the main checkout can. Git starts programs those settings name, so this is what the agent can make Studio's Git calls run:
+The Git workspace plugin runs Git on the host. For automatic comparisons it gives Git a temporary configuration and points it at the checkout's index and object store. Review disables hooks, filesystem monitoring, remote fetches, external diff drivers and clean filters. It can fail if local objects are missing. It never retries with the checkout's filters enabled.
 
-- Reads, including the ones Studio makes without a click for the chat list, Changes and the commit box, never start the repository's filesystem monitor or its hooks, and never start diff drivers or text conversions. They do start the clean filters the repository's settings and attributes name, including those of a nested repository Git checks as a submodule. Turning filters off would show every filtered file, such as a Git LFS file, as changed.
-- Commit, amend, push, opening a pull request, starting a task in a worktree and removing one run Git with the repository's hooks, filters, credential helpers, SSH command and signing program, as a terminal would. Whatever the agent wrote there runs on the host when the person clicks.
+Consequently, a filtered file such as a Git LFS object can look modified. A patch can include local text a clean filter normally removes. Review patches before sharing them. Changes shows changed submodule commits and skips uncommitted changes inside submodules.
+
+Explicit actions such as committing, pushing, opening a pull request or creating and removing worktrees use the repository's hooks, filters, credential helpers, SSH command and signing program. Review a project's Git settings before using those actions. A process with write access to the project can change those settings, including settings shared by linked worktrees. GitHub CLI authentication is checked when opening a pull request.
 
 ### Delete a chat
 

@@ -77,22 +77,23 @@ pub async fn dispatch(git: Git<'_>, cwd: &str, action: Action) -> Value {
 #[derive(Default)]
 struct Status {
     branch: Option<String>,
-    upstream: bool,
     has_commit: bool,
     changed: bool,
     conflicted: bool,
 }
 
 async fn status(git: Git<'_>, cwd: &str) -> Result<Status, Failure> {
-    let out = git
+    let workspace = workspace::inspect(git, cwd).await?;
+    let out = crate::review::Review::open(git, &workspace)
+        .await?
         .run(
-            cwd,
+            &workspace.checkout,
             &[
                 "status",
                 "--porcelain=v2",
-                "--branch",
+                "--ignore-submodules=dirty",
                 "-z",
-                "--untracked-files=normal",
+                "--untracked-files=no",
             ],
             512 * 1024,
         )
@@ -104,26 +105,45 @@ async fn status(git: Git<'_>, cwd: &str) -> Result<Status, Failure> {
             &out,
         ));
     }
-    let mut status = Status::default();
+    let mut status = Status {
+        branch: workspace.branch,
+        has_commit: workspace.head.is_some(),
+        ..Status::default()
+    };
     let mut fields = out.stdout.split(|b| *b == 0);
     while let Some(field) = fields.next() {
-        if let Some(oid) = field.strip_prefix(b"# branch.oid ") {
-            status.has_commit = oid != b"(initial)";
-        } else if let Some(head) = field.strip_prefix(b"# branch.head ") {
-            status.branch =
-                (head != b"(detached)").then(|| String::from_utf8_lossy(head).into_owned());
-        } else if field.starts_with(b"# branch.upstream ") {
-            status.upstream = true;
-        } else {
-            match field.first() {
-                Some(b'u') => status.conflicted = true,
-                Some(b'1' | b'?') => {}
-                // A rename or copy record is followed by its source path.
-                Some(b'2') => _ = fields.next(),
-                _ => continue,
-            }
-            status.changed = true;
+        match field.first() {
+            Some(b'u') => status.conflicted = true,
+            Some(b'1') => {}
+            // A rename or copy record is followed by its source path.
+            Some(b'2') => _ = fields.next(),
+            _ => continue,
         }
+        status.changed = true;
+    }
+    if !status.changed {
+        let others = git
+            .run(
+                &workspace.checkout,
+                &[
+                    "ls-files",
+                    "--others",
+                    "--exclude-standard",
+                    "--directory",
+                    "--no-empty-directory",
+                    "-z",
+                ],
+                1024,
+            )
+            .await?;
+        if others.code != 0 {
+            return Err(Failure::git(
+                "failed",
+                "Git could not list untracked files",
+                &others,
+            ));
+        }
+        status.changed = !others.stdout.is_empty();
     }
     Ok(status)
 }
@@ -234,7 +254,7 @@ struct PullRequestTarget {
     base: String,
 }
 
-/// A pull request needs a remote the GitHub CLI is signed in to, and a known
+/// A pull request needs a remote the GitHub CLI understands, and a known
 /// base: the branch a workspace started from, else the remote's default branch.
 /// `Err` inside says why one cannot be opened.
 async fn pull_request_target(
@@ -279,17 +299,6 @@ async fn pull_request_target(
     if base == branch {
         return Ok(Err(format!(
             "This checkout is on the base branch `{base}`. Open a pull request from another branch."
-        )));
-    }
-    let host = repository.split('/').next().unwrap_or_default();
-    // Only the exit status matters: a zero limit discards the printed token as it is read.
-    let signed_in = git
-        .exec("gh", cwd, &["auth", "token", "--hostname", host], 0)
-        .await
-        .is_ok_and(|out| out.code == 0);
-    if !signed_in {
-        return Ok(Err(format!(
-            "The GitHub CLI is not installed or not signed in to {host}."
         )));
     }
     Ok(Ok(PullRequestTarget {
@@ -418,7 +427,10 @@ async fn push(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
         .ok_or_else(|| Failure::new("no_remote", "This repository has no remote to push to."))?;
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
     let mut args = vec!["push", "--porcelain"];
-    if !status.upstream {
+    if config(git, cwd, &format!("branch.{branch}.merge"))
+        .await?
+        .is_none()
+    {
         args.push("--set-upstream");
     }
     args.extend(["--", &remote, &refspec]);
@@ -484,7 +496,7 @@ async fn pull_request(git: Git<'_>, cwd: &str, title: &str, body: &str) -> Resul
         "--body",
         body,
     ];
-    let out = git.exec("gh", cwd, &args, 16 * 1024).await?;
+    let out = git.exec("gh", cwd, &args, 16 * 1024, &[]).await?;
     if out.code != 0 {
         return Err(Failure::git(
             "pull_request_failed",

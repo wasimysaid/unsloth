@@ -402,6 +402,11 @@ fn pull_requests_need_a_github_cli_remote() {
             "refs/remotes/origin/main",
         ],
     );
+    // Capabilities depend on local metadata alone. The fixture has no GitHub credentials.
+    assert_eq!(
+        act(path, json!({"op":"capabilities"}))["pull_request"],
+        true
+    );
     git(path, &["checkout", "-q", "main"]);
     let on_base = act(path, json!({"op":"pull_request","title":"Main"}));
     assert_eq!(on_base["code"], "pull_request_unavailable");

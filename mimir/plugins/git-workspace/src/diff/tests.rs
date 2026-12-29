@@ -196,14 +196,11 @@ fn line_counts_match_git_numstat_for_both_comparisons() {
         ("new".to_owned(), Some((3, 0))),
     ];
 
+    let git = Git::default();
+    let workspace = block_on(workspace::inspect(git, dir.path().to_str().unwrap())).unwrap();
+    let review = block_on(Review::open(git, &workspace)).unwrap();
     for (since, totals) in [("HEAD", (3, 2)), (base, (5, 5))] {
-        let changes = block_on(changes(
-            Git::default(),
-            dir.path().to_str().unwrap(),
-            since,
-            0,
-        ))
-        .unwrap();
+        let changes = block_on(changes(&review, dir.path().to_str().unwrap(), since, 0)).unwrap();
         let mut expected = numstat(dir.path(), since);
         expected.extend(untracked.clone());
         expected.sort();

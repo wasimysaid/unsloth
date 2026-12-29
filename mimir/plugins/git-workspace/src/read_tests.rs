@@ -1,5 +1,6 @@
 use super::*;
 use futures::executor::block_on;
+use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 use tempfile::TempDir;
 
@@ -132,13 +133,27 @@ fn hostile() -> Checkout {
             ],
         );
     }
+    for key in [
+        "diff.custom.command",
+        "diff.custom.textconv",
+        "diff.external",
+    ] {
+        git(&source, &["config", key, &fail("diff")]);
+    }
     for checkout in [&source, &task] {
-        fs::write(checkout.join(".gitattributes"), "* filter=local\n").unwrap();
+        fs::write(
+            checkout.join(".gitattributes"),
+            "* filter=local diff=custom\n",
+        )
+        .unwrap();
         fs::write(checkout.join("tracked"), "secret\nchanged\n").unwrap();
         fs::write(checkout.join("untracked"), "new\n").unwrap();
     }
-    // Same content, new modification time: Git has to clean the file to compare it.
-    fs::write(nested.join("inner"), "inner\n").unwrap();
+    // Force a stat mismatch even on filesystems with coarse timestamp precision.
+    fs::File::open(nested.join("inner"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+        .unwrap();
     Checkout {
         _temp: temp,
         source,
@@ -180,44 +195,41 @@ fn read_everything(checkout: &Checkout) {
         (&checkout.task, r#"{"op":"capabilities"}"#),
     ] {
         let reply = invoke(cwd, tail);
-        assert!(
-            !reply.contains(r#""ok":true"#) || tail.contains("capabilities"),
-            "{tail}: {reply}"
-        );
+        let result: Value =
+            serde_json::from_str(&reply).unwrap_or_else(|_| panic!("{tail}: {reply}"));
+        let request: Value = serde_json::from_str(tail).unwrap_or_default();
+        match request["op"].as_str() {
+            None => assert_eq!(result["branch"], "main"),
+            Some("capabilities") => assert_eq!(result["commit"], true, "{reply}"),
+            Some("changes") => assert_eq!(result["total"], 3, "{reply}"),
+            Some("patch") => assert_eq!(result["kind"], "text", "{reply}"),
+            _ => assert_eq!(result["ok"], false, "{reply}"),
+        }
     }
 }
 
 #[test]
-fn reads_start_no_fsmonitor_or_hook_the_repository_names() {
+fn reads_start_no_repository_programs() {
     let checkout = hostile();
+    let index = checkout.source.join(".git/index");
+    let before = fs::read(&index).unwrap();
     read_everything(&checkout);
-    assert!(
-        ran(&checkout.marks)
-            .iter()
-            .all(|mark| mark.contains("filter")),
-        "{:?}",
-        ran(&checkout.marks)
-    );
-
+    assert_eq!(fs::read(index).unwrap(), before);
+    assert_eq!(ran(&checkout.marks), Vec::<String>::new());
     git(&checkout.source, &["status", "--porcelain"]);
+    git(
+        &checkout.source,
+        &["diff", "--no-ext-diff", "--no-textconv"],
+    );
     let plain = ran(&checkout.marks);
     for expected in [
         "fsmonitor",
         "hook-post-index-change",
-        "configured-post-index-change",
+        "filter",
+        "nested-filter",
     ] {
         assert!(plain.contains(&expected.to_owned()), "{plain:?}");
     }
-}
-
-/// Reads still run the clean filters the repository and its nested
-/// repositories configure: switching them off would show every filtered file
-/// as changed. The plugin's README states this limit.
-#[test]
-fn reads_still_run_the_filters_the_repository_configures() {
-    let checkout = hostile();
-    read_everything(&checkout);
-    assert_eq!(ran(&checkout.marks), ["filter", "nested-filter"]);
 }
 
 #[test]
@@ -230,98 +242,57 @@ fn a_commit_runs_the_repository_hooks() {
         "hook-pre-commit",
         "hook-commit-msg",
         "hook-post-commit",
-        "configured-pre-commit",
+        "filter",
     ] {
         assert!(marks.contains(&expected.to_owned()), "{marks:?}");
     }
 }
 
 #[test]
-fn read_options_change_nothing_a_read_reports() {
+fn review_ignores_new_filter_config_and_keeps_repository_excludes() {
     let temp = TempDir::new().unwrap();
     let repo = temp.path();
-    git(repo, &["init", "-q", "-b", "main"]);
     git(
         repo,
-        &["config", "filter.redact.clean", "sed s/secret/REDACTED/"],
+        &["init", "-q", "--object-format=sha256", "-b", "main"],
     );
-    git(repo, &["config", "filter.redact.smudge", "cat"]);
-    fs::write(repo.join(".gitattributes"), "*.txt filter=redact\n").unwrap();
-    fs::write(repo.join("filtered.txt"), "a secret\n").unwrap();
-    fs::write(repo.join("plain"), "one\n").unwrap();
-    let nested = repo.join("nested");
-    fs::create_dir(&nested).unwrap();
-    git(&nested, &["init", "-q", "-b", "main"]);
-    fs::write(nested.join("inner"), "inner\n").unwrap();
-    git(&nested, &["add", "."]);
-    git(&nested, &["commit", "-qm", "inner"]);
-    git(repo, &["add", "."]);
+    fs::write(repo.join("tracked"), "before\n").unwrap();
+    git(repo, &["add", "tracked"]);
     git(repo, &["commit", "-qm", "base"]);
-    let base = git(repo, &["rev-parse", "HEAD"]);
-    let base = base.trim();
-    fs::write(repo.join("plain"), "two\n").unwrap();
-    fs::write(repo.join("untracked.txt"), "another secret\n").unwrap();
-    fs::write(nested.join("inner"), "changed\n").unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    fs::write(repo.join("filtered.txt"), "a secret\n").unwrap();
-
-    let reads: [&[&str]; 4] = [
-        &[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-            "--untracked-files=normal",
-        ],
-        &[
-            "diff",
-            "--raw",
-            "--numstat",
-            "-z",
-            "--find-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            base,
-            "--",
-        ],
-        &[
-            "diff",
-            "--patch-with-raw",
-            "-z",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--submodule=short",
-            "--find-renames",
-            base,
-            "--",
-            "nested",
-        ],
-        &[
-            "diff",
-            "--no-index",
-            "--numstat",
-            "-z",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--",
-            "/dev/null",
-            "untracked.txt",
-        ],
-    ];
-    let cwd = repo.to_str().unwrap();
-    let output = |options: &[&str], args: &[&str]| {
-        let out = block_on(Git::default().git(cwd, options, args, 1 << 20)).unwrap();
-        (out.code, out.stdout)
-    };
-    for args in reads {
-        let read = output(READ_OPTIONS, args);
-        assert_eq!(read, output(&[], args), "{args:?}");
-        assert_eq!(read, output(READ_OPTIONS, args), "{args:?}");
-    }
-    let status = String::from_utf8(output(READ_OPTIONS, reads[0]).1).unwrap();
-    assert!(
-        status.contains(" plain\0") && status.contains("S.M.") && !status.contains("filtered"),
-        "the filter ran and the nested repository is reported: {status:?}"
+    fs::write(repo.join(".git/info/exclude"), "ignored\n").unwrap();
+    fs::write(repo.join("ignored"), "hidden\n").unwrap();
+    let capabilities = invoke(repo, r#"{"op":"capabilities"}"#);
+    assert_eq!(
+        serde_json::from_str::<Value>(&capabilities).unwrap()["commit"],
+        false
     );
+    let cwd = repo.to_str().unwrap();
+    let client = Git::default();
+    let workspace = block_on(workspace::inspect(client, cwd)).unwrap();
+    let review = block_on(review::Review::open(client, &workspace)).unwrap();
+
+    // A cached list of disabled filter names would be stale at this point.
+    git(
+        repo,
+        &["config", "filter.x=y.process", "touch marker; false"],
+    );
+    git(repo, &["config", "filter.x=y.required", "true"]);
+    fs::write(repo.join(".gitattributes"), "* filter=x=y\n").unwrap();
+    fs::write(repo.join("tracked"), "after\n").unwrap();
+    let out = block_on(review.run(
+        cwd,
+        &["diff", "--no-ext-diff", "--no-textconv", "HEAD"],
+        4096,
+    ))
+    .unwrap();
+    assert_eq!(out.code, 0);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("+after"));
+    let changes = invoke(repo, r#"{"op":"changes","comparison":"uncommitted"}"#);
+    assert_eq!(
+        serde_json::from_str::<Value>(&changes).unwrap()["total"],
+        2,
+        "{changes}"
+    );
+    assert!(!changes.contains("ignored"));
+    assert!(!repo.join("marker").exists());
 }

@@ -1,4 +1,4 @@
-use crate::{Git, GitOutput, workspace};
+use crate::{Git, GitOutput, review::Review, workspace};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -63,8 +63,9 @@ pub async fn dispatch(git: Git<'_>, cwd: &str, request: Request) -> Result<Value
     let base = match comparison {
         Comparison::Task => workspace
             .base
+            .clone()
             .ok_or("Task comparison requires a plugin-created worktree.")?,
-        Comparison::Uncommitted => match workspace.head {
+        Comparison::Uncommitted => match workspace.head.clone() {
             Some(head) => head,
             None => {
                 // Git supplies its canonical empty tree even before the first commit (SHA-1 or SHA-256).
@@ -78,6 +79,7 @@ pub async fn dispatch(git: Git<'_>, cwd: &str, request: Request) -> Result<Value
             }
         },
     };
+    let git = &Review::open(git, &workspace).await?;
     match request {
         Request::Changes { offset, .. } => changes(git, root, &base, offset).await,
         Request::Patch {
@@ -181,7 +183,7 @@ fn tracked_records(bytes: &[u8]) -> Result<Vec<File<'_>>, String> {
     Ok(files)
 }
 
-async fn untracked_counts(git: Git<'_>, root: &str, path: &str) -> Lines {
+async fn untracked_counts(git: &Review<'_>, root: &str, path: &str) -> Lines {
     let out = git
         .run(
             root,
@@ -206,7 +208,7 @@ async fn untracked_counts(git: Git<'_>, root: &str, path: &str) -> Lines {
     counts(out.stdout.split(|b| *b == 0).next()?).ok()?.0
 }
 
-async fn changes(git: Git<'_>, root: &str, base: &str, offset: usize) -> Result<Value, String> {
+async fn changes(git: &Review<'_>, root: &str, base: &str, offset: usize) -> Result<Value, String> {
     let tracked = checked(
         git.run(
             root,
@@ -215,6 +217,7 @@ async fn changes(git: Git<'_>, root: &str, base: &str, offset: usize) -> Result<
                 "--raw",
                 "--numstat",
                 "-z",
+                "--ignore-submodules=dirty",
                 "--find-renames",
                 "--no-ext-diff",
                 "--no-textconv",
@@ -305,7 +308,7 @@ fn validate_path(path: &str) -> Result<(), String> {
 }
 
 async fn patch(
-    git: Git<'_>,
+    git: &Review<'_>,
     root: &str,
     base: &str,
     path: &str,
@@ -314,7 +317,6 @@ async fn patch(
 ) -> Result<Patch, String> {
     validate_path(path)?;
     let mut args = vec![
-        "--literal-pathspecs",
         "diff",
         "--patch-with-raw",
         "-z",
@@ -322,6 +324,7 @@ async fn patch(
         "--no-ext-diff",
         "--no-textconv",
         "--submodule=short",
+        "--ignore-submodules=dirty",
         "--find-renames",
         base,
         "--",
@@ -349,7 +352,6 @@ async fn patch(
             git.run(
                 root,
                 &[
-                    "--literal-pathspecs",
                     "ls-files",
                     "--others",
                     "--exclude-standard",

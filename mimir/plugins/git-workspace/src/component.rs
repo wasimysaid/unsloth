@@ -35,6 +35,7 @@ impl Git<'_> {
         cwd: &str,
         args: &[&str],
         limit: usize,
+        env: &[(&str, &str)],
     ) -> Result<GitOutput, String> {
         let proc = process::start(
             self.0,
@@ -43,11 +44,13 @@ impl Git<'_> {
                 arguments: args.iter().map(|arg| (*arg).to_owned()).collect(),
                 working_directory: Some(cwd.into()),
                 environment: [("GIT_TERMINAL_PROMPT", "0"), ("GH_PROMPT_DISABLED", "1")]
+                    .into_iter()
+                    .chain(env.iter().copied())
                     .map(|(name, value)| process::EnvironmentVariable {
                         name: name.into(),
                         value: value.into(),
                     })
-                    .into(),
+                    .collect(),
             },
             None,
         )
