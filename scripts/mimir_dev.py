@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """Run Studio with its bundled Mimir source or a separate Mimir checkout.
 
-Build the Mimir binary and studio.frontend plugin from the working tree, including
-uncommitted changes. This serves the current Studio checkout and skips revision
-and artifact checks in the lock file. It uses shared Mimir settings, auth and history.
+Build the native CLI and Studio's frontend, Git and terminal plugins from the
+working tree, including uncommitted changes. Studio installs the plugins in
+its own Mimir profile unless MIMIR_CODING_AGENT_DIR is set.
 
-    python3 scripts/mimir_dev.py                         # build mimir/ and serve on port 8899
-    python3 scripts/mimir_dev.py --watch                 # rebuild and restart on edits
-    python3 scripts/mimir_dev.py --mimir ../mimir --pin  # pin a standalone Mimir commit
+    python3 scripts/mimir_dev.py                  # build mimir/ and serve on port 8899
+    python3 scripts/mimir_dev.py --watch          # rebuild and restart on edits
+    python3 scripts/mimir_dev.py --mimir ../mimir # use another checkout
 
 Dev builds optimize the two compiler dependencies used to start Wasm plugins.
-CARGO_TARGET_DIR is relative to the selected Mimir source unless absolute.
+CARGO_TARGET_DIR applies only to the CLI and is relative to the selected Mimir
+source unless absolute. Plugins are packaged under target/studio-plugins/.
 
 ``--watch`` restarts only the Mimir runtime, so loaded models stay loaded. It signs
-in with UNSLOTH_STUDIO_PASSWORD when set; otherwise restart the runtime from Coding.
+in with UNSLOTH_STUDIO_PASSWORD when set; otherwise restart the runtime from Code.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,9 +30,13 @@ import urllib.error
 import urllib.request
 
 STUDIO = Path(__file__).resolve().parents[1]
-LOCK = STUDIO / "studio/mimir-runtime.lock.json"
 FRONTEND = STUDIO / "studio/frontend"
-STUDIO_PYTHON = Path.home() / ".unsloth/studio/unsloth_studio/bin/python"
+STUDIO_PYTHON = (
+    Path.home()
+    / ".unsloth/studio/unsloth_studio"
+    / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+)
+PLUGINS = ("studio-frontend", "git-workspace", "studio-sandbox-terminal")
 WATCHED = ("Cargo.toml", "Cargo.lock", "crates", "plugins")
 WATCHED_SUFFIXES = {".rs", ".toml", ".wit", ".json", ".lock", ".py"}
 
@@ -47,17 +51,12 @@ def run(
     env = None,
 ):
     print("+ " + " ".join(str(arg) for arg in argv), flush = True)
-    if subprocess.run(argv, cwd = cwd, env = env).returncode:
-        raise DevError(f"{argv[0]} failed in {cwd}")
-
-
-def output(argv, cwd):
-    return subprocess.run(argv, cwd = cwd, check = True, capture_output = True, text = True).stdout.strip()
-
-
-def sha256(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    try:
+        result = subprocess.run(argv, cwd = cwd, env = env)
+    except OSError as error:
+        raise DevError(f"Could not run {argv[0]} in {cwd}: {error}") from error
+    if result.returncode:
+        raise DevError(f"{' '.join(argv)} failed in {cwd}")
 
 
 def host_target(mimir):
@@ -66,18 +65,21 @@ def host_target(mimir):
 
 
 def build(mimir, release):
-    """Incremental binary + plugin build; returns (binary, package)."""
+    """Return the native executable and the root of its matching plugin packages."""
     profile = ["--release"] if release else []
     run(["cargo", "build", "--locked", *profile, "-p", "mimir-cli", "--bin", "mimir"], mimir)
-    package = mimir / "target/studio-frontend-package"
-    # build.py keeps its own target dir: its reproducible-rustc wrapper would
-    # otherwise invalidate every host artifact above.
-    run(
-        [sys.executable, "plugins/build.py", "studio-frontend", "--output", str(package)],
-        mimir,
-        env = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"},
-    )
-    return host_target(mimir) / ("release" if release else "debug") / "mimir", package
+    plugins = mimir / "target/studio-plugins"
+    # The plugin compiler wrapper needs a separate Cargo cache from the host.
+    plugin_env = os.environ.copy()
+    plugin_env.pop("CARGO_TARGET_DIR", None)
+    for slug in PLUGINS:
+        run(
+            [sys.executable, "plugins/build.py", slug, "--output", str(plugins / slug)],
+            mimir,
+            env = plugin_env,
+        )
+    executable = "mimir.exe" if sys.platform == "win32" else "mimir"
+    return host_target(mimir) / ("release" if release else "debug") / executable, plugins
 
 
 def build_frontend(force):
@@ -89,59 +91,37 @@ def build_frontend(force):
     run(["npm", "run", "build"], FRONTEND)
 
 
-def pin(mimir):
-    """Record this Mimir HEAD and its package hashes in the runtime lock."""
-    if mimir == STUDIO / "mimir" or output(["git", "rev-parse", "--show-prefix"], mimir):
-        raise DevError(
-            "--pin requires a standalone Mimir checkout. The runtime lock cannot reference "
-            "a Studio commit. Pass --mimir /path/to/standalone/mimir."
-        )
-    if output(["git", "status", "--porcelain", "--untracked-files=no"], mimir):
-        raise DevError(
-            "Commit the Mimir changes before pinning; the lock names a commit, not a working tree."
-        )
-    revision = output(["git", "rev-parse", "HEAD"], mimir)
-    if not output(["git", "branch", "-r", "--contains", revision], mimir):
-        raise DevError(
-            f"Push Mimir {revision[:12]} first; launchers fetch the pinned commit from GitHub."
-        )
-    _, package = build(mimir, release = False)
-    lock = json.loads(LOCK.read_text(encoding = "utf-8"))
-    lock["mimir"]["revision"] = revision
-    lock["frontend"]["artifacts"] = {
-        path.name: sha256(path) for path in sorted(package.iterdir()) if path.is_file()
-    }
-    LOCK.write_text(json.dumps(lock, indent = 2) + "\n", encoding = "utf-8")
-    print(
-        f"Pinned Mimir {revision} in {LOCK.relative_to(STUDIO)} ({output(['rustc', '--version'], mimir)})."
-    )
-
-
 def snapshot(mimir):
-    latest = 0.0
+    # Track individual paths so a deletion or a restored older file also triggers a rebuild.
+    files = {}
     target = host_target(mimir)
+
+    def record(path):
+        try:
+            files[path] = path.stat().st_mtime_ns
+        except FileNotFoundError:
+            pass  # An editor may replace a file while we scan.
+
     for name in WATCHED:
         root = mimir / name
-        nested_target = target.is_relative_to(root)
-        paths = root.rglob("*") if root.is_dir() else [root]
-        for path in paths:
-            if (
-                path.suffix in WATCHED_SUFFIXES
-                and "target" not in path.relative_to(mimir).parts
-                and not (nested_target and path.is_relative_to(target))
-            ):
-                try:
-                    latest = max(latest, path.stat().st_mtime)
-                except FileNotFoundError:
-                    pass
-    return latest
+        if not root.is_dir():
+            record(root)
+        elif root != target:
+            for directory, children, names in os.walk(root):
+                folder = Path(directory)
+                children[:] = [d for d in children if d != "target" and folder / d != target]
+                for filename in names:
+                    path = folder / filename
+                    if path.suffix in WATCHED_SUFFIXES:
+                        record(path)
+    return files
 
 
 def restart_runtime(base):
     password = os.environ.get("UNSLOTH_STUDIO_PASSWORD")
     if not password:
         print(
-            "Rebuilt. Restart the Mimir runtime from Coding (or set UNSLOTH_STUDIO_PASSWORD).",
+            "Rebuilt. Restart the Mimir runtime from Code (or set UNSLOTH_STUDIO_PASSWORD).",
             flush = True,
         )
         return
@@ -186,7 +166,7 @@ def watch(mimir, release, backend, base):
         try:
             build(mimir, release)
         except DevError as error:
-            print(f"{error}; keeping the previous build.", flush = True)
+            print(f"{error}. Mimir will keep running without a restart.", flush = True)
             continue
         restart_runtime(base)
 
@@ -217,25 +197,16 @@ def main():
         default = STUDIO_PYTHON if STUDIO_PYTHON.exists() else Path(sys.executable),
         help = "Python with Studio's backend dependencies (default: the installed Studio venv)",
     )
-    parser.add_argument(
-        "--pin",
-        action = "store_true",
-        help = "Pin a standalone Mimir checkout in the runtime lock and exit",
-    )
     args = parser.parse_args()
     mimir = args.mimir.resolve()
     try:
-        if not (mimir / "plugins/build.py").exists():
+        if not (mimir / "plugins/build.py").is_file():
             raise DevError(f"{mimir} is not a Mimir checkout with plugins/build.py")
-        if args.pin:
-            return pin(mimir)
-        binary, package = build(mimir, args.release)
+        binary, plugins = build(mimir, args.release)
         build_frontend(args.frontend_build)
-    except (DevError, subprocess.CalledProcessError) as error:
+    except DevError as error:
         sys.exit(f"mimir_dev: {error}")
-    env = dict(
-        os.environ, UNSLOTH_MIMIR_EXECUTABLE = str(binary), UNSLOTH_MIMIR_PLUGIN_PACKAGE = str(package)
-    )
+    env = dict(os.environ, UNSLOTH_MIMIR_EXECUTABLE = str(binary), UNSLOTH_MIMIR_PLUGINS = str(plugins))
     argv = [
         str(args.python),
         str(STUDIO / "studio/backend/run.py"),
@@ -246,7 +217,10 @@ def main():
         "--no-cloudflare",
     ]
     print("+ " + " ".join(argv), flush = True)
-    backend = subprocess.Popen(argv, cwd = STUDIO, env = env)
+    try:
+        backend = subprocess.Popen(argv, cwd = STUDIO, env = env)
+    except OSError as error:
+        sys.exit(f"mimir_dev: Could not start Studio: {error}")
     try:
         if args.watch:
             watch(mimir, args.release, backend, f"http://127.0.0.1:{args.port}")

@@ -1,7 +1,5 @@
 """Offline behavior checks for the local Studio developer launcher."""
 
-import hashlib
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -14,6 +12,9 @@ from scripts import mimir_dev as dev
 
 
 class MimirDevTests(unittest.TestCase):
+    plugins = ("studio-frontend", "git-workspace", "studio-sandbox-terminal")
+    executable = "mimir.exe" if sys.platform == "win32" else "mimir"
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -25,9 +26,7 @@ class MimirDevTests(unittest.TestCase):
             plugin = source / "plugins/build.py"
             plugin.parent.mkdir(parents = True)
             plugin.touch()
-        self.lock = self.studio / "mimir-runtime.lock.json"
-        self.lock.write_text('{"mimir": {"repository": "wasimysaid/mimir"}, "frontend": {}}')
-        self.enterContext(patch.multiple(dev, STUDIO = self.studio, LOCK = self.lock))
+        self.enterContext(patch.object(dev, "STUDIO", self.studio))
         self.enterContext(patch.dict(os.environ))
         os.environ.pop("MIMIR_SOURCE", None)
         os.environ.pop("CARGO_TARGET_DIR", None)
@@ -41,11 +40,17 @@ class MimirDevTests(unittest.TestCase):
         ):
             backend.return_value.returncode = 0
             self.assertEqual(dev.main(), 0)
+            backend.return_value.wait.assert_called_once()
+            self.assertEqual(backend.call_args.kwargs["cwd"], self.studio)
+            self.assertEqual(
+                backend.call_args.args[0][1], str(self.studio / "studio/backend/run.py")
+            )
             return run.call_args_list, backend.call_args.kwargs["env"]
 
     def test_default_and_overrides(self):
         for env, args, expected in (
             (None, [], self.bundled),
+            (None, ["--mimir", str(self.external)], self.external),
             (self.external, [], self.external),
             (self.external, ["--mimir", str(self.bundled)], self.bundled),
         ):
@@ -53,9 +58,19 @@ class MimirDevTests(unittest.TestCase):
                 if env:
                     os.environ["MIMIR_SOURCE"] = str(env)
                 calls, backend = self.launch(*args)
-                self.assertEqual([call.args[1] for call in calls], [expected, expected])
+                root = expected / "target/studio-plugins"
+                self.assertEqual(backend["UNSLOTH_MIMIR_PLUGINS"], str(root))
+                self.assertEqual([call.args[1] for call in calls], [expected] * 4)
                 self.assertEqual(
-                    backend["UNSLOTH_MIMIR_EXECUTABLE"], str(expected / "target/debug/mimir")
+                    [call.args[0] for call in calls[1:]],
+                    [
+                        [sys.executable, "plugins/build.py", slug, "--output", str(root / slug)]
+                        for slug in self.plugins
+                    ],
+                )
+                self.assertEqual(
+                    backend["UNSLOTH_MIMIR_EXECUTABLE"],
+                    str(expected / "target/debug" / self.executable),
                 )
 
     def test_target_paths_and_profile_settings(self):
@@ -66,89 +81,108 @@ class MimirDevTests(unittest.TestCase):
             os.environ["CARGO_TARGET_DIR"] = path
             for release in (False, True):
                 with self.subTest(path = path, release = release):
-                    (cargo, plugin), backend = self.launch(*(["--release"] if release else []))
+                    (cargo, *plugins), backend = self.launch(*(["--release"] if release else []))
                     profile = "release" if release else "debug"
                     self.assertEqual(
-                        backend["UNSLOTH_MIMIR_EXECUTABLE"], str(target / profile / "mimir")
+                        backend["UNSLOTH_MIMIR_EXECUTABLE"], str(target / profile / self.executable)
                     )
                     self.assertEqual(
-                        backend["UNSLOTH_MIMIR_PLUGIN_PACKAGE"],
-                        str(self.bundled / "target/studio-frontend-package"),
+                        backend["UNSLOTH_MIMIR_PLUGINS"],
+                        str(self.bundled / "target/studio-plugins"),
                     )
-                    self.assertNotIn("CARGO_TARGET_DIR", plugin.kwargs["env"])
+                    self.assertIsNone(cargo.kwargs.get("env"))
+                    self.assertEqual(os.environ["CARGO_TARGET_DIR"], path)
+                    for plugin in plugins:
+                        self.assertNotIn("CARGO_TARGET_DIR", plugin.kwargs["env"])
                     argv = cargo.args[0]
                     self.assertEqual("--release" in argv, release)
                     self.assertNotIn("--config", argv)
 
-    def test_watch_ignores_target_and_reuses_dev_build(self):
+    def test_windows_binary_suffix(self):
+        with patch.object(sys, "platform", "win32"):
+            _, backend = self.launch("--release")
+        self.assertEqual(
+            backend["UNSLOTH_MIMIR_EXECUTABLE"], str(self.bundled / "target/release/mimir.exe")
+        )
+
+    def test_incomplete_checkout_does_not_build_or_launch(self):
+        with (
+            patch.object(sys, "argv", ["mimir_dev.py", "--mimir", str(self.root)]),
+            patch.object(dev, "run") as build,
+            patch.object(subprocess, "Popen") as backend,
+            self.assertRaisesRegex(SystemExit, "plugins/build.py"),
+        ):
+            dev.main()
+        build.assert_not_called()
+        backend.assert_not_called()
+
+    def test_plugin_failure_names_the_package_and_prevents_startup(self):
+        with (
+            patch.object(sys, "argv", ["mimir_dev.py"]),
+            patch.object(
+                subprocess,
+                "run",
+                side_effect = [Mock(returncode = 0)] * 3 + [Mock(returncode = 1)],
+            ),
+            patch.object(subprocess, "Popen") as backend,
+            self.assertRaisesRegex(SystemExit, "studio-sandbox-terminal"),
+        ):
+            dev.main()
+        backend.assert_not_called()
+
+    def test_watch_prunes_default_and_custom_targets_before_descending(self):
         os.environ["CARGO_TARGET_DIR"] = "crates/cache"
-        artifact = self.bundled / "crates/cache/output.json"
-        artifact.parent.mkdir(parents = True)
-        source = self.bundled / "crates/lib.rs"
         before = dev.snapshot(self.bundled)
-        artifact.touch()
-        self.assertEqual(dev.snapshot(self.bundled), before)
+        targets = {self.bundled / "crates/cache", self.bundled / "plugins/git-workspace/target"}
+        for target in targets:
+            target.mkdir(parents = True)
+            (target / "output.json").touch()
+        with patch.object(os, "scandir", wraps = os.scandir) as scan:
+            self.assertEqual(dev.snapshot(self.bundled), before)
+        self.assertTrue(scan.called)
+        self.assertTrue(targets.isdisjoint(Path(call.args[0]) for call in scan.call_args_list))
+
+    def test_watch_rebuilds_every_plugin_for_an_older_source_deletion(self):
+        source = self.bundled / "plugins/git-workspace/lib.rs"
+        source.parent.mkdir()
         for release in (False, True):
             with self.subTest(release = release):
-                source.unlink(missing_ok = True)
+                source.touch()
+                os.utime(source, (1, 1))
                 backend = Mock()
                 backend.poll.side_effect = [None, 0]
                 with (
-                    patch.object(dev.time, "sleep", side_effect = lambda _: source.touch()),
+                    patch.object(
+                        dev.time, "sleep", side_effect = lambda _: source.unlink(missing_ok = True)
+                    ),
                     patch.object(dev, "run") as run,
                     patch.object(dev, "restart_runtime") as restart,
                 ):
                     dev.watch(self.bundled, release, backend, "http://localhost")
-                self.assertEqual(run.call_count, 2)
-                argv = run.call_args_list[0].args[0]
-                self.assertEqual("--release" in argv, release)
-                self.assertNotIn("--config", argv)
+                cargo, *plugins = run.call_args_list
+                self.assertEqual("--release" in cargo.args[0], release)
+                self.assertEqual([call.args[0][2] for call in plugins], list(self.plugins))
                 restart.assert_called_once_with("http://localhost")
 
-    def test_pin_refuses_bundled_source_without_touching_lock(self):
-        original = self.lock.read_bytes()
+    def test_watch_keeps_the_running_runtime_after_a_failed_build(self):
+        backend = Mock()
+        backend.poll.side_effect = [None, 0]
         with (
-            patch.object(sys, "argv", ["mimir_dev.py", "--pin"]),
-            patch.object(dev, "build") as build,
+            patch.object(dev.time, "sleep"),
+            patch.object(dev, "snapshot", side_effect = [0, 1, 1]),
+            patch.object(dev, "build", side_effect = dev.DevError("build failed")) as build,
+            patch.object(dev, "restart_runtime") as restart,
         ):
-            with self.assertRaisesRegex(SystemExit, "standalone Mimir checkout"):
-                dev.main()
-        build.assert_not_called()
-        self.assertEqual(self.lock.read_bytes(), original)
+            dev.watch(self.bundled, False, backend, "http://localhost")
+        build.assert_called_once_with(self.bundled, False)
+        restart.assert_not_called()
+        backend.terminate.assert_not_called()
 
-    def test_pin_standalone_checkout(self):
-        def git(*args):
-            return subprocess.check_output(["git", *args], cwd = self.external, text = True).strip()
-
-        git("init", "--quiet")
-        git("add", ".")
-        git(
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-qm",
-            "snapshot",
-        )
-        git("update-ref", "refs/remotes/origin/main", "HEAD")
-        package = self.external / "target/package"
-        package.mkdir(parents = True)
-        (package / "plugin.wasm").write_bytes(b"fixture")
-        output = dev.output
-
-        def command(argv, cwd):
-            return "rustc fixture" if argv[0] == "rustc" else output(argv, cwd)
-
-        with (
-            patch.object(dev, "build", return_value = (None, package)),
-            patch.object(dev, "output", command),
-        ):
-            dev.pin(self.external)
-        lock = json.loads(self.lock.read_text())
-        self.assertEqual(
-            lock["mimir"], {"repository": "wasimysaid/mimir", "revision": git("rev-parse", "HEAD")}
-        )
-        self.assertEqual(
-            lock["frontend"]["artifacts"]["plugin.wasm"], hashlib.sha256(b"fixture").hexdigest()
-        )
+    def test_watch_uses_selected_backend_port_and_checkout(self):
+        with patch.object(dev, "watch") as watch:
+            self.launch("--watch", "--port", "9876", "--mimir", str(self.external), "--release")
+        self.assertEqual(watch.call_count, 1)
+        source, release, _, address = watch.call_args.args
+        self.assertEqual(source, self.external)
+        self.assertTrue(release)
+        self.assertEqual(address, "http://127.0.0.1:9876")
