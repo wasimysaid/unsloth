@@ -325,7 +325,8 @@ async def test_draft_uses_the_conversation_model_and_unique_git_operations(codin
 
 
 @pytest.mark.asyncio
-async def test_client_disconnect_cancels_the_model_request(coding_app, monkeypatch):
+@pytest.mark.parametrize("disconnect", [True, False], ids = ["client", "server"])
+async def test_cancelling_a_commit_draft_stops_the_model(coding_app, monkeypatch, disconnect):
     app, headers = coding_app
     app.state.coding_runtime = native({}, [])
     started, cancelled = asyncio.Event(), asyncio.Event()
@@ -351,6 +352,8 @@ async def test_client_disconnect_cancels_the_model_request(coding_app, monkeypat
         if not delivered:
             delivered = True
             return {"type": "http.request", "body": body, "more_body": False}
+        if not disconnect:
+            await asyncio.Event().wait()
         await started.wait()
         return {"type": "http.disconnect"}
 
@@ -374,7 +377,16 @@ async def test_client_disconnect_cancels_the_model_request(coding_app, monkeypat
         "headers": [(name.lower().encode(), value.encode()) for name, value in headers.items()]
         + [(b"content-type", b"application/json")],
     }
-    await asyncio.wait_for(app(scope, receive, send), timeout = 5)
-
+    handler = asyncio.create_task(app(scope, receive, send))
+    if disconnect:
+        await asyncio.wait_for(handler, timeout = 5)
+        assert sent[0]["status"] == 499
+    else:
+        try:
+            await asyncio.wait_for(started.wait(), timeout = 5)
+        finally:
+            handler.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(handler, timeout = 5)
+        assert not sent
     assert cancelled.is_set()
-    assert sent[0]["status"] == 499

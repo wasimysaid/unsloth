@@ -1808,7 +1808,10 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
 
     from core import coding_commit_message as commit
     from core.coding_runtime import _studio_origin
-    from routes.inference import _await_disconnect_then_cancel_task
+    from routes.inference import (
+        _await_disconnect_then_cancel_task,
+        _stop_local_disconnect_cancel_watcher,
+    )
 
     state = await _command(request, "state", {"conversation_id": conversation_id})
     serving = runtime_for(request.app).local_serving
@@ -1840,17 +1843,16 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
             raise HTTPException(502, "Git returned an unreadable result. Try again.") from None
 
     complete = functools.partial(commit.complete, _studio_origin(request), serving.key, model)
-    draft = asyncio.ensure_future(commit.write(git, complete, body.comparison))
+    draft = asyncio.create_task(commit.write(git, complete, body.comparison))
     # Closing the model request on disconnect makes Studio cancel its generation.
     watcher = asyncio.create_task(_await_disconnect_then_cancel_task(request, draft))
     try:
-        return await draft
-    except asyncio.CancelledError:
-        if asyncio.current_task().cancelling():
-            raise
-        return Response(status_code = 499)
+        # A disconnect cancels only the draft. Cancelling this handler must
+        # still propagate through gather to the draft and back to the server.
+        await asyncio.gather(draft, return_exceptions = True)
+        return Response(status_code = 499) if draft.cancelled() else draft.result()
     finally:
-        watcher.cancel()
+        await _stop_local_disconnect_cancel_watcher(watcher)
 
 
 @_interactive.get("/conversations/{conversation_id}/commands/{operation_id}")
