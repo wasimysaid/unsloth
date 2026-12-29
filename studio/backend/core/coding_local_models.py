@@ -247,6 +247,10 @@ async def local_load_request(
     else:
         override = config.model_dump(exclude_none = True)
     launch = model_override_load_kwargs(override, is_gguf = row.model_format == "gguf")
+    # Code's run settings include NPU controls that ordinary auto-switches don't replay.
+    for key in ("npu_power_mode", "npu_prefill_chunk_len", "npu_img_pre_resize"):
+        if override.get(key) is not None:
+            launch[key] = override[key]
     if config is not None:
         # Explicit settings own the whole load, including defaults that clear a previous launch.
         launch.setdefault("llama_extra_args", [])

@@ -333,14 +333,13 @@ async def test_browser_reload_keeps_active_chat_and_coding_requests(
 
 
 @pytest.mark.asyncio
-async def test_explicit_npu_settings_use_shared_override_mapping(selected):
+@pytest.mark.parametrize("saved", [False, True])
+async def test_code_preserves_explicit_and_saved_npu_settings(monkeypatch, selected, saved):
+    npu = {"npu_power_mode": "performance", "npu_prefill_chunk_len": 256, "npu_img_pre_resize": 0}
+    monkeypatch.setattr(settings, "resolve_override_for_load", lambda *_: ("saved", npu))
     request = await local.local_load_request(
         local.local_choice(selected)["id"],
-        config = ModelLoadConfig(
-            npu_power_mode = "performance",
-            npu_prefill_chunk_len = 256,
-            npu_img_pre_resize = 0,
-        ),
+        config = None if saved else ModelLoadConfig(**npu),
     )
     assert request.npu_power_mode == "performance"
     assert request.npu_prefill_chunk_len == 256 and request.npu_img_pre_resize == 0
