@@ -16,9 +16,12 @@ from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
+from pydantic import TypeAdapter, ValidationError
+
 logger = logging.getLogger(__name__)
 
 from models.providers import (
+    ContextWindows,
     ProviderReasoningConfig,
     normalize_auto_compact_percent_by_model,
     normalize_provider_extra_headers,
@@ -30,6 +33,7 @@ from utils.paths import studio_db_path, ensure_dir
 _schema_lock = threading.Lock()
 _schema_ready: set[Path] = set()
 _UNSET = object()
+_CONTEXT_WINDOWS = TypeAdapter(ContextWindows)
 
 _LEGACY_CUSTOM_PRESET_TYPES = {
     "custom": "custom",
@@ -431,7 +435,11 @@ def delete_provider(id: str, *, connection: sqlite3.Connection | None = None) ->
 
 def _row_to_provider(row: sqlite3.Row) -> dict:
     data = dict(row)
-    data["context_windows"] = json.loads(data.pop("context_windows_json", None) or "{}")
+    raw_windows = data.pop("context_windows_json", None)
+    try:
+        data["context_windows"] = _CONTEXT_WINDOWS.validate_json(raw_windows) if raw_windows else {}
+    except ValidationError:
+        data["context_windows"] = {}
     data["reasoning_config"] = _decode_reasoning_config(data.pop("reasoning_config_json", None))
     data["extra_headers"] = _decode_extra_headers(data.pop("extra_headers_json", None))
     data["auto_compact_percent_by_model"] = _decode_auto_compact_by_model(

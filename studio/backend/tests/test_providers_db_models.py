@@ -48,6 +48,25 @@ def test_create_and_list_provider_models(isolated_providers_db: Path):
     assert listed[0]["models"] == ["llama3.2", "qwen2.5"]
 
 
+@pytest.mark.parametrize("old_value", [None, "{", "[]", '{"a": -1}', '{"a": true}'])
+def test_missing_or_invalid_context_does_not_hide_existing_connections(
+    isolated_providers_db: Path, old_value
+):
+    providers_db.create_provider(
+        id = "existing",
+        provider_type = "custom",
+        display_name = "Existing server",
+        base_url = "http://localhost:9000/v1",
+        models = ["a"],
+    )
+    with sqlite3.connect(isolated_providers_db) as conn:
+        conn.execute("UPDATE llm_providers SET context_windows_json = ?", (old_value,))
+    [saved] = providers_db.list_providers()
+    assert saved["models"] == ["a"] and saved["context_windows"] == {}
+    assert providers_db.update_provider(id = "existing", context_windows = {"a": 8192})
+    assert providers_db.get_provider("existing")["context_windows"] == {"a": 8192}
+
+
 def test_update_provider_models(isolated_providers_db: Path):
     providers_db.create_provider(
         id = "vllm1",
