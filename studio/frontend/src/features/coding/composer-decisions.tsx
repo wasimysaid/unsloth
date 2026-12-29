@@ -12,7 +12,7 @@ import type { ComposerDecision } from "./workspace-model";
 type DecisionKind = ComposerDecision["kind"];
 
 /** Where a decision may render besides the top of the composer shell. */
-export interface DecisionSlots {
+interface DecisionSlots {
   /** The input line, in place of the prompt (only for `ownsInput`). */
   input: HTMLElement | null;
   /** Beside Stop, in place of Send (only for `ownsInput`). */
@@ -38,7 +38,7 @@ export interface DecisionView<K extends DecisionKind> {
 }
 
 /** One entry per composer decision kind. An entry lives in its feature's file. */
-export const composerDecisions: { [K in DecisionKind]: DecisionView<K> } = {
+const composerDecisions: { [K in DecisionKind]: DecisionView<K> } = {
   approval: approvalDecision,
   question: questionDecision,
   plan: planDecision,

@@ -111,9 +111,8 @@ export function CodingSidebar({
     ],
   );
   // The harness titles a chat from its first saved prompt; read the list again once a chat it has not titled saves something.
-  const activity = { ...summaries, ...live.activity };
   const untitledSaved = state.conversations.some((chat) => {
-    const saved = activity[chat.id]?.updatedAt ?? null;
+    const saved = (live.activity[chat.id] ?? summaries[chat.id])?.updatedAt ?? null;
     return !chat.title && saved !== null && saved !== chat.updated_at;
   });
   useEffect(() => {

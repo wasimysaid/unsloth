@@ -380,7 +380,6 @@ export interface PlanStep extends PlanStage {
 export interface Plan {
   id: string;
   title: string;
-  markdown: string;
   status: PlanStatus;
   /** The harness's number for the current text; null when it sends none. */
   version: number | null;
@@ -435,7 +434,6 @@ export function toPlan(
   return {
     id: plan.id,
     title: plainTitle(plan.name),
-    markdown: plan.markdown,
     status,
     version,
     steps:
@@ -878,7 +876,7 @@ export type PanelTab =
   | { kind: "agents" }
   | { kind: "plan" }
   | { kind: "activity" }
-  | { kind: "browser"; url: string | null };
+  | { kind: "browser" };
 export type PanelTabKind = PanelTab["kind"];
 
 /** One tab per file, agent attempt, and singleton view; New tabs are distinct. */
@@ -898,7 +896,6 @@ export function panelTabId(tab: PanelTab): string {
 // The whole workspace
 
 export interface WorkspaceSources {
-  conversationId: string;
   run: CodingRunState;
   children: readonly ChildAttempt[];
   git: GitSummary | null;
@@ -908,7 +905,6 @@ export interface WorkspaceSources {
 export interface CodingWorkspaceView {
   status: ChatStatus;
   pill: StatusPill;
-  strips: DockStrip[];
   decision: ComposerDecision | null;
   goal: Goal | null;
   plan: Plan | null;
@@ -999,7 +995,6 @@ export function deriveWorkspace(
   return {
     status,
     pill,
-    strips: dockStrips(state),
     decision: composerDecision(state),
     goal,
     plan: toPlan(state),

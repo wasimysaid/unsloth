@@ -8,7 +8,7 @@ import type { CodingRun, CodingRunState } from "./run-session";
 import { type DockStrip, dockStrips } from "./workspace-model";
 
 type StripKind = DockStrip["kind"];
-export interface StripProps<K extends StripKind> {
+interface StripProps<K extends StripKind> {
   strip: Extract<DockStrip, { kind: K }>;
   state: CodingRunState;
   run: CodingRun;

@@ -1288,12 +1288,10 @@ export function StatusCardView({
 
 /** The workspace's state, top-right of the transcript. */
 export function StatusCard({
-  conversationId,
   state,
   run,
   roomy,
 }: {
-  conversationId: string;
   state: CodingRunState;
   run: CodingRun;
   /** Whether the card fits beside the column; when it does not, it opens only on request, over it. */
@@ -1321,7 +1319,6 @@ export function StatusCard({
     Boolean(state.native?.active_request),
   );
   const view = deriveWorkspace({
-    conversationId,
     run: state,
     children: children.attempts,
     git: panel.git,

@@ -182,7 +182,6 @@ function Card({
   background?: BackgroundView;
 }) {
   const view = deriveWorkspace({
-    conversationId: "chat",
     run: state,
     children,
     git,

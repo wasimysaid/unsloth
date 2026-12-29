@@ -558,7 +558,6 @@ test("the open chat reports its plan step or current task while it runs", () => 
     const run = runState({}, { todos: todos[0] ?? null, ...native });
     return openChatActivity(
       deriveWorkspace({
-        conversationId: "chat",
         run,
         children: [],
         git: null,
@@ -685,7 +684,6 @@ test("a subagent's pending approval in the open chat waits on its row and bubble
   );
   const reported = openChatActivity(
     deriveWorkspace({
-      conversationId: "a",
       run,
       children: [childAttempt("runner", { profile: "Test runner" })],
       git: null,
@@ -815,7 +813,6 @@ test("a goal the harness paused needs the person in the list and in the open cha
   );
   const paused = (cause: string) =>
     deriveWorkspace({
-      conversationId: "open",
       run: runState({}, {
         goal: {
           id: "g", revision: 1, objective: "Ship it", done_when: [], phase: "paused", cause,
@@ -845,7 +842,6 @@ test("the open chat orders by the time its own state carries", () => {
     info: { id: "open", cwd: null, updated_at: "1970-01-01T00:00:05Z" },
   });
   const view = deriveWorkspace({
-    conversationId: "open",
     run: state,
     children: [],
     git: null,

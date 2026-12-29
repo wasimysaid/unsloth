@@ -148,7 +148,6 @@ function render(
   } = {},
 ) {
   const view = workspaceModel.deriveWorkspace({
-    conversationId: "chat",
     run: state,
     children: options.children ?? [],
     git:

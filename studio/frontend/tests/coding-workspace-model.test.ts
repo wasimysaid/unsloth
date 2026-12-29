@@ -30,7 +30,6 @@ import { childAttempt, runState, todoList } from "./helpers/coding-fixtures.ts";
 
 function workspace(sources: Partial<WorkspaceSources> = {}) {
   return deriveWorkspace({
-    conversationId: "chat",
     run: runState(),
     children: [],
     git: null,
@@ -390,30 +389,30 @@ test("a subagent with a pending request reads as waiting and needs the user", ()
 test("a plan awaiting review is a composer decision and a ready strip; a plan being built is a building strip", () => {
   // A plan saved by an earlier session reads as one awaiting review.
   for (const status of ["review_pending", "saved_stopped"] as const) {
-    const view = workspace({ run: runState({}, { plan: plan(status) }) });
+    const run = runState({}, { plan: plan(status) });
+    const view = workspace({ run });
     assert.equal(view.decision?.kind, "plan", status);
     assert.equal(view.plan?.status, "ready", status);
     assert.deepEqual(
-      view.strips.map((strip) => strip.kind === "plan" && strip.plan.status),
+      dockStrips(run).map((strip) => strip.kind === "plan" && strip.plan.status),
       ["ready"],
       status,
     );
   }
   for (const status of ["accepted", "implementing"] as const) {
-    const view = workspace({ run: runState({}, { plan: plan(status) }) });
+    const run = runState({}, { plan: plan(status) });
+    const view = workspace({ run });
     assert.equal(view.decision, null, status);
     assert.deepEqual(
-      view.strips.map((strip) => strip.kind === "plan" && strip.plan.status),
+      dockStrips(run).map((strip) => strip.kind === "plan" && strip.plan.status),
       ["building"],
       status,
     );
   }
   for (const status of ["completed", "abandoned"] as const)
-    assert.deepEqual(workspace({ run: runState({}, { plan: plan(status) }) }).strips, []);
-  const reading = workspace({
-    run: runState({ viewingEarlier: true }, { plan: plan("implementing") }),
-  });
-  assert.deepEqual(reading.strips, []);
+    assert.deepEqual(dockStrips(runState({}, { plan: plan(status) })), []);
+  const reading = runState({ viewingEarlier: true }, { plan: plan("implementing") });
+  assert.deepEqual(dockStrips(reading), []);
 });
 
 const stagedPlan = (
@@ -504,12 +503,11 @@ test("while the plan is built, its steps tick off from the task list", () => {
 });
 
 test("a blocked goal waits on the user with its reason and no invented fix", () => {
-  const view = workspace({
-    run: runState(
-      {},
-      { goal: goal({ phase: "blocked", reason: "Needs a token" }) },
-    ),
-  });
+  const run = runState(
+    {},
+    { goal: goal({ phase: "blocked", reason: "Needs a token" }) },
+  );
+  const view = workspace({ run });
   assert.deepEqual(view.pill, {
     kind: "goal_blocked",
     reason: "Needs a token",
@@ -522,7 +520,7 @@ test("a blocked goal waits on the user with its reason and no invented fix", () 
   }
   assert.equal(view.goal?.maxTurns, null);
   assert.deepEqual(
-    view.strips.map((strip) => strip.kind),
+    dockStrips(run).map((strip) => strip.kind),
     ["goal"],
   );
 });

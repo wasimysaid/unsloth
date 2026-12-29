@@ -23,7 +23,6 @@ function Bridge({
     run.childView.getSnapshot,
   );
   const view = deriveWorkspace({
-    conversationId,
     run: state,
     children: children.attempts,
     git: panel.git,

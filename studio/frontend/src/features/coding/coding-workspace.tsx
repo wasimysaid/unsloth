@@ -76,10 +76,7 @@ function tabTarget(tab: BrowserTab): PanelTab {
     return codingSurface(entry.key) ?? { kind: "new", id: tab.id };
   if (entry.kind === "newtab" && !isWebStart(entry))
     return { kind: "new", id: tab.id };
-  return {
-    kind: "browser",
-    url: entry.kind === "web" ? (tab.displayUrl ?? entry.url) : null,
-  };
+  return { kind: "browser" };
 }
 
 const paneTestIds: Partial<Record<PanelTabKind, string>> = {
@@ -132,9 +129,13 @@ export function CodingWorkspace({
       return Boolean(state?.native?.active_request || (state && activityCalls(state.rows).running.length));
     },
   );
-  const agentsRunning = childState?.attempts.some(
-    (child) => !child.historical && !terminalChild(child),
-  ) ?? false;
+  const liveAgents = useMemo(
+    () => childState?.attempts.filter(
+      (child) => !child.historical && !terminalChild(child),
+    ) ?? [],
+    [childState?.attempts],
+  );
+  const agentsRunning = liveAgents.length > 0;
   const [files] = useState(() =>
     project ? createProjectFiles(project, projectFilesApi) : null,
   );
@@ -368,20 +369,16 @@ export function CodingWorkspace({
   // biome-ignore lint/correctness/useExhaustiveDependencies: New attempts are the trigger.
   useEffect(() => {
     if (!childState?.connected) return;
-    const live = childState.attempts.filter(
-      (child) => !child.historical && !terminalChild(child),
-    );
     // Work already running when the chat opened is not newly started.
     if (!knownAgents.current) {
       knownAgents.current = new Set(childState.attempts.map(childKey));
       return;
     }
-    const started = live.filter(
+    const first = liveAgents.find(
       (child) => !knownAgents.current?.has(childKey(child)),
     );
     for (const child of childState.attempts)
       knownAgents.current.add(childKey(child));
-    const first = started[0];
     if (openAgents && first)
       open({
         kind: "agent",
@@ -406,11 +403,9 @@ export function CodingWorkspace({
               if (tab.kind === "file" && tab.path) return <ProjectFileIcon path={tab.path} />;
               const running =
                 tab.kind === "agent"
-                  ? childState?.attempts.some((child) =>
-                      sameChild(child, tab.child) && !child.historical && !terminalChild(child),
-                    )
+                  ? liveAgents.some((child) => sameChild(child, tab.child))
                   : tab.kind === "agents" ? agentsRunning : tab.kind === "activity" && host.activityRunning;
-              return <SurfaceTabGlyph icon={tabIcon(tab.kind)} surface={key} running={Boolean(running)} />;
+              return <SurfaceTabGlyph icon={tabIcon(tab.kind)} surface={key} running={running} />;
             },
             render: (key, active) => {
               const tab = codingSurface(key);

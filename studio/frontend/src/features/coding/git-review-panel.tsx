@@ -24,11 +24,8 @@ import {
 } from "lucide-react";
 import {
   type ReactNode,
-  useCallback,
   useEffect,
   useId,
-  useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -105,7 +102,7 @@ export interface GitSource {
 }
 
 /** One comparison's changed files: the host's listing for the default, else read here while `active`. */
-export function useGitChanges(
+function useGitChanges(
   git: GitSource,
   comparison: GitComparison,
   active: boolean,

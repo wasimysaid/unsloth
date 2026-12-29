@@ -224,7 +224,7 @@ function StatusNotices({
   );
 }
 
-export interface CodingLanding {
+interface CodingLanding {
   provider?: string;
   /** Folder chip above the composer. */
   project: React.ReactNode;
@@ -613,7 +613,6 @@ export function CodingSurface({
                     : "pointer-events-none relative z-10 mx-5 mt-1 flex h-8.5 shrink-0 items-start justify-end"}
                 >
                   <StatusCard
-                    conversationId={conversationId}
                     state={state}
                     run={run}
                     roomy={roomy}
