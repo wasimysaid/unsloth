@@ -442,18 +442,32 @@ function useTabTitle() {
 function NewTabContextMenu({ children }: { children: ReactNode }) {
   const workspace = useContext(WorkspacePanelContext);
   const t = useT();
-  const newTabShortcut = useShortcutLabel("newBrowserTab");
   const reopenShortcut = useShortcutLabel("reopenBrowserTab");
   const canReopen = useBrowserStore((state) => state.closed.some((item) => item.tab.chat === state.chat));
+  const toAddress = useRef(false);
   return (
     <ContextMenu>
       <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
-      <ContextMenuContent className="unsloth-plus-menu sidebar-row-menu sidebar-menu w-52" data-new-tab-menu="" data-pill-menu="">
+      <ContextMenuContent
+        className="unsloth-plus-menu sidebar-row-menu sidebar-menu w-52"
+        data-new-tab-menu=""
+        data-pill-menu=""
+        onCloseAutoFocus={(event) => {
+          if (!toAddress.current) return;
+          toAddress.current = false;
+          event.preventDefault();
+          useBrowserStore.getState().focusAddress();
+        }}
+      >
         {workspace ? workspace.menu(true) : <SurfaceContextItem id="side" />}
-        <ContextMenuItem onSelect={() => workspace ? useBrowserStore.getState().openBrowser() : useBrowserStore.getState().newTab()}>
+        <ContextMenuItem
+          onSelect={() => {
+            toAddress.current = true;
+            useBrowserStore.getState().openBrowser(true);
+          }}
+        >
           <HugeiconsIcon icon={InternetIcon} strokeWidth={1.75} className="size-icon" />
           {t("browser.title")}
-          {!workspace && newTabShortcut ? <ContextMenuShortcut className="text-ui-11">{newTabShortcut}</ContextMenuShortcut> : null}
         </ContextMenuItem>
         {workspace ? null : (
           <>
@@ -731,6 +745,7 @@ function TabStrip({
   const { activateTab, closeTab, newTab, closePanel, setFullView } =
     useBrowserStore.getState();
   const fullViewShortcut = useShortcutLabel("toggleBrowserFullView");
+  const newTabShortcut = useShortcutLabel("newBrowserTab");
   useShortcut(
     "toggleBrowserFullView",
     (event) => {
@@ -843,7 +858,7 @@ function TabStrip({
         })}
       </div>
       <NewTabContextMenu>
-        <IconButton label={t("browser.newTab")} onClick={newTab} className={cn(STRIP_BUTTON, "me-1")}>
+        <IconButton label={t("browser.newTab")} shortcut={newTabShortcut} onClick={newTab} className={cn(STRIP_BUTTON, "me-1")}>
           <HugeiconsIcon icon={PlusSignIcon} strokeWidth={1.75} className="size-[calc(var(--icon-size)*1.1)]" />
         </IconButton>
       </NewTabContextMenu>
@@ -1422,7 +1437,7 @@ function tabDownload(tab: BrowserTab | undefined): BrowserDownload | undefined {
   if (!tab) return undefined;
   const entry = currentEntry(tab);
   if (entry.kind === "file") {
-    const blob = browserFile(entry.fileId);
+    const blob = entry.deleted ? undefined : browserFile(entry.fileId);
     return blob
       ? { blob, name: entry.name, contentType: entry.contentType, url: null }
       : undefined;

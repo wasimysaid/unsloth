@@ -101,6 +101,7 @@ export {
   type Preset,
 } from "./chat-settings-sheet";
 export {
+  latestModelPick,
   syncKeepModelsLoaded,
   useChatRuntimeStore,
 } from "./stores/chat-runtime-store";
@@ -211,6 +212,7 @@ export {
   type ForkBoundaryState,
 } from "./stores/fork-boundary-store";
 export { rewindChatThread } from "./api/rewind-api";
+export { rereadProject } from "./stores/files-project-store";
 export {
   type RewindDialogRequest,
   useRewindDialogStore,
@@ -369,6 +371,7 @@ export {
   cancelPreStreamRunForThreadIds,
   findPreStreamRunReservation,
   hasPreStreamRunReservation,
+  ownsLocalPick,
   preStreamRunThreadIdsForAdapter,
   preStreamRunThreadIdsForRuntime,
   releasePreStreamRunForThreadIds,
@@ -483,6 +486,7 @@ export {
   truncateAttachmentPreviewText,
 } from "./attachment-content";
 export { normalizeChatImage } from "./image-normalize";
+export { composerPhoto } from "./photo-edit";
 export {
   ATTACHMENT_KIND_ICON_CLASS,
   ATTACHMENT_KIND_ICONS,
