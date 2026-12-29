@@ -15,6 +15,7 @@ import {
 } from "../src/features/coding/input.ts";
 import * as mentionMenu from "../src/features/coding/mention-menu.ts";
 import * as pendingSubmission from "../src/features/coding/pending-submission.ts";
+import { BROWSER_ACCOUNT_KEY } from "../src/lib/account-transition.ts";
 import * as runRuntime from "../src/features/coding/run-runtime.ts";
 import * as runSession from "../src/features/coding/run-session.ts";
 import {
@@ -684,6 +685,23 @@ function deferredImages(): PendingImageStore & {
   };
   return store;
 }
+
+test("an account switch during an image write cannot restore the old owner's pending message", async () => {
+  const images = deferredImages();
+  const h = await harness({ images });
+  const sending = h.run.send("Owner draft", {
+    images: [{ mime_type: "image/png", data: btoa("owner-image") }],
+  });
+  await until(() => images.started);
+  h.storage.setItem(BROWSER_ACCOUNT_KEY, "account:other:member");
+  images.release();
+  assert.equal(await sending, false);
+  assert.deepEqual(h.calls, []);
+  const key = pendingSubmissionStorageKey("conversation");
+  assert.equal(h.storage.getItem(key), null);
+  assert.equal(await images.get(key), null);
+  h.run.detach();
+});
 
 for (const change of ["detach", "reconnect", "owner loss"] as const) {
   test(`${change} while image bytes are being persisted sends nothing and keeps the input`, async () => {

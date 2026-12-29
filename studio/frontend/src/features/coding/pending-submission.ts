@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import {
+  accountTransitionPending,
+  browserAccountKey,
+  BROWSER_ACCOUNT_FENCE_KEY,
+  CODING_IMAGES_DATABASE,
+} from "../../lib/account-transition.ts";
 import { sha256Hex } from "../../lib/sha256.ts";
 import type { CodingImage, CodingInput } from "./input.ts";
 
@@ -51,10 +57,14 @@ const unavailableImageStore: PendingImageStore = {
 function indexedDbImageStore(): PendingImageStore {
   const open = () =>
     new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("unsloth-coding-pending-images", 1);
+      const request = indexedDB.open(CODING_IMAGES_DATABASE, 1);
       request.onupgradeneeded = () =>
         request.result.createObjectStore("submissions");
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     });
   async function transact<T>(
@@ -123,6 +133,14 @@ export const pendingImageCount = (pending: PendingSubmission | CodingInput) =>
   pending.images?.length ??
   ("image_manifest" in pending ? (pending.image_manifest?.length ?? 0) : 0);
 
+function ownerStorageActive(storage: SubmissionStorage): boolean {
+  return (
+    !accountTransitionPending() &&
+    !storage.getItem(BROWSER_ACCOUNT_FENCE_KEY) &&
+    browserAccountKey(storage) === "owner"
+  );
+}
+
 /** Only delivery metadata, never history. Storage failure must prevent HTTP send.
  * The small record (text, exact mention identities, image digests) is written
  * and read back synchronously; image bytes are written first to the image store. */
@@ -189,6 +207,7 @@ export function pendingSubmissionStore(
       };
     },
     async save(pending: PendingSubmission) {
+      const target = storage();
       const bytes = pending.images;
       const record = {
         key: pending.key,
@@ -198,6 +217,7 @@ export function pendingSubmissionStore(
       let manifest: ImageManifestEntry[] | undefined;
       if (bytes?.length) {
         manifest = await imageManifest(bytes);
+        if (!ownerStorageActive(target)) throw new Error("The browser account changed.");
         try {
           await images().put(name, { key: pending.key, images: bytes });
         } catch {
@@ -206,7 +226,13 @@ export function pendingSubmissionStore(
           );
         }
       }
-      const target = storage();
+      // Another tab can switch accounts while IndexedDB is writing. Don't
+      // recreate either part of this submission after the account cleanup.
+      if (!ownerStorageActive(target)) {
+        if (manifest && (await images().get(name))?.key === pending.key)
+          await images().delete(name);
+        throw new Error("The browser account changed.");
+      }
       const value = JSON.stringify({
         version: 2,
         conversation_id: id,
