@@ -131,6 +131,8 @@ def test_model_access_does_not_probe_network_paths(account_client, monkeypatch):
 def test_code_eligibility_does_not_launch_mimir_or_depend_on_other_accounts(
     account_client, monkeypatch
 ):
+    import asyncio
+    import shutil
     from auth.authentication import create_access_token
 
     client, _, _ = account_client
@@ -138,6 +140,21 @@ def test_code_eligibility_does_not_launch_mimir_or_depend_on_other_accounts(
     monkeypatch.delenv("UNSLOTH_MIMIR_EXECUTABLE", raising = False)
     monkeypatch.setenv("PATH", "")
     assert client.get("/api/auth/account", headers = headers).json()["coding_enabled"] is False
+
+    lookups = []
+
+    def find_mimir(name):
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        lookups.append((name, loop))
+        return "/opt/bin/mimir"
+
+    monkeypatch.setattr(shutil, "which", find_mimir)
+    assert client.get("/api/auth/account", headers = headers).json()["coding_enabled"] is True
     # Setup is checked only when opening Code, so a stale path can still show repair guidance.
     monkeypatch.setenv("UNSLOTH_MIMIR_EXECUTABLE", "/missing/mimir")
     assert client.get("/api/auth/account", headers = headers).json()["coding_enabled"] is True
+    # Only the unconfigured owner searches PATH, off the server's event loop.
+    assert lookups == [("mimir", None)]
