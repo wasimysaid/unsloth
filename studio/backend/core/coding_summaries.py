@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -30,8 +30,8 @@ class _Child(_Wire):
 
 class _Wait(_Wire):
     kind: Literal[_WAIT_KINDS]
-    source: Annotated[_Main | _Child, Field(discriminator = "kind")]
-    request_id: str | None = None
+    source: Annotated[Union[_Main, _Child], Field(discriminator = "kind")]
+    request_id: Optional[str] = None
 
     @model_validator(mode = "after")
     def _answerable(self):
@@ -41,25 +41,25 @@ class _Wait(_Wire):
 
 
 class _Todos(_Wire):
-    in_progress: str | None = None
+    in_progress: Optional[str] = None
 
 
 class _Attempt(_Wire):
     handle: str = Field(min_length = 1)
     attempt: int = Field(ge = 1)
-    label: str | None = None
-    profile: str | None = None
-    activity: str | None = None
+    label: Optional[str] = None
+    profile: Optional[str] = None
+    activity: Optional[str] = None
 
 
 class _Summary(_Wire):
     """The fields the chat list reads; the wire's others are left out."""
 
     conversation_id: str = Field(min_length = 1)
-    updated_at: str | None = None
+    updated_at: Optional[str] = None
     running: bool
     waiting: list[_Wait]
-    todos: _Todos | None = None
+    todos: Optional[_Todos] = None
     children: list[_Attempt]
 
 

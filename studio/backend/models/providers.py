@@ -342,7 +342,7 @@ class ProviderCreate(ExtraHeadersMixin, AutoCompactPercentMixin, FirstTokenTimeo
 class ProviderUpdate(ExtraHeadersMixin, AutoCompactPercentMixin, FirstTokenTimeoutMixin):
     """Request to update a saved provider configuration."""
 
-    context_windows: ContextWindows | None = None
+    context_windows: Optional[ContextWindows] = None
 
     api_type: Optional[ProviderApiType] = None
     reasoning_config: Optional[ProviderReasoningConfig] = None

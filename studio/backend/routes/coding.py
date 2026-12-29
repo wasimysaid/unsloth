@@ -15,7 +15,7 @@ import time
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Optional, Union
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path as ApiPath, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -239,14 +239,14 @@ class NativeContentResponse(Response):
 
 class ModelConfiguration(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    provider: str | None = Field(default = None, min_length = 1, max_length = 1024)
-    model: str | None = Field(default = None, min_length = 1, max_length = 1024)
-    reasoning: str | None = Field(default = None, min_length = 1, max_length = 1024)
-    preserve_thinking: bool | None = Field(default = None, strict = True)
+    provider: Optional[str] = Field(default = None, min_length = 1, max_length = 1024)
+    model: Optional[str] = Field(default = None, min_length = 1, max_length = 1024)
+    reasoning: Optional[str] = Field(default = None, min_length = 1, max_length = 1024)
+    preserve_thinking: Optional[bool] = Field(default = None, strict = True)
 
 
 class InitialConfiguration(ModelConfiguration):
-    mode: Literal["build", "plan"] | None = None
+    mode: Optional[Literal["build", "plan"]] = None
 
 
 class ExpectedRoute(BaseModel):
@@ -258,7 +258,7 @@ class ExpectedRoute(BaseModel):
 
 
 class ReviewedPlanSource(BaseModel):
-    expected_route: ExpectedRoute | None = None
+    expected_route: Optional[ExpectedRoute] = None
     model_config = ConfigDict(extra = "forbid")
     conversation_id: str = Field(min_length = 1, max_length = 128)
     plan_id: str = Field(min_length = 1, max_length = 128)
@@ -268,10 +268,10 @@ class ReviewedPlanSource(BaseModel):
 
 class ProjectSelection(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    cwd: str | None = Field(default = None, min_length = 1, max_length = 32768)
+    cwd: Optional[str] = Field(default = None, min_length = 1, max_length = 32768)
     # The first request's selection, chosen before the conversation existed.
-    configuration: InitialConfiguration | None = None
-    plan_source: ReviewedPlanSource | None = None
+    configuration: Optional[InitialConfiguration] = None
+    plan_source: Optional[ReviewedPlanSource] = None
 
 
 class RuntimeRestart(BaseModel):
@@ -286,7 +286,7 @@ MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024
 class SkillMention(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     name: str = Field(min_length = 1, max_length = 512)
-    path: str | None = Field(default = None, min_length = 1, max_length = 32768)
+    path: Optional[str] = Field(default = None, min_length = 1, max_length = 32768)
     start: int = Field(ge = 0, strict = True)
     end: int = Field(gt = 0, strict = True)
 
@@ -313,7 +313,7 @@ class PromptImage(BaseModel):
 
 
 class PromptSubmission(BaseModel):
-    expected_route: ExpectedRoute | None = None
+    expected_route: Optional[ExpectedRoute] = None
     model_config = ConfigDict(extra = "forbid")
     submission_key: str = Field(min_length = 1, max_length = 128)
     delivery: Literal["start", "queue", "steer"] = "start"
@@ -398,9 +398,9 @@ class ModeSelection(BaseModel):
 
 class PermissionsChange(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    terminal: Literal["ask", "auto", "off", "full"] | None = None
-    edits: Literal["ask", "allow"] | None = None
-    allow_edits_until_goal_ends: bool | None = Field(default = None, strict = True)
+    terminal: Optional[Literal["ask", "auto", "off", "full"]] = None
+    edits: Optional[Literal["ask", "allow"]] = None
+    allow_edits_until_goal_ends: Optional[bool] = Field(default = None, strict = True)
 
     @model_validator(mode = "after")
     def changes_something(self):
@@ -412,7 +412,7 @@ class PermissionsChange(BaseModel):
 
 
 class PlanSelection(BaseModel):
-    expected_route: ExpectedRoute | None = None
+    expected_route: Optional[ExpectedRoute] = None
     model_config = ConfigDict(extra = "forbid")
     plan_id: str = Field(min_length = 1, max_length = 128)
     revision: str = Field(min_length = 1, max_length = 256)
@@ -437,18 +437,18 @@ class GoalGuidanceText(BaseModel):
 
 
 class GoalChange(BaseModel):
-    expected_route: ExpectedRoute | None = None
+    expected_route: Optional[ExpectedRoute] = None
     model_config = ConfigDict(extra = "forbid")
     revision: str = Field(min_length = 1, max_length = 1024)
     action: Literal["start", "edit", "pause", "resume", "clear"]
-    objective: str | None = Field(default = None, min_length = 1, max_length = 65536)
-    done_when: list[Annotated[str, Field(min_length = 1, max_length = 4096)]] | None = Field(
+    objective: Optional[str] = Field(default = None, min_length = 1, max_length = 65536)
+    done_when: Optional[list[Annotated[str, Field(min_length = 1, max_length = 4096)]]] = Field(
         default = None, max_length = 64
     )
-    max_rounds: int | None = Field(default = None, ge = 1, le = 9007199254740991, strict = True)
-    guidance: (
-        Annotated[AcceptAlternative | GoalGuidanceText, Field(discriminator = "kind")] | None
-    ) = None
+    max_rounds: Optional[int] = Field(default = None, ge = 1, le = 9007199254740991, strict = True)
+    guidance: Optional[
+        Annotated[Union[AcceptAlternative, GoalGuidanceText], Field(discriminator = "kind")]
+    ] = None
 
     @model_validator(mode = "after")
     def valid_action_fields(self):
@@ -472,7 +472,7 @@ class QuestionAnswer(BaseModel):
     # Unbounded here: the whole command frame bounds it, and Mimir validates the question.
     question_id: str = Field(min_length = 1)
     selected_options: list[str] = Field(max_length = 4)
-    freeform_text: str | None = None
+    freeform_text: Optional[str] = None
 
 
 class AnswerSubmission(BaseModel):
@@ -495,8 +495,8 @@ class ChildJournal(BaseModel):
 
 class JournalCut(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    journal: Literal["root"] | ChildJournal
-    leaf: str | None = Field(max_length = 128)
+    journal: Union[Literal["root"], ChildJournal]
+    leaf: Optional[str] = Field(max_length = 128)
 
 
 class BeforeEntry(BaseModel):
@@ -512,7 +512,7 @@ class AfterEntry(BaseModel):
 class HistorySelection(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     cut: JournalCut
-    anchor: Literal["latest"] | BeforeEntry | AfterEntry = "latest"
+    anchor: Union[Literal["latest"], BeforeEntry, AfterEntry] = "latest"
     max_entries: int = Field(default = 100, ge = 1, le = 128)
     max_bytes: int = Field(default = 262144, ge = 1024, le = 262144)
 
@@ -631,7 +631,7 @@ def _local_serving(
 
 class LocalModelLoad(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    config: ModelLoadConfig | None = None
+    config: Optional[ModelLoadConfig] = None
     force_reload: bool = False
     load_request_id: str = Field(
         min_length = 1, max_length = 128, pattern = r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"
@@ -673,7 +673,7 @@ async def browser_load_model(model_id: str, body: LocalModelLoad, request: Reque
 
 
 @_interactive.post("/models/{model_id}/unload")
-async def browser_unload_model(model_id: str, load_request_id: str | None = None):
+async def browser_unload_model(model_id: str, load_request_id: Optional[str] = None):
     from core.coding_local_models import local_load_request
     from models.inference import UnloadRequest
     from routes.inference import _model_key, unload_model
@@ -823,7 +823,7 @@ async def restart_whole_runtime(body: RuntimeRestart, request: Request):
 
 @_interactive.get("/projects/browse")
 async def browse_projects(
-    path: str | None = Query(default = None, max_length = 32768),
+    path: Optional[str] = Query(default = None, max_length = 32768),
     complete: bool = False,
     hidden: bool = False,
 ):
@@ -926,7 +926,7 @@ async def reveal_project(body: RevealProject):
 
 @_interactive.get("/catalog")
 async def catalog(
-    request: Request, cwd: str | None = Query(default = None, min_length = 1, max_length = 32768)
+    request: Request, cwd: Optional[str] = Query(default = None, min_length = 1, max_length = 32768)
 ):
     # Model choices before any folder is chosen are the host home's effective settings.
     return await _command(request, "catalog", {"cwd": cwd or str(Path.home())})
@@ -1014,7 +1014,7 @@ async def project_file(
     path: str = Query(min_length = 1, max_length = 16384),
     offset: int = Query(default = 0, ge = 0, le = 9007199254740991),
     limit: int = Query(default = 131072, ge = 4, le = 262144),
-    revision: str | None = Query(default = None, min_length = 1, max_length = 128),
+    revision: Optional[str] = Query(default = None, min_length = 1, max_length = 128),
 ):
     _project_text(project_path, 16384)
     _project_text(path, 16384, relative = True)
@@ -1037,7 +1037,7 @@ async def project_file(
 
 @_interactive.get("/conversations")
 async def conversations(
-    request: Request, cursor: str | None = Query(default = None, max_length = 16384)
+    request: Request, cursor: Optional[str] = Query(default = None, max_length = 16384)
 ):
     page = await _command(request, "list", {"cursor": cursor})
     metas = await asyncio.to_thread(coding_chats.read, current_account_id())
@@ -1054,7 +1054,7 @@ class ChatMetaChange(BaseModel):
     """Only the fields a request sends change anything."""
 
     model_config = ConfigDict(extra = "forbid", strict = True)
-    title: str | None = None
+    title: Optional[str] = None
     pinned: bool = False
     archived: bool = False
     unread: bool = False
@@ -1290,9 +1290,9 @@ class SummaryModelTarget(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     provider: str = Field(min_length = 1, max_length = 1024)
     model: str = Field(min_length = 1, max_length = 1024)
-    thinking_effort: Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"] | None = (
-        None
-    )
+    thinking_effort: Optional[
+        Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    ] = None
 
     @model_validator(mode = "after")
     def valid_target(self):
@@ -1306,7 +1306,7 @@ class SummaryModelTarget(BaseModel):
 
 class SummaryDefault(BaseModel):
     model_config = ConfigDict(extra = "forbid")
-    target: SummaryModelTarget | None
+    target: Optional[SummaryModelTarget]
 
 
 _SUMMARY_DEFAULT = "coding.summary-model"
@@ -1646,7 +1646,7 @@ class PermissionsReading(BaseModel):
     edits: Literal["ask", "allow"]
     allow_edits_until_goal_ends: bool
     # Present once, when the plugin could not read or save this conversation's permissions.
-    notice: str | None = None
+    notice: Optional[str] = None
 
 
 _UNREAD_PERMISSIONS = {"terminal": None, "edits": None, "allow_edits_until_goal_ends": None}
