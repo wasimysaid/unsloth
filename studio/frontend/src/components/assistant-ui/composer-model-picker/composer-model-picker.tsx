@@ -2316,7 +2316,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     !keepModelsLoaded &&
     typeof checkpoint === "string" &&
     checkpoint !== "" &&
-    (pane ? pane.loaded === true : !isExternalModelId(checkpoint));
+    (nativeOwned ? pane?.loaded === true : !isExternalModelId(checkpoint));
   const fitOf = useCallback(
     (sizeBytes: number | undefined) =>
       chatGgufFit(sizeBytes, inferenceGpu, {

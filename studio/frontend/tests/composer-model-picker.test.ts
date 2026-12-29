@@ -223,6 +223,26 @@ test("thinking without effort levels is a switch, as Preserve thinking is", () =
   );
 });
 
+test("Compare uses Chat's reclaimable budget, while Code needs a resident local model", () => {
+  const picker = readSrc(
+    "components/assistant-ui/composer-model-picker/composer-model-picker.tsx",
+  );
+  const from = picker.indexOf("const loadFreesResident =");
+  const to = picker.indexOf("const fitOf =", from);
+  assert.ok(from !== -1 && to > from);
+  const frees = new Function(
+    "checkpoint", "pane", "nativeOwned", "keepModelsLoaded", "isExternalModelId",
+    `${stripTypeScriptTypes(picker.slice(from, to))} return loadFreesResident;`,
+  );
+  const external = (id: string) => id === "connected";
+  assert.equal(frees("local", undefined, false, false, external), true);
+  assert.equal(frees("local", { id: "local" }, false, false, external), true);
+  assert.equal(frees("connected", { id: "connected" }, false, false, external), false);
+  assert.equal(frees("local", { loaded: false }, true, false, external), false);
+  assert.equal(frees("local", { loaded: true }, true, false, external), true);
+  assert.equal(frees("local", { loaded: true }, true, true, external), false);
+});
+
 test("a loaded row ejects from its menu and the collapsed view, never its dot", () => {
   const picker = readSrc(
     "components/assistant-ui/composer-model-picker/composer-model-picker.tsx",
