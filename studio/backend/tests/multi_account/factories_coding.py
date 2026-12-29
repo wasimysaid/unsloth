@@ -16,7 +16,12 @@ from .seed import SENTINEL
 CONVERSATION_ID = "matrix-conversation"
 
 
-def _conversation(body = None, *, success = 200, **kwargs):
+def _conversation(
+    body = None,
+    *,
+    success = 200,
+    **kwargs,
+):
     # The owner exercises the same operation with and without managed accounts.
     return Factory(
         "coding-conversation",
@@ -163,7 +168,8 @@ FACTORIES = {
         {"remove_worktree": False, "discard": False},
     ),
     "routes.coding:PATCH:/conversations/{conversation_id}/meta": _conversation(
-        {"title": "My chat"}, fragment = "My chat",
+        {"title": "My chat"},
+        fragment = "My chat",
     ),
 }
 

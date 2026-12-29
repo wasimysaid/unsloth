@@ -31,13 +31,18 @@ def code_client(no_coding_runtime):
 
 def test_all_code_routes_are_mounted():
     assert {(r.method, r.path) for r in ROUTES if r.module == "routes.coding"} == {
-        (method, path)
-        for path, route in walk_router(coding.router)
-        for method in route.methods
+        (method, path) for path, route in walk_router(coding.router) for method in route.methods
     }
 
 
-def _check_denied(client, headers, root, expected = (403,), *, callbacks_only = False):
+def _check_denied(
+    client,
+    headers,
+    root,
+    expected = (403,),
+    *,
+    callbacks_only = False,
+):
     # Exercise the actual mount, including routes without an object parameter.
     lease = {"incarnation": "process", "operation_id": "matrix-operation"}
     bodies = {
@@ -158,7 +163,9 @@ def test_owner_keeps_project_access_when_accounts_change(
     assert calls == [("unsloth", "project_directory", str(tmp_path))] * 3
 
 
-@pytest.mark.parametrize("username,shared", [("unsloth", False), ("unsloth", True), ("alice", True)])
+@pytest.mark.parametrize(
+    "username,shared", [("unsloth", False), ("unsloth", True), ("alice", True)]
+)
 def test_studio_api_keys_never_authorize_code(
     username, shared, isolated_auth, request, code_client, tmp_path
 ):
@@ -167,7 +174,9 @@ def test_studio_api_keys_never_authorize_code(
     _check_denied(code_client, {"Authorization": f"Bearer {key}"}, tmp_path)
 
 
-def test_owner_summary_model_is_private_and_applies_only_to_new_conversations(accounts, monkeypatch):
+def test_owner_summary_model_is_private_and_applies_only_to_new_conversations(
+    accounts, monkeypatch
+):
     seen = []
     model = {"id": "small", "reasoning": {"levels": ["low", "high"]}}
 
@@ -213,9 +222,4 @@ def test_owner_summary_model_is_private_and_applies_only_to_new_conversations(ac
         assert active.status_code == 201
         assert save(target).status_code == 200
         assert client.post(f"{chats}/{active.json()['id']}/open", headers = owner).status_code == 200
-        assert seen == [
-            ("create", target),
-            ("open", target),
-            ("create", None),
-            ("open", None),
-        ]
+        assert seen == [("create", target), ("open", target), ("create", None), ("open", None)]

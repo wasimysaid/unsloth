@@ -41,10 +41,15 @@ def runtime_inputs(args, run: Path) -> tuple[Path, Path]:
     source = args.mimir_source.resolve(strict = True)
     plugins = run / "studio-plugins"
     with (run / "paired-build.log").open("w", encoding = "utf-8") as log:
+
         def build(command):
             subprocess.run(
-                command, cwd = source, stdout = log, stderr = subprocess.STDOUT,
-                check = True, timeout = 1200,
+                command,
+                cwd = source,
+                stdout = log,
+                stderr = subprocess.STDOUT,
+                check = True,
+                timeout = 1200,
             )
 
         build(["cargo", "build", "--locked", "-p", "mimir-cli", "--bin", "mimir"])
@@ -70,7 +75,12 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def runtime_env(run: Path, mimir: Path, *, live: bool = False):
+def runtime_env(
+    run: Path,
+    mimir: Path,
+    *,
+    live: bool = False,
+):
     # No inherited Studio runtime selection, project instructions or saved native profile.
     env = {
         key: value
