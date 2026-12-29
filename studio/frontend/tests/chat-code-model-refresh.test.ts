@@ -4,6 +4,7 @@ import test from "node:test";
 import * as events from "../src/lib/model-lifecycle-events.ts";
 import * as providers from "../src/features/chat/external-providers.ts";
 import * as preloader from "../src/features/coding/local-model-preload.ts";
+import * as residents from "../src/features/model-picker/loaded-models.ts";
 import type * as Chat from "../src/features/chat/hooks/use-code-model-refresh.ts";
 import type * as Code from "../src/features/coding/use-local-model.ts";
 import { open, react } from "./helpers/component-view.ts";
@@ -35,21 +36,21 @@ function retainedChat() {
   return { chat, state, calls, show: () => { active = true; return chat.settle(); } };
 }
 
-test("Code load and eject reconcile once on return and a late load reaches an already visible Chat", async (t) => {
-  const { chat, state, calls, show } = retainedChat();
-  t.after(chat.close);
-  await chat.settle();
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => { finish = resolve; });
+function codeModel(load: () => Promise<void> = async () => {}) {
+  let serving = true;
+  let selected: string | null = "model";
   const { useLocalModel } = loadWithStubs<typeof Code>(
     new URL("../src/features/coding/use-local-model.ts", import.meta.url),
     {
       react,
       "@/lib/model-lifecycle-events": events,
       "@/hooks/use-gpu-info": { ensureGpuDeviceCache: async () => {} },
-      "@/features/model-picker": { loadedModelsFromStatus: () => [] },
+      "@/features/model-picker": residents,
       "@/features/chat": {
-        getInferenceStatus: async () => ({}), syncKeepModelsLoaded() {},
+        getInferenceStatus: async () => ({
+          serving: serving ? ["published"] : [], serving_checkpoints: ["model"], serving_quants: ["Q4_K_M"],
+        }),
+        syncKeepModelsLoaded() {},
         resolveInferenceCheckpointId: (status: { model_identifier: string }) => status.model_identifier,
       },
       "@/features/settings": {},
@@ -58,25 +59,40 @@ test("Code load and eject reconcile once on return and a late load reaches an al
       "./api": { codingLocalModels: {
         inventory: async () => [],
         state: async () => ({
-          loaded: true,
+          loaded: serving,
           status: { active_model: "published", model_identifier: "model", gguf_variant: "Q4_K_M" },
         }),
-        load: () => pending, unload: async () => {},
+        load, unload: async () => { serving = false; },
       } },
     },
   );
   let local!: ReturnType<typeof useLocalModel>;
   const code = open(() => {
-    local = useLocalModel("model", () => {}, { loadFailed: assert.fail, unloadFailed: assert.fail });
+    local = useLocalModel(selected, () => {}, { loadFailed: assert.fail, unloadFailed: assert.fail });
   });
+  return {
+    ...code,
+    current: () => local,
+    observeExternalRelease: () => { serving = false; selected = null; return code.settle(); },
+  };
+}
+
+test("Code load and eject reconcile once on return and a late load reaches an already visible Chat", async (t) => {
+  const { chat, state, calls, show } = retainedChat();
+  t.after(chat.close);
+  await chat.settle();
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const code = codeModel(() => pending);
   t.after(code.close);
   await code.settle();
   state.params.checkpoint = state.residentCheckpoint = "model";
   state.activeGgufVariant = "Q4_K_M";
-  await local.unload();
+  await code.current().unload();
+  await code.settle();
   await chat.settle();
   assert.equal(calls.length, 0);
-  local.preload("model");
+  code.current().preload("model");
   code.close();
   await show();
   assert.deepEqual(calls, [{
@@ -87,6 +103,21 @@ test("Code load and eject reconcile once on return and a late load reaches an al
   await chat.settle();
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1], { includeLoras: false });
+});
+
+test("returning to Chat reconciles a model that disappeared while Code was open", async (t) => {
+  const { chat, state, calls, show } = retainedChat();
+  const code = codeModel();
+  t.after(chat.close);
+  t.after(code.close);
+  state.params.checkpoint = state.residentCheckpoint = "model";
+  await chat.settle();
+  await code.settle();
+  await code.observeExternalRelease();
+  await chat.settle();
+  assert.deepEqual(calls, []);
+  await show();
+  assert.deepEqual(calls, [{ includeLoras: false }]);
 });
 
 test("eject all remembers the Chat copy, and a later load invalidates the ejection", async (t) => {

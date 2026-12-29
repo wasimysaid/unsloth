@@ -15,6 +15,11 @@ export function useCodeModelRefresh(
   const [pending, setPending] = useState<RefreshOptions | null>(null);
   useEffect(
     () => subscribeModelLifecycle(({ source, ejected }) => {
+      if (source === "code-residency") {
+        // A poll confirming our own Eject must not replace its identity.
+        setPending((previous) => previous ?? { includeLoras: false });
+        return;
+      }
       if (source !== "code") return;
       const { residentCheckpoint, activeGgufVariant } = useChatRuntimeStore.getState();
       // Eject all can finish with a different model. Keep the matching eject

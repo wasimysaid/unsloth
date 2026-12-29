@@ -152,6 +152,16 @@ export function useLocalModel(
           );
         }
         if (!controller.signal.aborted) {
+          // A different tab or process can release a Chat model. Reuse this
+          // status read so returning to Chat does not require opening its picker.
+          const lostResident = residents.current.some((before) =>
+            !next.some((now) =>
+              (now.checkpoint ?? now.id) === (before.checkpoint ?? before.id) &&
+              now.quant === before.quant),
+          );
+          if (lostResident) {
+            notifyModelLifecycle({ runtime: "chat", source: "code-residency", loading: false, model: null });
+          }
           residents.current = next;
           setLoadedModels(next);
           syncKeepModelsLoaded(globalStatus.multi_model_mode);
