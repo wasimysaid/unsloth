@@ -121,6 +121,7 @@ export function createCodingSession(
     memory?: Memory | null;
     startingMode?: () => CodingMode;
     disabledProviders?: () => readonly { id: string }[];
+    terminalAvailable?: () => boolean;
     setInitialPermissions?: (conversation: CodingConversation, change: PermissionChange) => Promise<string | void>;
   } = {},
 ) {
@@ -399,12 +400,15 @@ export function createCodingSession(
       }
       let permissionError: string | null = null;
       let permissionNotice: string | null = null;
-      if (terminalMode !== "auto" || askBeforeEdits) {
+      // Recheck after creation. A membership change can hide the source
+      // chat's terminal controls while an edit policy still needs carrying.
+      const setTerminal = terminalMode !== "auto" && options.terminalAvailable?.() !== false;
+      if (setTerminal || askBeforeEdits) {
         try {
           if (!active.cwd || !options.setInitialPermissions)
             throw new Error("Terminal permissions are unavailable.");
           permissionNotice = await options.setInitialPermissions(active, {
-            ...(terminalMode !== "auto" ? { terminal: terminalMode } : {}),
+            ...(setTerminal ? { terminal: terminalMode } : {}),
             ...(askBeforeEdits ? { edits: "ask" } : {}),
           }) || null;
         } catch (error) {

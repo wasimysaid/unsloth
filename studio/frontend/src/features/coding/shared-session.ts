@@ -21,6 +21,7 @@ export function inspectFreshRuntime() {
 export const codingSession = createCodingSession(codingApi, {
   onOpened: inspectFreshRuntime,
   disabledProviders: () => useExternalProvidersStore.getState().disabledProviders,
+  terminalAvailable: () => codingMaintenance.getSnapshot().status?.terminal_permissions !== "unavailable",
   startingMode: () => useChatPreferencesStore.getState().codingStartingMode,
   async setInitialPermissions(conversation, change) {
     if (!conversation.runtime_generation)

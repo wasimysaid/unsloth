@@ -625,6 +625,26 @@ test("failed permission transfer leaves the reviewed handoff as an unsent target
   assert.match(session.getSnapshot().openingError!, /permission refused/);
 });
 
+test("a fresh chat keeps edit approval when the terminal is no longer available", async () => {
+  const calls: unknown[] = [];
+  let available = true;
+  const session = createCodingSession(nativeApi(), {
+    terminalAvailable: () => available,
+    setInitialPermissions: async (_, change) => { calls.push(change); },
+  });
+  await session.openConversation("source");
+  const source = handoffSource();
+  source.terminalPermissions = {
+    kind: "ready",
+    permissions: { terminal: "full", edits: "ask", allowEditsUntilGoalEnds: false },
+  };
+  available = false;
+  const target = { provider: "studio-local", model: "next" };
+  assert.equal(await session.handoff(source, target, "Reviewed plan"), true);
+  assert.deepEqual(calls, [{ edits: "ask" }]);
+  assert.equal(session.getSnapshot().autoSend, true);
+});
+
 test("project handoff waits for confirmed permissions and supports an absent terminal plugin", async () => {
   const session = createCodingSession(nativeApi());
   await session.openConversation("source");
