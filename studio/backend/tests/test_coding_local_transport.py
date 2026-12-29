@@ -11,6 +11,7 @@ from fastapi import Request
 from auth import storage
 from core.coding_local_models import CodingLocalServing
 from core.coding_runtime import CodingRuntime, CodingRuntimeError
+from .coding_component_fixtures import catalog, development_bundle
 from .test_coding import coding_app
 
 
@@ -344,10 +345,7 @@ async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spaw
     if os.name != "posix":
         pytest.fail("This Unix inherited-pipe contract test requires the supported native platform")
     runtime = CodingRuntime("bounded-native-fixture")
-    runtime.package = None
-    if package:
-        (tmp_path / "mimir-plugin.toml").write_text('id = "studio.frontend"\n')
-        runtime.package = str(tmp_path)
+    runtime.bundle = development_bundle(tmp_path) if package else None
     runtime._local_origin = "http://127.0.0.1:8800"
     runtime.local_serving = CodingLocalServing(
         "4d6bb14e-2af3-446c-bfe3-c94d7cd08b55", "bounded-bootstrap-fixture", "unsloth"
@@ -360,10 +358,13 @@ async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spaw
         environment = kwargs["env"]
         calls.append(args[2])
         assert "bounded-bootstrap-fixture" not in str(environment)
-        if args[2] == "install":
+        if args[2] in {"install", "list"}:
             assert "MIMIR_STUDIO_LOCAL_FD" not in environment
             assert not kwargs.get("pass_fds")
-            return SimpleNamespace(wait = AsyncMock(return_value = 0), returncode = 0)
+            return SimpleNamespace(
+                communicate = AsyncMock(return_value = (json.dumps(catalog()).encode(), None)),
+                returncode = 0,
+            )
         (descriptor,) = kwargs["pass_fds"]
         descriptors.append(descriptor)
         assert environment["MIMIR_STUDIO_LOCAL_FD"] == str(descriptor)
@@ -397,59 +398,12 @@ async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spaw
         else:
             with pytest.raises(asyncio.CancelledError):
                 await runtime.start()
-        assert calls == (["install", "run"] if package else ["run"])
+        assert calls == (["install"] * 3 if package else []) + ["list", "run"]
         assert len(descriptors) == 1
         with pytest.raises(OSError):
             os.fstat(descriptors[0])
     finally:
         await runtime.close()
-
-
-@pytest.mark.asyncio
-async def test_prewarm_installs_once_before_first_start_and_close_cancels_it(monkeypatch, tmp_path):
-    from unittest.mock import AsyncMock
-
-    (tmp_path / "mimir-plugin.toml").write_text('id = "studio.frontend"\n')
-    calls = []
-    install_gate = asyncio.Event()
-
-    async def spawn(*args, **kwargs):
-        calls.append(args[2])
-        if args[2] == "install":
-
-            async def wait():
-                await install_gate.wait()
-                return 0
-
-            return SimpleNamespace(wait = wait, returncode = None, terminate = lambda: install_gate.set())
-        return SimpleNamespace(stdin = None, returncode = 0, wait = AsyncMock(return_value = 0))
-
-    async def idle():
-        return
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
-    runtime = CodingRuntime("bounded-native-fixture")
-    runtime.package = str(tmp_path)
-    monkeypatch.setattr(runtime, "_read_responses", idle)
-    monkeypatch.setattr(runtime, "_drain_stderr", idle)
-    runtime.prewarm()
-    runtime.prewarm()
-    await asyncio.sleep(0)
-    # The first start waits for the compile already under way instead of starting another.
-    start = asyncio.create_task(runtime.start())
-    await asyncio.sleep(0)
-    assert calls == ["install"]
-    install_gate.set()
-    await start
-    assert calls == ["install", "run"]
-
-    slow = CodingRuntime("bounded-native-fixture")
-    slow.package = str(tmp_path)
-    install_gate.clear()
-    slow.prewarm()
-    await asyncio.sleep(0)
-    await asyncio.wait_for(slow.close(), 5)
-    assert slow._prewarm_task.cancelled()
 
 
 @pytest.mark.asyncio

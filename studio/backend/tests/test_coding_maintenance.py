@@ -17,6 +17,7 @@ from auth.authentication import create_access_token
 from core.coding_runtime import CodingRuntime, CodingRuntimeError
 from routes.coding import router
 
+from .coding_component_fixtures import catalog_script
 from .test_coding import RuntimeDouble
 
 
@@ -148,6 +149,7 @@ async def test_idle_restart_reaps_then_confirms_fresh_frontend_without_reopening
     executable = tmp_path / "owned-frontend-fixture"
     executable.write_text(f"""#!{sys.executable}
 import sys,struct,json
+{catalog_script()}
 while True:
     header=sys.stdin.buffer.read(4)
     if not header: break
@@ -160,7 +162,7 @@ while True:
     executable.chmod(0o700)
     runtime = await child_runtime(tmp_path)
     runtime.executable = str(executable)
-    runtime.package = None
+    runtime.bundle = None
     old = runtime.process
     if ready:
         result = await runtime.restart()
@@ -462,6 +464,7 @@ async def test_lost_restart_guard_preserves_process_and_requires_inspection_not_
         executable = tmp_path / "prepared-replacement"
         executable.write_text(f"""#!{sys.executable}
 import sys,struct,json
+{catalog_script()}
 while True:
     header=sys.stdin.buffer.read(4)
     if not header: break
@@ -472,7 +475,7 @@ while True:
     sys.stdout.buffer.write(struct.pack('>I',len(body))+body);sys.stdout.buffer.flush()
 """)
         executable.chmod(0o700)
-        runtime.executable, runtime.package = str(executable), None
+        runtime.executable, runtime.bundle = str(executable), None
         completed = await runtime.restart()  # A separate, explicit user action.
         assert completed["state"] == "running" and completed["cleanup"]["confirmed"] is True
         assert process.returncode == 0 and runtime.process.pid != process.pid

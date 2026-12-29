@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import asyncio
 from dataclasses import replace
 import json
 import os
@@ -283,70 +282,6 @@ def test_a_launch_outside_the_checkout_starts_in_it(tmp_path):
     )
     assert result.returncode == 0 and result.stdout == f"{root}\n"
     assert "outside the sandbox" in result.stderr
-
-
-@pytest.mark.asyncio
-async def test_landing_hint_is_nonblocking_and_scoped_to_the_runtime_generation(monkeypatch):
-    runtime = CodingRuntime()
-    release = asyncio.Event()
-    probes = 0
-
-    async def inspect():
-        nonlocal probes
-        probes += 1
-        await release.wait()
-        return "available"
-
-    monkeypatch.setattr(runtime, "_inspect_terminal_package", inspect)
-    monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: True)
-    try:
-        assert "terminal_permissions" not in await runtime.inspect_status()
-        await asyncio.sleep(0)
-        assert "terminal_permissions" not in await runtime.inspect_status()
-        assert probes == 1
-        release.set()
-        await asyncio.sleep(0)
-        assert (await runtime.inspect_status())["terminal_permissions"] == "available"
-        assert runtime.process is None
-        runtime._generation += 1
-        assert "terminal_permissions" not in await runtime.inspect_status()
-        await asyncio.sleep(0)
-        assert (await runtime.inspect_status())["terminal_permissions"] == "available"
-        assert probes == 2
-        monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: False)
-        assert (await runtime.inspect_status())["terminal_permissions"] == "unavailable"
-    finally:
-        await runtime.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("version", "frontends", "compatible", "expected"),
-    [
-        ("0.3.0", ["headless"], True, "plugin_outdated"),
-        ("0.4.0", ["headless"], False, "plugin_outdated"),
-        ("0.4.0", [], True, "unavailable"),
-        ("0.4.0", ["headless"], True, "available"),
-    ],
-)
-async def test_landing_hint_needs_installed_permission_support(
-    tmp_path, version, frontends, compatible, expected
-):
-    package = {
-        "id": "studio.sandbox-terminal",
-        "version": version,
-        "enabled_frontends": frontends,
-        "lifetime": "session",
-        "compatible": compatible,
-    }
-    executable = tmp_path / "catalog"
-    executable.write_text(
-        f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:] == ['plugin', 'list', '--json']\n"
-        f"print(json.dumps({{'packages': [{package!r}]}}))\n"
-    )
-    executable.chmod(0o700)
-    runtime = CodingRuntime(str(executable))
-    assert await runtime._inspect_terminal_package() == expected
 
 
 def _git(cwd, *args):

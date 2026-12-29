@@ -1189,11 +1189,6 @@ async def lifespan(app: FastAPI):
     sweep_leftovers()
     app.state.idle_unload_task = asyncio.create_task(idle_unload_loop())
 
-    # Compile the Coding plugin now, not inside the first Coding request.
-    from core.coding_runtime import runtime_for
-
-    runtime_for(app).prewarm()
-
     from core.external_import.sync import sync_loop as external_import_sync_loop
 
     app.state.external_import_sync_task = asyncio.create_task(external_import_sync_loop())

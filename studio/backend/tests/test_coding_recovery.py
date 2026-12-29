@@ -19,6 +19,7 @@ from auth.authentication import create_access_token
 from core.coding_runtime import CodingRuntime, CodingRuntimeError
 from routes.coding import router
 from .coding_transport_faults import CodingTransportFaults
+from .coding_component_fixtures import catalog_script
 from .test_coding import coding_app
 from .test_coding_local_transport import setup_request
 from .test_coding_maintenance import child_runtime
@@ -221,6 +222,7 @@ def replacement_frontend(tmp_path, runtime):
     executable = tmp_path / "replacement-frontend"
     executable.write_text(f"""#!{sys.executable}
 import sys,os,struct,json
+{catalog_script()}
 fd=os.environ.get('MIMIR_STUDIO_LOCAL_FD')
 provider=json.loads(os.read(int(fd),4096)) if fd else None
 if fd: os.close(int(fd))
@@ -235,7 +237,7 @@ while True:
     sys.stdout.buffer.write(struct.pack('>I',len(payload))+payload);sys.stdout.buffer.flush()
 """)
     executable.chmod(0o700)
-    runtime.executable, runtime.package = str(executable), None
+    runtime.executable, runtime.bundle = str(executable), None
     return bootstrap, trace
 
 

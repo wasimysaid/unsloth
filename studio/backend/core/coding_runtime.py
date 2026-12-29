@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Supervises an account’s live `mimir plugin run studio.frontend` process.
 
-Browser connections never own the process. Production inherits the ordinary
-Mimir configuration; MIMIR_CODING_AGENT_DIR is set only by isolated acceptance runs.
+Browser connections never own the process. Bundled development builds keep
+their packages and conversations separate from a standalone CLI profile.
 """
 
 from __future__ import annotations
@@ -19,8 +19,9 @@ import sys
 from pathlib import Path
 import tempfile
 import uuid
-from typing import Any, Literal
+from typing import Any
 
+from core import coding_components
 from core.coding_summaries import SummaryBoard
 from state import active_generations
 from utils.account_context import AccountContext, OWNER_ACCOUNT_ID, current_account
@@ -30,10 +31,7 @@ MAX_FRAME = 32 * 1024 * 1024
 COMMAND_TIMEOUT = 60
 DRAIN_TIMEOUT = 30
 TERMINATE_TIMEOUT = 10
-# Cold native component validation/compilation may exceed two minutes on a
-# development build. This setup bound never extends execution-command deadlines.
-INSTALL_TIMEOUT = 600
-PLUGIN_ID = "studio.frontend"
+PLUGIN_ID = coding_components.FRONTEND
 SUMMARIES = "summaries"
 # Undelivered view items are bounded by the memory they retain, never by count:
 # a view opened mid-turn legitimately replays every native item since the last
@@ -68,10 +66,6 @@ class ViewQueue(asyncio.Queue):
     def offer(self, item, size: int) -> None:
         self._cost = size + VIEW_ITEM_OVERHEAD
         self.put_nowait(item)
-
-
-# Whether the terminal plugin can take permission changes, or is installed but too old to load.
-TerminalPermissions = Literal["available", "plugin_outdated", "unavailable"]
 
 
 class CodingRuntimeError(Exception):
@@ -135,7 +129,7 @@ class CodingRuntime:
         # An opaque random epoch scopes browser observation, not execution authority.
         self.observation_epoch = uuid.uuid4().hex
         self.executable = executable or os.environ.get("UNSLOTH_MIMIR_EXECUTABLE", "mimir")
-        self.package = os.environ.get("UNSLOTH_MIMIR_PLUGIN_PACKAGE")
+        self.bundle = os.environ.get("UNSLOTH_MIMIR_PLUGINS")
         self.process: asyncio.subprocess.Process | None = None
         self._start_lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
@@ -174,10 +168,8 @@ class CodingRuntime:
         self._local_cleanup_pending = False
         self._restart_uncertain = False
         self._restart_prepared = False
-        self._prewarm_task: asyncio.Task | None = None
-        self._preinstalled = False
-        self._terminal_catalog: asyncio.Task[bool] | None = None
-        self._terminal_catalog_generation: int | None = None
+        self._component_task: asyncio.Task[coding_components.Setup] | None = None
+        self._git_enabled = False
         account = current_account()
         self._account_id = account.account_id
         self._via_api_key = account.via_api_key
@@ -191,22 +183,22 @@ class CodingRuntime:
         self._capability_directory: tempfile.TemporaryDirectory | None = None
         self._capability_lock = asyncio.Lock()
 
-    def prewarm(self) -> None:
-        # A cold Wasm compile of the package takes up to a minute; do it before
-        # Coding is first opened instead of inside its first request.
-        if self.package and self._prewarm_task is None:
-            self._prewarm_task = asyncio.create_task(self._prewarm())
-
-    async def _prewarm(self) -> None:
-        async with self._start_lock:
-            if self.process is not None or self._closing or self._failure:
-                return
-            try:
-                await self._install(self._environment())
-                self._preinstalled = True
-            except (CodingRuntimeError, OSError) as exc:
-                # The first start installs again and reports the failure there.
-                log.warning("Mimir frontend prewarm failed: %s", getattr(exc, "message", exc))
+    async def _check_components(self, *, wait: bool) -> coding_components.Setup:
+        # Share cold compilation across simultaneous tabs and first commands.
+        # A browser disconnect must not interrupt another tab's setup.
+        if self._component_task is None:
+            self._component_task = asyncio.create_task(
+                coding_components.prepare(self.executable, self._environment(), self.bundle)
+            )
+        task = self._component_task
+        if not wait:
+            done, _ = await asyncio.wait({task}, timeout = 0.25)
+            if not done:
+                return coding_components.Setup("checking")
+        setup = await asyncio.shield(task)
+        if setup.state != "ready" and self._component_task is task:
+            self._component_task = None
+        return setup
 
     def _terminal_runner_allowed(self) -> bool:
         if not self._owner_session or sys.platform != "linux":
@@ -217,6 +209,11 @@ class CodingRuntime:
     def _environment(self) -> dict[str, str]:
         environment = dict(os.environ)
         environment.pop("MIMIR_HOST_CONFIG", None)
+        environment.pop("UNSLOTH_STUDIO_PASSWORD", None)
+        environment.pop("UNSLOTH_MIMIR_PLUGINS", None)
+        if self.bundle and not environment.get("MIMIR_CODING_AGENT_DIR"):
+            from utils.paths import studio_root
+            environment["MIMIR_CODING_AGENT_DIR"] = str(studio_root() / "coding" / "agent")
         # Neither installer nor native guests inherit an old incarnation's descriptor.
         environment.pop("MIMIR_STUDIO_LOCAL_FD", None)
         for key in ("UNSLOTH_CODING_SANDBOX_PYTHON", "UNSLOTH_CODING_SANDBOX_RUNNER"):
@@ -227,53 +224,6 @@ class CodingRuntime:
                 Path(__file__).resolve().parents[1] / "coding_sandbox_terminal.py"
             )
         return environment
-
-    async def _install(self, environment: dict[str, str]) -> None:
-        import tomllib
-
-        try:
-            manifest = tomllib.loads(
-                (Path(self.package) / "mimir-plugin.toml").read_text(encoding = "utf-8")
-            )
-            if manifest.get("id") != PLUGIN_ID:
-                raise ValueError("unexpected plugin ID")
-        except (OSError, ValueError) as exc:
-            raise CodingRuntimeError(
-                "unavailable",
-                "Coding couldn't start because its plugin package is invalid. Rebuild studio.frontend on the Studio host.",
-            ) from exc
-        installer = await asyncio.create_subprocess_exec(
-            self.executable,
-            "plugin",
-            "install",
-            self.package,
-            stdin = asyncio.subprocess.DEVNULL,
-            stdout = asyncio.subprocess.DEVNULL,
-            stderr = asyncio.subprocess.DEVNULL,
-            env = environment,
-        )
-        try:
-            installed = await asyncio.wait_for(installer.wait(), timeout = INSTALL_TIMEOUT)
-        except BaseException as exc:
-            with anyio.CancelScope(shield = True):
-                if installer.returncode is None:
-                    installer.terminate()
-                    try:
-                        await asyncio.wait_for(installer.wait(), timeout = 10)
-                    except TimeoutError:
-                        installer.kill()
-                        await installer.wait()
-            if isinstance(exc, TimeoutError):
-                raise CodingRuntimeError(
-                    "unavailable",
-                    "Coding couldn't start because installing its plugin timed out. Check the studio.frontend package on the Studio host.",
-                ) from exc
-            raise
-        if installed != 0:
-            raise CodingRuntimeError(
-                "unavailable",
-                "Coding couldn't start because its studio.frontend plugin didn't install. Rebuild the plugin for the coding agent on the Studio host.",
-            )
 
     def status(self) -> dict[str, Any]:
         state = "not_started"
@@ -292,58 +242,6 @@ class CodingRuntime:
         elif self.process is not None:
             state = "running"
         return {"state": state, "generation": self._generation, "cleanup": self._cleanup}
-
-    async def _inspect_terminal_package(self) -> TerminalPermissions:
-        from packaging.version import Version
-        proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                self.executable,
-                "plugin",
-                "list",
-                "--json",
-                stdin = asyncio.subprocess.DEVNULL,
-                stdout = asyncio.subprocess.PIPE,
-                stderr = asyncio.subprocess.DEVNULL,
-                env = self._environment(),
-            )
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout = 60)
-            if proc.returncode != 0:
-                return "unavailable"
-            for package in json.loads(stdout)["packages"]:
-                if package["id"] != "studio.sandbox-terminal":
-                    continue
-                if package["compatible"] is not True or Version(package["version"]) < Version(
-                    "0.4.0"
-                ):
-                    return "plugin_outdated"
-                if package["lifetime"] == "session" and "headless" in package["enabled_frontends"]:
-                    return "available"
-            return "unavailable"
-        except (OSError, TimeoutError, ValueError, TypeError, KeyError):
-            return "unavailable"
-        finally:
-            if proc is not None and proc.returncode is None:
-                with contextlib.suppress(ProcessLookupError):
-                    proc.kill()
-                await proc.communicate()
-
-    def _terminal_permissions_hint(self) -> TerminalPermissions | None:
-        if (
-            self._closing
-            or self._failure
-            or self._maintaining
-            or not self._terminal_runner_allowed()
-        ):
-            return "unavailable"
-        task = self._terminal_catalog
-        if task is not None and not task.done():
-            return None
-        if task is None or self._terminal_catalog_generation != self._generation:
-            self._terminal_catalog_generation = self._generation
-            self._terminal_catalog = asyncio.create_task(self._inspect_terminal_package())
-            return None
-        return task.result()
 
     async def inspect_status(self) -> dict[str, Any]:
         # A lost restart ACK is reconciled by asking, never by stopping the process.
@@ -376,9 +274,17 @@ class CodingRuntime:
                 # A failed inspection leaves the process and the unknown state as they are.
                 pass
         status = self.status()
-        terminal = self._terminal_permissions_hint()
-        if terminal is not None:
-            status["terminal_permissions"] = terminal
+        if self._closing or self._maintaining:
+            return status
+        setup = await self._check_components(wait = False)
+        status["setup"] = {"state": setup.state}
+        if setup.message:
+            status["setup"]["message"] = setup.message
+        if setup.state == "ready":
+            status["terminal_permissions"] = (
+                "available" if self._terminal_runner_allowed() else "unavailable"
+            )
+            status["git_workspace"] = setup.git_enabled
         return status
 
     async def configure_local_serving(self, request) -> None:
@@ -506,12 +412,14 @@ class CodingRuntime:
                 raise self._failure
             if self.process is not None:
                 return
+            setup = await self._check_components(wait = True)
+            if setup.state != "ready":
+                raise CodingRuntimeError(
+                    "unavailable", setup.message or "Check the Code installation."
+                )
+            self._git_enabled = setup.git_enabled
             try:
                 environment = self._environment()
-                if self._preinstalled:
-                    self._preinstalled = False
-                elif self.package:
-                    await self._install(environment)
                 if self._owner_session:
                     self._capability_directory = tempfile.TemporaryDirectory(
                         prefix = "studio-coding-"
@@ -747,6 +655,16 @@ class CodingRuntime:
                 requires_reopen = True,
             )
         await self.start()
+        if (
+            method == "command"
+            and params
+            and params.get("name") in {"git-workspace", f"{coding_components.GIT}:git-workspace"}
+            and not self._git_enabled
+        ):
+            raise CodingRuntimeError(
+                "unsupported_command",
+                "Install a compatible Git workspace plugin to use Git in Code.",
+            )
         if self._connection_origin and method in {
             "catalog",
             "models",
@@ -1269,6 +1187,9 @@ class CodingRuntime:
                                 self._local_subject,
                                 self._local_credential_generation,
                             )
+                # A development rebuild may have changed the host and all three plugins.
+                if self._component_task is not None and self._component_task.done():
+                    self._component_task = None
                 await self.start(maintenance = True)
                 # Launched is not ready: the plugin must answer a ping.
                 try:
@@ -1305,11 +1226,9 @@ class CodingRuntime:
 
     async def _close(self) -> None:
         self._closing = True
-        if self._terminal_catalog is not None:
-            self._terminal_catalog.cancel()
-            await asyncio.gather(self._terminal_catalog, return_exceptions = True)
-        if self._prewarm_task is not None:
-            self._prewarm_task.cancel()
+        if self._component_task is not None:
+            self._component_task.cancel()
+            await asyncio.gather(self._component_task, return_exceptions = True)
         async with self._maintenance_lock:
             async with self._start_lock:
                 pass
@@ -1371,7 +1290,6 @@ def runtime_for(app) -> CodingRuntime:
     if active_generations.fenced(account.account_id):
         raise CodingRuntimeError("denied", "This Studio account is disabled.")
     if account.account_id == OWNER_ACCOUNT_ID and not account.via_api_key:
-        # The primary interactive runtime is also the one prewarmed during startup.
         runtime = getattr(app.state, "coding_runtime", None)
         if runtime is None:
             runtime = app.state.coding_runtime = CodingRuntime()

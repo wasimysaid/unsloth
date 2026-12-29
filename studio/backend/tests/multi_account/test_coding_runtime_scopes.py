@@ -83,8 +83,48 @@ async def test_subscription_registration_respects_installed_plugin_format_suppor
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rotation", ["rename", "password"])
-async def test_first_restart_after_login_change_rebinds_only_after_drain(
-    accounts, monkeypatch, tmp_path, rotation
+async def test_managed_login_changes_cannot_grant_host_runtime_access(accounts, rotation):
+    import httpx
+
+    from auth import storage
+    from routes.coding import router
+    from .support import bearer
+
+    app = FastAPI()
+    app.include_router(router, prefix = "/api/coding")
+    alice = accounts["alice"]
+    path = "/api/coding/runtime/restart"
+    body = {"scope": "all_hosted_conversations"}
+    previous = bearer("alice")
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
+        assert (await client.post(path, headers = previous, json = body)).status_code == 403
+        name = "alice"
+        if rotation == "rename":
+            name = "renamed"
+            storage.rename_account(alice.account_id, name)
+        else:
+            _, hashed, secret, _ = storage.get_user_and_secret(name)
+            assert storage.update_account_password(
+                name,
+                "new-account-password",
+                expect_password_hash = hashed,
+                expect_secret = secret,
+            )
+        assert (await client.post(path, headers = previous, json = body)).status_code == 401
+        current = bearer(name)
+        assert (await client.post(path, headers = current, json = body)).status_code == 403
+        assert (
+            await client.get("/api/coding/conversations/saved/overlap", headers = current)
+        ).status_code == 403
+    assert not hasattr(app.state, "coding_runtime")
+    assert not getattr(app.state, "coding_account_runtimes", {})
+
+
+@pytest.mark.asyncio
+async def test_owner_restart_after_password_rotation_rebinds_only_after_drain(
+    accounts, monkeypatch, tmp_path
 ):
     import httpx
 
@@ -95,37 +135,27 @@ async def test_first_restart_after_login_change_rebinds_only_after_drain(
 
     app = FastAPI()
     app.include_router(router, prefix = "/api/coding")
-    alice = accounts["alice"]
-    runtime = run_as(alice, runtime_for, app)
+    owner = accounts["unsloth"]
+    runtime = run_as(owner, runtime_for, app)
     replacement_frontend(tmp_path, runtime)
     monkeypatch.setenv("UNSLOTH_MIMIR_STUDIO_URL", "http://127.0.0.1:8800")
     path = "/api/coding/runtime/restart"
     body = {"scope": "all_hosted_conversations"}
-    previous = bearer("alice")
+    previous = bearer("unsloth")
     try:
         async with httpx.AsyncClient(
             transport = httpx.ASGITransport(app = app), base_url = "http://test"
         ) as client:
             assert (await client.post(path, headers = previous, json = body)).status_code == 200
             original, process = runtime.local_serving, runtime.process
-            name = "alice"
-            if rotation == "rename":
-                name = "renamed"
-                storage.rename_account(alice.account_id, name)
-            else:
-                _, hashed, secret, _ = storage.get_user_and_secret(name)
-                assert storage.update_account_password(
-                    name,
-                    "new-account-password",
-                    expect_password_hash = hashed,
-                    expect_secret = secret,
-                )
+            name = "unsloth"
+            assert storage.update_password(name, "new-owner-password", revoke_refresh_tokens = True)
             assert (await client.post(path, headers = previous, json = body)).status_code == 401
             current = bearer(name)
             ordinary = await client.get("/api/coding/conversations/saved/overlap", headers = current)
             assert ordinary.status_code == 200
-            assert runtime._local_subject == "alice"
-            for other in (accounts["bob"], as_api_caller(alice)):
+            assert runtime._local_subject == "unsloth"
+            for other in (accounts["bob"], as_api_caller(owner)):
                 with pytest.raises(CodingRuntimeError) as denied:
                     await arun_as(other, runtime.restart())
                 assert denied.value.code == "denied"
@@ -138,7 +168,7 @@ async def test_first_restart_after_login_change_rebinds_only_after_drain(
             assert runtime.local_serving.subject == name
             assert (
                 storage.validate_api_key_account(runtime.local_serving.key)[0]["account_id"]
-                == alice.account_id
+                == owner.account_id
             )
     finally:
         await runtime.close()
