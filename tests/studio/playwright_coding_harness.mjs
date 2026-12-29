@@ -13,6 +13,13 @@ const origin = process.argv[2] ?? "http://127.0.0.1:5231";
 const out = process.argv[3] ?? "/tmp/coding-harness-smoke";
 mkdirSync(out, { recursive: true });
 
+const panelContent = {
+  "panel-new-tab": "coding-panel-new-tab",
+  "panel-agents": "coding-child-row",
+  "panel-browser-empty": "coding-browser-panel",
+  "plan-panel": "coding-plan-revision",
+};
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const errors = [];
 const written = [];
@@ -22,6 +29,20 @@ for (const theme of ["light", "dark"]) {
     deviceScaleFactor: 2,
   });
   const page = await context.newPage();
+  // Use fallback icons in the offline Browser fixture. Playwright routing
+  // would disable the module cache shared by the workspace frames.
+  await page.addInitScript(() => {
+    if (new URLSearchParams(location.search).get("section") !== "panel-browser-empty") return;
+    const fetch = window.fetch;
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith("/api/browser/fetch") && typeof init?.body === "string") {
+        const { credentials, url } = JSON.parse(init.body);
+        if (credentials === "omit" && /\/(favicon\.ico|fluidicon\.png)$/.test(url))
+          return new Response(null, { status: 204 });
+      }
+      return fetch(input, init);
+    };
+  });
   page.on("pageerror", (error) => errors.push(`${theme}: ${error.message}`));
   page.on("response", (response) => {
     if (response.status() >= 400)
@@ -32,8 +53,6 @@ for (const theme of ["light", "dark"]) {
   );
   await page.waitForSelector("[data-smoke-section]");
   await page.evaluate(() => document.fonts.ready);
-  // Fixtures that open panel tabs do so just after first layout.
-  await page.waitForTimeout(500);
   // Spinners are frozen so screenshots compare frame to frame.
   await page.addStyleTag({
     content:
@@ -41,6 +60,13 @@ for (const theme of ["light", "dark"]) {
   });
   for (const section of await page.locator("[data-smoke-section]").all()) {
     const id = await section.getAttribute("data-smoke-section");
+    // Each workspace boots independently. Its heading can appear long before its tab.
+    const content = id.startsWith("subagent-") ? "coding-child-content" : panelContent[id];
+    if (content) {
+      const body = section.frameLocator("iframe").getByTestId(content).first();
+      await body.waitFor({ state: "visible" });
+      await body.evaluate((node) => node.ownerDocument.fonts.ready);
+    }
     const file = join(out, `${id}-${theme}.png`);
     await section.screenshot({ path: file });
     written.push(file);
