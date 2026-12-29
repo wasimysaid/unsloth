@@ -236,6 +236,36 @@ def test_sandboxed_launch_keeps_the_shell_contract(tmp_path):
 
 
 @pytest.mark.skipif(not _sandbox_engages(), reason = "needs the bubblewrap sandbox")
+def test_full_access_stays_read_only_in_plan_and_resumes_in_build(tmp_path):
+    root = tmp_path / "checkout"
+    root.mkdir()
+    draft = root / "draft"
+    draft.write_text("original", encoding = "utf-8")
+
+    def launch(session):
+        return helper(
+            tmp_path,
+            root,
+            "full",
+            "exec",
+            session,
+            root,
+            "/bin/sh",
+            "-c",
+            "cat draft && printf revised > draft",
+            stdin = json.dumps({"env": {}, "writable": []}),
+        )
+
+    planned = launch("plan")
+    assert planned.stdout == "original", planned.stderr
+    assert planned.returncode != 0
+    assert draft.read_text(encoding = "utf-8") == "original"
+    built = launch("build")
+    assert built.returncode == 0, built.stderr
+    assert draft.read_text(encoding = "utf-8") == "revised"
+
+
+@pytest.mark.skipif(not _sandbox_engages(), reason = "needs the bubblewrap sandbox")
 def test_a_launch_outside_the_checkout_starts_in_it(tmp_path):
     root = tmp_path / "checkout"
     root.mkdir()

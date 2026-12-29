@@ -212,8 +212,6 @@ struct Settings {
     edit_grant: Option<String>,
 }
 
-// A declined or cancelled call never launches. Keep a bounded set of one-use
-// admissions, and refuse a late launch whose entry has been retired.
 /// Where a session's settings are saved.
 struct Saved {
     key: Vec<u8>,
@@ -223,6 +221,9 @@ struct Saved {
 #[derive(Default)]
 struct Permissions {
     settings: RefCell<Settings>,
+    // A check can finish after a switch away from its mode and back again.
+    terminal_revision: Cell<u64>,
+    // Declined and cancelled calls never launch. Bound these one-use admissions.
     admissions: RefCell<VecDeque<(String, String, Mode)>>,
     saved: Option<Saved>,
     /// A sentence for the person, shown once with the next permissions reply.
@@ -247,6 +248,7 @@ impl Permissions {
         };
         Self {
             settings: RefCell::new(settings),
+            terminal_revision: Cell::default(),
             admissions: RefCell::default(),
             saved,
             notice: Cell::new(notice),
@@ -265,6 +267,8 @@ impl Permissions {
             return;
         }
         if previous.terminal != next.terminal {
+            self.terminal_revision
+                .set(self.terminal_revision.get().wrapping_add(1));
             self.admissions.borrow_mut().clear();
         }
         if let Some(saved) = &self.saved
@@ -275,13 +279,18 @@ impl Permissions {
         }
     }
 
-    fn admit(&self, id: String, command: String, mode: Mode) {
+    fn admit(&self, id: String, command: String, revision: u64) -> bool {
+        if self.terminal_revision.get() != revision {
+            return false;
+        }
+        let mode = self.mode();
         let mut admissions = self.admissions.borrow_mut();
         admissions.retain(|(previous, _, _)| *previous != id);
         if admissions.len() == 64 {
             admissions.pop_front();
         }
         admissions.push_back((id, command, mode));
+        true
     }
 
     fn take(&self, id: &str, command: &str) -> Option<Mode> {
@@ -501,6 +510,7 @@ impl Terminal {
             return ai::ToolPreExecutionOutcome::Continue(input);
         };
         let mode = self.permissions.mode();
+        let revision = self.permissions.terminal_revision.get();
         let (check, said) = match mode {
             Mode::Ask | Mode::Auto => runner.check(context, &command, mode).await,
             Mode::Off | Mode::Full => (None, String::new()),
@@ -515,8 +525,16 @@ impl Terminal {
                 ),
             });
         }
-        self.permissions
-            .admit(input.tool_call_id.clone(), command, mode);
+        if !self
+            .permissions
+            .admit(input.tool_call_id.clone(), command, revision)
+        {
+            return ai::ToolPreExecutionOutcome::Deny(ai::ToolPreExecutionDecision {
+                value: input,
+                reason: "Terminal permissions changed during the check. Run the command again."
+                    .into(),
+            });
+        }
         if verdict == Verdict::Ask {
             ai::ToolPreExecutionOutcome::Ask(ai::ToolPreExecutionDecision {
                 value: input,
@@ -581,14 +599,29 @@ mod tests {
     fn mode_changes_and_admissions_are_scoped_to_one_activation() {
         let first = Permissions::default();
         let second = Permissions::default();
-        first.admit("1".into(), "ls".into(), Mode::Auto);
+        assert!(first.admit("1".into(), "ls".into(), first.terminal_revision.get()));
         first.change(change(serde_json::json!({"terminal":"full"})), None);
         assert_eq!(first.take("1", "ls"), None);
         assert_eq!(second.mode(), Mode::Auto);
-        first.admit("2".into(), "pwd".into(), Mode::Full);
+        assert!(first.admit("2".into(), "pwd".into(), first.terminal_revision.get()));
         assert_eq!(second.take("2", "pwd"), None);
         assert_eq!(first.take("2", "pwd"), Some(Mode::Full));
         assert_eq!(first.take("2", "pwd"), None);
+    }
+
+    #[test]
+    fn a_terminal_switch_retires_in_flight_checks_even_if_the_mode_is_restored() {
+        let permissions = Permissions::default();
+        let pending = permissions.terminal_revision.get();
+        permissions.change(change(serde_json::json!({"terminal":"ask"})), None);
+        permissions.change(change(serde_json::json!({"terminal":"auto"})), None);
+        assert!(!permissions.admit("1".into(), "ls".into(), pending));
+        assert_eq!(permissions.take("1", "ls"), None);
+
+        let next = permissions.terminal_revision.get();
+        permissions.change(change(serde_json::json!({"edits":"ask"})), None);
+        assert!(permissions.admit("2".into(), "pwd".into(), next));
+        assert_eq!(permissions.take("2", "pwd"), Some(Mode::Auto));
     }
 
     fn edit(tool_name: &str) -> ai::ToolPreExecution {
@@ -695,7 +728,7 @@ mod tests {
     #[test]
     fn changing_the_checked_command_consumes_its_admission() {
         let permissions = Permissions::default();
-        permissions.admit("1".into(), "ls".into(), Mode::Auto);
+        assert!(permissions.admit("1".into(), "ls".into(), permissions.terminal_revision.get()));
         assert_eq!(permissions.take("1", "pwd"), None);
         assert_eq!(permissions.take("1", "ls"), None);
     }
@@ -795,7 +828,7 @@ mod tests {
             }),
             Ok(None),
         );
-        permissions.admit("1".into(), "ls".into(), Mode::Auto);
+        assert!(permissions.admit("1".into(), "ls".into(), permissions.terminal_revision.get()));
         permissions.change(change(serde_json::json!({"terminal":"ask"})), None);
         assert_eq!(permissions.mode(), Mode::Ask);
         assert_eq!(permissions.take("1", "ls"), None);
