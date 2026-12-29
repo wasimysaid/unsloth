@@ -48,6 +48,7 @@ import {
   isSilencedDesktopUpdateFailure,
 } from "@/lib/desktop-update-activity";
 import {
+  type ModelLifecycle,
   notifyModelLifecycle,
   subscribeModelLifecycle,
 } from "@/lib/model-lifecycle-events";
@@ -698,6 +699,7 @@ function unloadKeptModel(keptId: string): Promise<boolean> {
 }
 
 export async function syncInferenceStatusToStore(options?: {
+  ejected?: ModelLifecycle["ejected"];
   signal?: AbortSignal;
   adopting?: string;
   includeLoras?: boolean;
@@ -870,7 +872,10 @@ export async function syncInferenceStatusToStore(options?: {
         selectedCheckpoint &&
         (!modelLoading || options?.externalChatSlotLoad)
       ) {
-        if (wasResident) {
+        const intentional =
+          wasResident === options?.ejected?.checkpoint &&
+          (variantNow ?? null) === options?.ejected?.ggufVariant;
+        if (wasResident && !intentional) {
           toast.info(`${wasResident} is no longer loaded`, {
             description:
               "The server released it, as loading an image, video or audio model does, or its process stopped. Pick it again to keep chatting.",
@@ -1060,6 +1065,7 @@ export function useChatModelRuntime() {
 
   const refresh = useCallback(
     async (options?: {
+      ejected?: ModelLifecycle["ejected"];
       waitForServerModel?: boolean;
       signal?: AbortSignal;
       adopting?: string;

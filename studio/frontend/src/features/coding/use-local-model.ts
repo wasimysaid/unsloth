@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { notifyModelLifecycle } from "@/lib/model-lifecycle-events";
+import { notifyModelLifecycle, type ModelLifecycle } from "@/lib/model-lifecycle-events";
 import { ensureGpuDeviceCache } from "@/hooks/use-gpu-info";
 import {
   loadedModelsFromStatus,
@@ -9,6 +9,7 @@ import {
 } from "@/features/model-picker";
 import {
   getInferenceStatus,
+  resolveInferenceCheckpointId,
   unloadModel,
   syncKeepModelsLoaded,
   type InferenceStatusResponse,
@@ -22,8 +23,8 @@ import {
 } from "./local-model-preload";
 
 // A Code operation can settle after the user has returned to the retained Chat page.
-function notifyChatSlotChanged() {
-  notifyModelLifecycle({ runtime: "chat", source: "code", loading: false, model: null });
+function notifyChatSlotChanged(ejected?: ModelLifecycle["ejected"]) {
+  notifyModelLifecycle({ runtime: "chat", source: "code", loading: false, model: null, ejected });
 }
 
 export type LocalModelResidency = { state: "checking" | "unloaded" | "loading" | "loaded" };
@@ -214,11 +215,17 @@ export function useLocalModel(
     const active = preloader.current?.active();
     const requestId =
       !target && active?.id === id ? active?.requestId : undefined;
+    const resident = residents.current.find((model) => (model.checkpoint ?? model.id) === target);
+    const served = !target && snapshot?.id === id && !requestId ? snapshot.status : null;
+    const checkpoint = served ? resolveInferenceCheckpointId(served) : target;
     setUnloading(true);
     try {
       if (target) await unloadModel({ model_path: target });
       else if (id) await codingLocalModels.unload(id, requestId);
-      notifyChatSlotChanged();
+      notifyChatSlotChanged(checkpoint ? {
+        checkpoint,
+        ggufVariant: served?.gguf_variant ?? resident?.quant ?? null,
+      } : undefined);
       if (requestId) preloader.current?.dismissCompletion(requestId);
       if (mounted.current) {
         setRevision((value) => value + 1);

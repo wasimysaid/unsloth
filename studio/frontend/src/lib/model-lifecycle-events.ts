@@ -10,6 +10,7 @@ export type ModelRuntime = "chat" | "image" | "video" | "stt" | "tts" | "transla
 
 export type ModelLifecycle = {
   source?: "code";
+  ejected?: { checkpoint: string; ggufVariant: string | null };
   runtime: ModelRuntime;
   loading: boolean;
   model: string | null;

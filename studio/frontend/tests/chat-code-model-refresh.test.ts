@@ -15,6 +15,7 @@ function retainedChat() {
   const state = {
     params: { checkpoint: "" },
     residentCheckpoint: "",
+    activeGgufVariant: null as string | null,
     modelLoading: false,
     loadingModelPick: null as object | null,
   };
@@ -47,12 +48,19 @@ test("Code load and eject reconcile once on return and a late load reaches an al
       "@/lib/model-lifecycle-events": events,
       "@/hooks/use-gpu-info": { ensureGpuDeviceCache: async () => {} },
       "@/features/model-picker": { loadedModelsFromStatus: () => [] },
-      "@/features/chat": { getInferenceStatus: async () => ({}), syncKeepModelsLoaded() {} },
+      "@/features/chat": {
+        getInferenceStatus: async () => ({}), syncKeepModelsLoaded() {},
+        resolveInferenceCheckpointId: (status: { model_identifier: string }) => status.model_identifier,
+      },
       "@/features/settings": {},
       "@/features/hub": { subscribeInventory: () => () => {} },
       "./local-model-preload": preloader,
       "./api": { codingLocalModels: {
-        inventory: async () => [], state: async () => ({}),
+        inventory: async () => [],
+        state: async () => ({
+          loaded: true,
+          status: { active_model: "published", model_identifier: "model", gguf_variant: "Q4_K_M" },
+        }),
         load: () => pending, unload: async () => {},
       } },
     },
@@ -64,17 +72,46 @@ test("Code load and eject reconcile once on return and a late load reaches an al
   t.after(code.close);
   await code.settle();
   state.params.checkpoint = state.residentCheckpoint = "model";
+  state.activeGgufVariant = "Q4_K_M";
   await local.unload();
   await chat.settle();
   assert.equal(calls.length, 0);
   local.preload("model");
   code.close();
   await show();
-  assert.deepEqual(calls, [{ includeLoras: false }]);
+  assert.deepEqual(calls, [{
+    includeLoras: false, ejected: { checkpoint: "model", ggufVariant: "Q4_K_M" },
+  }]);
   state.params.checkpoint = state.residentCheckpoint = "";
   finish();
   await chat.settle();
   assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { includeLoras: false });
+});
+
+test("eject all remembers the Chat copy, and a later load invalidates the ejection", async (t) => {
+  const { chat, state, calls, show } = retainedChat();
+  t.after(chat.close);
+  await chat.settle();
+  state.params.checkpoint = state.residentCheckpoint = "model";
+  state.activeGgufVariant = "Q4_K_M";
+  const change = (checkpoint?: string, ggufVariant = "Q4_K_M") => events.notifyModelLifecycle({
+    source: "code", runtime: "chat", loading: false, model: null,
+    ejected: checkpoint ? { checkpoint, ggufVariant } : undefined,
+  });
+  change("model");
+  change("other");
+  await show();
+  assert.deepEqual(calls.pop(), {
+    includeLoras: false, ejected: { checkpoint: "model", ggufVariant: "Q4_K_M" },
+  });
+  change("model", "Q8_0");
+  await chat.settle();
+  assert.deepEqual(calls.pop(), { includeLoras: false });
+  change("model");
+  change();
+  await chat.settle();
+  assert.deepEqual(calls.pop(), { includeLoras: false });
 });
 
 test("unrelated lifecycle events and deliberate external, staged and in-flight Chat choices are left alone", async (t) => {
