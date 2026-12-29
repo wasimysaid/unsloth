@@ -21126,7 +21126,8 @@ def _names_the_resident_gguf(llama_backend, model_path: str) -> bool:
     return (
         bool(variant)
         and variant.lower() == resident_variant.lower()
-        and _matches_any(base, published)
+        # Code keeps the quant on the exact cache snapshot to protect a newer load.
+        and (base == identifier or _matches_any(base, published))
     )
 
 
