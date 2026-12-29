@@ -211,7 +211,6 @@ import {
   stripSearchImageTokens,
   ChatComposerFocusableContext,
   useChatActive,
-  useChatShortcutsActive,
   useChatAudioUpload,
   useInComparePane,
   useInDetachedChat,
@@ -8242,7 +8241,6 @@ const ComposerRightControls: FC<{
   };
   const aui = useAui();
   const chatActive = useChatActive();
-  const shortcutsActive = useChatShortcutsActive();
   const threadRunning = useAuiState(({ thread }) => thread.isRunning);
   const controlsRef = useRef<HTMLDivElement>(null);
   const claimsShortcut = useChatShortcutClaims(controlsRef);
@@ -8257,7 +8255,7 @@ const ComposerRightControls: FC<{
       if (composer.getState().canCancel) composer.cancel();
     },
     {
-      enabled: shortcutsActive && (threadRunning || isResearchActive),
+      enabled: chatActive && (threadRunning || isResearchActive),
       claims: () =>
         claimsShortcut() &&
         controlsRef.current !== null &&
