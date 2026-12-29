@@ -16,6 +16,8 @@ python3 scripts/mimir_dev.py --frontend-build
 
 The launcher builds the CLI and packages the three plugins under `mimir/target/studio-plugins/`. It serves Studio at `http://127.0.0.1:8899`. Use `--watch` for native and plugin changes, `--release` for an optimized host or `--mimir PATH` for another checkout. For a single package, run `python3 plugins/build.py git-workspace --output target/studio-plugins/git-workspace` from `mimir/`.
 
+With `--watch`, set `MIMIR_WATCH_PASSWORD` in the launcher's environment for automatic restarts with an existing owner account. The watcher signs out its temporary device after each restart attempt. Without a password, restart Mimir from Code after a rebuild. Studio reserves `UNSLOTH_STUDIO_PASSWORD` for setting the initial owner password.
+
 Studio only checks Code setup when the signed-in owner opens Code. Chat does no plugin installation. The first development launch can take a minute to compile Wasm. Other tabs share that work. If a check fails, repair the installation and choose **Check again**.
 
 | Component | Minimum version | Responsibility |

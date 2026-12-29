@@ -31,6 +31,14 @@ def test_edit_policy_is_required_for_every_session_even_with_other_host_requirem
     assert "UNSLOTH_CODING_SANDBOX_RUNNER" not in environment
 
 
+def test_studio_passwords_stay_out_of_the_native_host(monkeypatch):
+    for name in ("UNSLOTH_STUDIO_PASSWORD", "MIMIR_WATCH_PASSWORD"):
+        monkeypatch.setenv(name, "owner-only")
+    environment = CodingRuntime()._environment()
+    assert "UNSLOTH_STUDIO_PASSWORD" not in environment
+    assert "MIMIR_WATCH_PASSWORD" not in environment
+
+
 def test_bundled_components_pass_the_same_checks_as_a_separate_install():
     try:
         import tomllib  # novermin

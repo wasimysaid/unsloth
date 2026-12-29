@@ -13,8 +13,9 @@ Dev builds optimize the two compiler dependencies used to start Wasm plugins.
 CARGO_TARGET_DIR applies only to the CLI and is relative to the selected Mimir
 source unless absolute. Plugins are packaged under target/studio-plugins/.
 
-``--watch`` restarts only the Mimir runtime, so loaded models stay loaded. It signs
-in with UNSLOTH_STUDIO_PASSWORD when set; otherwise restart the runtime from Code.
+``--watch`` restarts only the Mimir runtime, so loaded models stay loaded. Set
+MIMIR_WATCH_PASSWORD for an existing owner, or restart the runtime from Code.
+Studio reserves UNSLOTH_STUDIO_PASSWORD for initial setup.
 """
 
 from __future__ import annotations
@@ -51,6 +52,9 @@ def run(
     env = None,
 ):
     print("+ " + " ".join(str(arg) for arg in argv), flush = True)
+    env = (os.environ if env is None else env).copy()
+    env.pop("MIMIR_WATCH_PASSWORD", None)
+    env.pop("UNSLOTH_STUDIO_PASSWORD", None)
     try:
         result = subprocess.run(argv, cwd = cwd, env = env)
     except OSError as error:
@@ -118,13 +122,16 @@ def snapshot(mimir):
 
 
 def restart_runtime(base):
-    password = os.environ.get("UNSLOTH_STUDIO_PASSWORD")
+    password = os.environ.get("MIMIR_WATCH_PASSWORD") or os.environ.get("UNSLOTH_STUDIO_PASSWORD")
     if not password:
         print(
-            "Rebuilt. Restart the Mimir runtime from Code (or set UNSLOTH_STUDIO_PASSWORD).",
+            "Rebuilt. Restart the Mimir runtime from Code (or set MIMIR_WATCH_PASSWORD).",
             flush = True,
         )
         return
+
+    # This local login must not go through a configured HTTP proxy.
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def post(
         path,
@@ -135,16 +142,25 @@ def restart_runtime(base):
         if token:
             headers["Authorization"] = "Bearer " + token
         request = urllib.request.Request(base + path, json.dumps(body).encode(), headers)
-        with urllib.request.urlopen(request, timeout = 120) as response:
-            return json.load(response)
+        with client.open(request, timeout = 120) as response:
+            if token is None:
+                return json.load(response)["access_token"]
 
     username = os.environ.get("UNSLOTH_STUDIO_USERNAME", "unsloth")
     try:
-        token = post("/api/auth/login", {"username": username, "password": password})[
-            "access_token"
-        ]
-        post("/api/coding/runtime/restart", {"scope": "all_hosted_conversations"}, token)
-        print("Rebuilt and restarted the Mimir runtime.", flush = True)
+        token = post("/api/auth/login", {"username": username, "password": password})
+        try:
+            post("/api/coding/runtime/restart", {"scope": "all_hosted_conversations"}, token)
+            print("Rebuilt and restarted the Mimir runtime.", flush = True)
+        finally:
+            # A leftover device keeps an owner runtime alive after browser logout.
+            try:
+                post("/api/auth/logout", {}, token)
+            except OSError:
+                print(
+                    "Couldn't sign the rebuild session out. Check Studio's signed-in devices.",
+                    flush = True,
+                )
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors = "replace")[:300]
         print(f"Rebuilt, but the runtime restart was refused ({error.code}): {detail}", flush = True)
@@ -207,6 +223,7 @@ def main():
     except DevError as error:
         sys.exit(f"mimir_dev: {error}")
     env = dict(os.environ, UNSLOTH_MIMIR_EXECUTABLE = str(binary), UNSLOTH_MIMIR_PLUGINS = str(plugins))
+    env.pop("MIMIR_WATCH_PASSWORD", None)
     argv = [
         str(args.python),
         str(STUDIO / "studio/backend/run.py"),

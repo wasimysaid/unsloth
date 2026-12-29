@@ -215,6 +215,7 @@ class CodingRuntime:
         environment = dict(os.environ)
         environment.pop("MIMIR_HOST_CONFIG", None)
         environment.pop("UNSLOTH_STUDIO_PASSWORD", None)
+        environment.pop("MIMIR_WATCH_PASSWORD", None)
         environment.pop("UNSLOTH_MIMIR_PLUGINS", None)
         # A trusted project's settings can change plugin selection after the
         # global catalog check. The host enforces this for children and reloads too.

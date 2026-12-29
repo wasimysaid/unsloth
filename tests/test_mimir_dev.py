@@ -1,11 +1,13 @@
 """Offline behavior checks for the local Studio developer launcher."""
 
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import Mock, patch
 
 from scripts import mimir_dev as dev
@@ -186,3 +188,51 @@ class MimirDevTests(unittest.TestCase):
         self.assertEqual(source, self.external)
         self.assertTrue(release)
         self.assertEqual(address, "http://127.0.0.1:9876")
+
+    def test_watch_credentials_are_for_login_only(self):
+        os.environ["MIMIR_WATCH_PASSWORD"] = "watch-only"
+        os.environ.pop("UNSLOTH_STUDIO_PASSWORD", None)
+        with patch.object(dev, "watch"):
+            _, backend = self.launch("--watch")
+        self.assertNotIn("MIMIR_WATCH_PASSWORD", backend)
+        self.assertNotIn("UNSLOTH_STUDIO_PASSWORD", backend)
+        os.environ["UNSLOTH_STUDIO_PASSWORD"] = "initial-only"
+        with patch.object(subprocess, "run") as build:
+            build.return_value.returncode = 0
+            dev.run(["cargo", "build"], self.bundled)
+            dev.run(["python", "plugins/build.py"], self.bundled, env = os.environ.copy())
+            for call in build.call_args_list:
+                self.assertNotIn("MIMIR_WATCH_PASSWORD", call.kwargs["env"])
+                self.assertNotIn("UNSLOTH_STUDIO_PASSWORD", call.kwargs["env"])
+        self.assertEqual(self.launch()[1]["UNSLOTH_STUDIO_PASSWORD"], "initial-only")
+
+    def test_watch_signs_out_only_its_own_device_even_when_restart_is_refused(self):
+        os.environ["MIMIR_WATCH_PASSWORD"] = "watch-only"
+        os.environ.pop("UNSLOTH_STUDIO_PASSWORD", None)
+        base = "http://127.0.0.1:9876"
+        for refused in (False, True):
+            with (
+                self.subTest(refused = refused),
+                patch.object(dev.urllib.request, "build_opener") as opener,
+            ):
+                client = opener.return_value
+                busy = urllib.error.HTTPError(base, 409, "Busy", {}, io.BytesIO(b"busy"))
+                client.open.side_effect = [
+                    io.BytesIO(b'{"access_token":"temporary"}'),
+                    busy if refused else io.BytesIO(b"{}"),
+                    io.BytesIO(b""),
+                ]
+                dev.restart_runtime(base)
+                requests = [item.args[0] for item in client.open.call_args_list]
+                self.assertEqual(
+                    [r.selector for r in requests],
+                    [
+                        "/api/auth/login",
+                        "/api/coding/runtime/restart",
+                        "/api/auth/logout",
+                    ],
+                )
+                self.assertIn(b"watch-only", requests[0].data)
+                for request in requests[1:]:
+                    self.assertEqual(request.get_header("Authorization"), "Bearer temporary")
+                    self.assertNotIn(b"watch-only", request.data)
