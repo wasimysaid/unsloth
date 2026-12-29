@@ -5,7 +5,7 @@
 Run with the backend acceptance dependencies and Python Playwright installed:
   .venv/bin/python studio/tools/coding_refresh_acceptance.py \
     --mimir ../mimir-input/target/debug/mimir \
-    --plugin-package ../mimir-input/target/studio-input-package \
+    --plugins ../mimir-input/target/studio-plugins \
     --evidence-dir ../evidence/browser-initial
 
 Every invocation creates a new isolated run directory. Only the external model
@@ -36,6 +36,14 @@ import urllib.request
 from urllib.parse import urlparse
 import zlib
 
+from coding_acceptance_plugins import (
+    install_plugins,
+    parse_runtime_args,
+    plugin_files,
+    runtime_env,
+    runtime_inputs,
+    sha256,
+)
 from coding_picker_scenarios import picker_trigger, picker_panel, picker_row, open_model_list
 from coding_provider_fixture import ProviderFixture
 from coding_ui import activity_toggle, create_and_open, enter_plan_mode, leave_plan_mode, open_saved
@@ -45,11 +53,6 @@ SKILL = "refresh-visual"
 SKILL_MARKER = "REFRESH_NATIVE_SKILL_BODY"
 RESULT = "REFRESH_NATIVE_FILE_CONTENT\n"
 FINAL = "REFRESH_NATIVE_COMPLETED"
-
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def large_png() -> bytes:
@@ -108,14 +111,11 @@ def network_counts(requests: list[dict], conversation: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description = __doc__)
-    parser.add_argument("--mimir", type = Path, required = True)
-    parser.add_argument("--plugin-package", type = Path, required = True)
     parser.add_argument("--evidence-dir", type = Path, required = True)
     parser.add_argument("--compilation-cache", type = Path)
     parser.add_argument("--image", type = Path)
     parser.add_argument("--chrome", default = "/usr/bin/google-chrome")
-    parser.add_argument("--install-timeout", type = int, default = 600)
-    args = parser.parse_args()
+    args = parse_runtime_args(parser, install_timeout = 600)
     root = Path(__file__).resolve().parents[2]
     evidence_root = args.evidence_dir.resolve()
     evidence_root.mkdir(parents = True, exist_ok = True)
@@ -131,7 +131,7 @@ def main() -> int:
         "run_id": run.name,
         "command": [sys.executable, *sys.argv],
         "evidence_dir": str(run),
-        "composition": "production auth/coding routers + built Studio UI + installed studio.frontend Wasm + native Mimir",
+        "composition": "production auth/coding routers + built Studio UI + three installed Code plugins + native Mimir",
         "provider": "deterministic loopback OpenAI Chat HTTP fixture; real native execution",
         "limitations": [
             "No external real-model or GPU validation.",
@@ -184,12 +184,10 @@ def main() -> int:
         return response.json()
 
     try:
-        mimir = args.mimir.resolve(strict = True)
-        package = args.plugin_package.resolve(strict = True)
+        mimir, plugins = runtime_inputs(args, run)
         files = [
             mimir,
-            package / "plugin.wasm",
-            package / "mimir-plugin.toml",
+            *plugin_files(plugins),
             root / "studio/frontend/dist/index.html",
             Path(__file__),
         ]
@@ -244,38 +242,27 @@ def main() -> int:
             "sha256": hashlib.sha256(png).hexdigest(),
         }
         password = secrets.token_urlsafe(24)
-        env = dict(
-            os.environ,
-            HOME = str(run),
-            UNSLOTH_STUDIO_HOME = str(run / "studio-home"),
-            MIMIR_CODING_AGENT_DIR = str(native),
-            UNSLOTH_MIMIR_EXECUTABLE = str(mimir),
-            UNSLOTH_MIMIR_PLUGIN_PACKAGE = str(package),
+        env = runtime_env(run, mimir)
+        env.update(
             CODING_ACCEPTANCE_PASSWORD = password,
-            CUDA_VISIBLE_DEVICES = "",
-            UNSLOTH_MIMIR_LOCAL_SERVING = "0",
-            MIMIR_DISABLE_MODELS_FETCH = "1",
-            MIMIR_MODELS_PATH = str(native / "catalog.json"),
             PYTHONPATH = str(root / "studio/backend"),
         )
-        for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MIMIR_SKILLS_DIR"):
-            env.pop(key, None)
-        stage("install-product-plugin")
-        with (run / "plugin-install.log").open("w", encoding = "utf-8") as install_log:
-            subprocess.run(
-                [str(mimir), "plugin", "install", str(package)],
-                env = env,
-                cwd = project,
-                stdout = install_log,
-                stderr = subprocess.STDOUT,
-                check = True,
-                timeout = args.install_timeout,
-            )
+        stage("install-code-plugins")
+        install_plugins(
+            plugins,
+            env = env,
+            cwd = project,
+            log = run / "plugin-install.log",
+            timeout = args.install_timeout,
+        )
         scenario(
-            "installed-product-plugin",
+            "installed-code-plugins",
             {
                 "native_sha256": report["artifacts"][str(mimir)]["sha256"],
-                "wasm_sha256": report["artifacts"][str(package / "plugin.wasm")]["sha256"],
+                "plugin_sha256": {
+                    str(path.relative_to(plugins)): report["artifacts"][str(path)]["sha256"]
+                    for path in plugin_files(plugins)
+                },
             },
         )
         with socket.socket() as sock:

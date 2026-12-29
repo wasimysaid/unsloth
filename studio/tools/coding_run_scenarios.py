@@ -169,7 +169,7 @@ def run_scenarios(
         evidence["status"] = "passed"
         scenario(
             "A9-live-provider",
-            f"Existing native provider profile completed rendered request {identifier}, real terminal/file/read outcomes; no credentials in browser prompt",
+            f"Environment-configured live provider completed rendered request {identifier}, real terminal/file/read outcomes; no credentials in browser prompt",
         )
         return
 

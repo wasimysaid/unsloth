@@ -4,7 +4,7 @@
 
 Example from the Studio repository root:
   .venv/bin/python studio/tools/coding_interaction_acceptance.py \
-    --mimir /path/to/mimir --plugin-package /path/to/package \
+    --mimir /path/to/mimir --plugins /path/to/target/studio-plugins \
     --frontend-dist .verification/interaction-refresh/dist \
     --evidence-dir ../evidence/interaction-browser
 
@@ -36,9 +36,17 @@ import urllib.request
 from urllib.parse import urlparse
 
 import coding_ui
+from coding_acceptance_plugins import (
+    install_plugins,
+    parse_runtime_args,
+    plugin_files,
+    runtime_env,
+    runtime_inputs,
+    sha256,
+)
 from coding_picker_scenarios import picker_trigger, picker_panel, picker_row, open_model_list
 from coding_provider_fixture import ProviderFixture
-from coding_refresh_acceptance import large_png, native_capture, sha256
+from coding_refresh_acceptance import large_png, native_capture
 from coding_recovery_scenarios import wait_native_terminal
 
 
@@ -238,7 +246,7 @@ class InteractionRun:
             "run_id": self.run.name,
             "command": [sys.executable, *sys.argv],
             "coverage": args.only,
-            "composition": "production auth/coding routers + supplied frontend dist + installed product Wasm + native runtime",
+            "composition": "production auth/coding routers + supplied frontend dist + three installed Code plugins + native runtime",
             "limitations": [
                 "Deterministic loopback provider, not external-model or GPU validation.",
                 "Browser response holds do not measure or prove native dispatcher concurrency.",
@@ -298,15 +306,12 @@ class InteractionRun:
 
     def setup(self):
         args = self.args
-        mimir, package, dist = (
-            path.resolve(strict = True)
-            for path in (args.mimir, args.plugin_package, args.frontend_dist)
-        )
+        mimir, plugins = runtime_inputs(args, self.run)
+        dist = args.frontend_dist.resolve(strict = True)
         assert (dist / "index.html").is_file() and (dist / "assets").is_dir()
         files = [
             mimir,
-            package / "plugin.wasm",
-            package / "mimir-plugin.toml",
+            *plugin_files(plugins),
             Path(__file__),
             dist / "index.html",
             *sorted((dist / "assets").glob("*")),
@@ -343,19 +348,10 @@ class InteractionRun:
         # deterministic model accepts image input.
         self.provider.configure(self.native, images = True)
         self.password = secrets.token_urlsafe(24)
-        env = dict(
-            os.environ,
-            HOME = str(self.run),
-            UNSLOTH_STUDIO_HOME = str(self.run / "studio-home"),
-            MIMIR_CODING_AGENT_DIR = str(self.native),
-            UNSLOTH_MIMIR_EXECUTABLE = str(mimir),
-            UNSLOTH_MIMIR_PLUGIN_PACKAGE = str(package),
+        env = runtime_env(self.run, mimir)
+        env.update(
             CODING_ACCEPTANCE_PASSWORD = self.password,
             CODING_ACCEPTANCE_DIST = str(dist),
-            CUDA_VISIBLE_DEVICES = "",
-            UNSLOTH_MIMIR_LOCAL_SERVING = "0",
-            MIMIR_DISABLE_MODELS_FETCH = "1",
-            MIMIR_MODELS_PATH = str(self.native / "catalog.json"),
             PYTHONPATH = str(self.root / "studio/backend"),
             RAYON_NUM_THREADS = "4",
             TOKIO_WORKER_THREADS = "4",
@@ -363,19 +359,14 @@ class InteractionRun:
             OPENBLAS_NUM_THREADS = "4",
             MKL_NUM_THREADS = "4",
         )
-        for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MIMIR_SKILLS_DIR"):
-            env.pop(key, None)
-        self.stage("install-product")
-        with (self.run / "plugin-install.log").open("w", encoding = "utf-8") as output:
-            subprocess.run(
-                [str(mimir), "plugin", "install", str(package)],
-                cwd = self.projects[0],
-                env = env,
-                stdout = output,
-                stderr = subprocess.STDOUT,
-                check = True,
-                timeout = args.install_timeout,
-            )
+        self.stage("install-code-plugins")
+        install_plugins(
+            plugins,
+            env = env,
+            cwd = self.projects[0],
+            log = self.run / "plugin-install.log",
+            timeout = args.install_timeout,
+        )
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -1231,17 +1222,14 @@ class InteractionRun:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description = __doc__)
-    parser.add_argument("--mimir", type = Path, required = True)
-    parser.add_argument("--plugin-package", type = Path, required = True)
     parser.add_argument("--frontend-dist", type = Path, required = True)
     parser.add_argument("--evidence-dir", type = Path, required = True)
     parser.add_argument("--compilation-cache", type = Path)
-    parser.add_argument("--install-timeout", type = int, default = 300)
     parser.add_argument("--chrome", default = "/usr/bin/google-chrome")
     parser.add_argument(
         "--only", choices = ("all", "landing", "stop", "inputs", "controls"), default = "all"
     )
-    args = parser.parse_args()
+    args = parse_runtime_args(parser, install_timeout = 300)
     run = InteractionRun(args)
     try:
         run.setup()

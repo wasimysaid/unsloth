@@ -9,12 +9,13 @@ checks access to a mode-000 directory). Example from the repository root:
  .venv/bin/python studio/tools/coding_browser_acceptance.py \
    --mimir-source ./mimir --workload plan --evidence-dir /tmp/studio-plan
 
-To reuse a build, pass --mimir /path/to/mimir and --plugin-package /path/to/package
+To reuse a build, pass --mimir /path/to/mimir and --plugins /path/to/target/studio-plugins
 instead of --mimir-source. Use --workload opening for a shorter smoke test.
 The child server mounts production auth/coding modules and built Studio UI only,
 not ML/training startup. Default deterministic mode uses an external HTTP protocol
-fixture and real native tools, not a live model. --workload live uses the existing
-native provider/credential profile directly; history remains Mimir-owned there.
+fixture and real native tools, not a live model. For live, inputs-live and file-changes-live,
+supply provider credentials via environment variables. Every workload uses a
+fresh native profile and HOME. Saved credentials and settings are never copied.
 Disposable projects, Studio auth and evidence stay in evidence-dir. Use a distinct
 evidence directory for each run. --workload opening runs the previous opening suite;
 --workload plan exercises native Plan refusal, each action, history and lost-ACK recovery.
@@ -27,7 +28,7 @@ sends its text. Idle conversations are therefore created through the authenticat
 native HTTP API and opened deliberately from the sidebar.
 --workload file-changes verifies real write/edit/edit profiles and replay, followed
 by separately labelled synthetic rendered history edge cases. file-changes-live
-requests the same operations from the existing host provider (180-second deadline).
+requests the same operations from the environment-configured provider (180-second deadline).
 --workload reading verifies paced real native streaming and reader geometry/focus
 at desktop/narrow sizes, then explicitly SYNTHETIC bounded long-history pages,
 repeated/large diffs and tool outputs with backward/forward access and reopen.
@@ -36,7 +37,6 @@ repeated/large diffs and tool outputs with backward/forward access and reopen.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,6 +51,14 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from coding_acceptance_plugins import (
+    install_plugins,
+    parse_runtime_args,
+    plugin_files,
+    runtime_env,
+    runtime_inputs,
+    sha256,
+)
 from coding_provider_fixture import ProviderFixture
 from coding_run_scenarios import run_scenarios
 from coding_picker_scenarios import run_picker_scenarios
@@ -138,14 +146,6 @@ def link_compilation_cache(native: Path, cache: Path) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description = __doc__)
-    runtime_input = parser.add_mutually_exclusive_group(required = True)
-    runtime_input.add_argument("--mimir", type = Path)
-    runtime_input.add_argument(
-        "--mimir-source",
-        type = Path,
-        help = "Build the current paired source and product package before acceptance",
-    )
-    parser.add_argument("--plugin-package", type = Path)
     parser.add_argument(
         "--commands-package",
         type = Path,
@@ -161,7 +161,7 @@ def main() -> None:
         "--workload",
         choices = WORKLOADS,
         default = "deterministic",
-        help = "Fixture workloads use controlled HTTP provider replies with real native execution; live uses the existing native provider/credential profile and never copies credentials",
+        help = "Fixture workloads use controlled HTTP provider replies with real native execution; live workloads require provider credentials in the environment",
     )
     parser.add_argument("--browser", choices = ("chromium", "firefox"), default = "chromium")
     parser.add_argument(
@@ -169,7 +169,10 @@ def main() -> None:
         default = "/usr/bin/google-chrome" if Path("/usr/bin/google-chrome").is_file() else None,
         help = "Chromium executable (defaults to system Google Chrome or Playwright Chromium)",
     )
-    args = parser.parse_args()
+    args = parse_runtime_args(parser, install_timeout = 240)
+    live = args.workload in ("live", "inputs-live", "file-changes-live")
+    if live and args.compilation_cache:
+        parser.error("Compilation cache reuse is restricted to isolated fixture workloads")
     if args.workload == "commands" and args.commands_package is None:
         parser.error("--commands-package is required for contributed command acceptance")
     root = Path(__file__).resolve().parents[2]
@@ -177,53 +180,24 @@ def main() -> None:
     if evidence.is_relative_to(root):
         parser.error("Evidence must be outside the Git worktree")
     evidence.mkdir(parents = True, exist_ok = True)
-    if args.mimir_source:
-        source = args.mimir_source.resolve()
-        with (evidence / "paired-build.log").open("w", encoding = "utf-8") as build_log:
-            build = ["cargo", "build", "--locked", "-p", "mimir-cli", "--bin", "mimir"]
-            subprocess.run(
-                build,
-                cwd = source,
-                stdout = build_log,
-                stderr = subprocess.STDOUT,
-                check = True,
-                timeout = 1200,
-            )
-            metadata = json.loads(
-                subprocess.check_output(
-                    ["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd = source
-                )
-            )
-            args.mimir = (
-                Path(metadata["target_directory"])
-                / "debug"
-                / ("mimir.exe" if os.name == "nt" else "mimir")
-            )
-            args.plugin_package = evidence / "current-product-package"
-            subprocess.run(
-                [
-                    sys.executable,
-                    "plugins/build.py",
-                    "studio-frontend",
-                    "--output",
-                    str(args.plugin_package),
-                ],
-                cwd = source,
-                stdout = build_log,
-                stderr = subprocess.STDOUT,
-                check = True,
-                timeout = 1000,
-            )
-    elif args.plugin_package is None:
-        parser.error("--plugin-package is required with --mimir")
     state_root = evidence / ("state-" + secrets.token_hex(4))
     state_root.mkdir()
-    home = state_root / "studio-home"
-    live = args.workload in ("live", "inputs-live", "file-changes-live")
-    if live and args.compilation_cache:
-        parser.error("Compilation cache reuse is restricted to isolated fixture workloads")
-    native = shared_trust_path().parent if live else state_root / "mimir-home"
-    native.mkdir(exist_ok = True)
+    try:
+        mimir, plugins = runtime_inputs(args, state_root)
+    except Exception as exc:
+        report = {
+            "kind": "browser",
+            "run_id": state_root.name,
+            "command": [sys.executable, *sys.argv],
+            "status": "failed",
+            "setup_stage": "runtime-inputs",
+            "error": str(exc),
+            "cleanup": {"hosted_runtime_started": False},
+        }
+        (evidence / "report.json").write_text(json.dumps(report, indent = 2) + "\n", encoding = "utf-8")
+        raise
+    native = state_root / "mimir-home"
+    native.mkdir()
     if args.compilation_cache:
         args.compilation_cache = link_compilation_cache(native, args.compilation_cache)
     provider = ProviderFixture() if args.workload in FIXTURE_WORKLOADS else None
@@ -251,40 +225,25 @@ def main() -> None:
     file_path.write_text("directory validation fixture\n", encoding = "utf-8")
     denied.chmod(0)
     trust_path = native / "trust.json"
-    if not live:
-        trust_path.write_text(json.dumps({str(projects.resolve()): False}) + "\n", encoding = "utf-8")
+    trust_path.write_text(json.dumps({str(projects.resolve()): False}) + "\n", encoding = "utf-8")
     shared_trust = shared_trust_path()
 
     def fingerprint(path):
-        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        return sha256(path) if path.is_file() else None
 
     trust_before = fingerprint(trust_path)
     shared_before = fingerprint(shared_trust)
     password = secrets.token_urlsafe(24)
-    env = dict(
-        os.environ,
-        UNSLOTH_STUDIO_HOME = str(home),
-        MIMIR_CODING_AGENT_DIR = str(native),
-        UNSLOTH_MIMIR_EXECUTABLE = str(args.mimir.resolve()),
-        UNSLOTH_MIMIR_PLUGIN_PACKAGE = str(args.plugin_package.resolve()),
+    env = runtime_env(state_root, mimir, live = live)
+    env.update(
         CODING_ACCEPTANCE_PASSWORD = password,
-        CUDA_VISIBLE_DEVICES = "",
-        UNSLOTH_MIMIR_LOCAL_SERVING = "0",
         PYTHONPATH = str(root / "studio" / "backend"),
     )
-    if not live:
-        # Fixture tools must not discover the user's native instructions or credentials.
-        env.update(
-            HOME = str(state_root),
-            MIMIR_DISABLE_MODELS_FETCH = "1",
-            MIMIR_MODELS_PATH = str(native / "catalog.json"),
-        )
-        for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MIMIR_SKILLS_DIR"):
-            env.pop(key, None)
     source_revisions = {
         "studio": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd = root, text = True).strip()
     }
     if args.mimir_source:
+        source = args.mimir_source.resolve()
         if source == root / "mimir":
             source_revisions["mimir"] = source_revisions["studio"]
         elif (source / ".git").exists():
@@ -295,11 +254,13 @@ def main() -> None:
         "kind": "browser",
         "command": [sys.executable, *sys.argv],
         "source_revisions": source_revisions,
-        "native_sha256": fingerprint(args.mimir.resolve()),
-        "plugin_sha256": fingerprint(args.plugin_package.resolve() / "plugin.wasm"),
+        "native_sha256": fingerprint(mimir),
+        "plugin_sha256": {
+            str(path.relative_to(plugins)): fingerprint(path) for path in plugin_files(plugins)
+        },
         "frontend_index_sha256": fingerprint(root / "studio/frontend/dist/index.html"),
         "projects": {"first": str(first), "second": str(second)},
-        "composition": "production coding/auth routers + built Studio UI + installed product plugin + native Mimir",
+        "composition": "production coding/auth routers + built Studio UI + three installed Code plugins + native Mimir",
         "provider_workload": args.workload,
         "run_id": state_root.name,
         "viewports": [[1440, 1000], [390, 844]],
@@ -325,21 +286,34 @@ def main() -> None:
         page.screenshot(path = str(path), full_page = True, animations = "disabled")
         report["artifacts"].append(str(path))
 
-    # No shared configuration or trust records are modified by installation.
+    setup_stage = "product-plugin-install"
     try:
-        with (evidence / "plugin-install.log").open("w", encoding = "utf-8") as output:
-            subprocess.run(
-                [
-                    str(args.mimir.resolve()),
-                    "plugin",
-                    "install",
-                    str(args.plugin_package.resolve()),
-                ],
-                env = env,
-                stdout = output,
-                stderr = subprocess.STDOUT,
-                check = True,
-                timeout = 240,
+        install_plugins(
+            plugins,
+            env = env,
+            cwd = first,
+            log = evidence / "plugin-install.log",
+            timeout = args.install_timeout,
+        )
+        if args.workload == "commands":
+            setup_stage = "commands-plugin-install"
+            with (evidence / "commands-install.log").open("w", encoding = "utf-8") as output:
+                subprocess.run(
+                    [
+                        str(mimir),
+                        "plugin",
+                        "install",
+                        str(args.commands_package.resolve()),
+                    ],
+                    env = env,
+                    cwd = first,
+                    stdout = output,
+                    stderr = subprocess.STDOUT,
+                    check = True,
+                    timeout = args.install_timeout,
+                )
+            report["commands_fixture_sha256"] = fingerprint(
+                args.commands_package.resolve() / "plugin.wasm"
             )
     except BaseException as exc:
         # Setup is not browser/native-workload success. Preserve source/run/hash
@@ -349,7 +323,7 @@ def main() -> None:
             provider.close()
         report.update(
             status = "failed",
-            setup_stage = "product-plugin-install",
+            setup_stage = setup_stage,
             error = str(exc),
             cleanup = {
                 "hosted_runtime_started": False,
@@ -358,24 +332,6 @@ def main() -> None:
         )
         (evidence / "report.json").write_text(json.dumps(report, indent = 2) + "\n", encoding = "utf-8")
         raise
-    if args.workload == "commands":
-        with (evidence / "commands-install.log").open("w", encoding = "utf-8") as output:
-            subprocess.run(
-                [
-                    str(args.mimir.resolve()),
-                    "plugin",
-                    "install",
-                    str(args.commands_package.resolve()),
-                ],
-                env = env,
-                stdout = output,
-                stderr = subprocess.STDOUT,
-                check = True,
-                timeout = 240,
-            )
-        report["commands_fixture_sha256"] = fingerprint(
-            args.commands_package.resolve() / "plugin.wasm"
-        )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -969,7 +925,7 @@ def main() -> None:
             # after that other process confirms EOF cleanup.
             with (evidence / "foreign-owner.log").open("w", encoding = "utf-8") as foreign_log:
                 foreign = subprocess.Popen(
-                    [str(args.mimir.resolve()), "plugin", "run", "studio.frontend"],
+                    [str(mimir), "plugin", "run", "studio.frontend"],
                     env = env,
                     stdin = subprocess.PIPE,
                     stdout = subprocess.PIPE,
@@ -1209,9 +1165,7 @@ def main() -> None:
         }
         scenario(
             "A6-saved-policy",
-            "Native saved trust fingerprints unchanged"
-            if live
-            else "Opened/reopened beneath isolated saved ancestor distrust; isolated and real shared trust fingerprints unchanged",
+            "Opened/reopened beneath isolated saved ancestor distrust; isolated and real shared trust fingerprints unchanged",
         )
         report["status"] = report.get("workload", {}).get("status", "passed")
     except BaseException as exc:

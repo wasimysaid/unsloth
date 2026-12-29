@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """CPU checks for policy isolation and the external provider protocol fixture."""
 
+import hashlib
 import os
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 
+from coding_acceptance_plugins import runtime_env, runtime_inputs
 from coding_browser_acceptance import (
     FIXTURE_WORKLOADS,
     WORKLOADS,
@@ -80,6 +82,131 @@ class SharedTrustEvidenceTests(unittest.TestCase):
             self.assertEqual(shared_trust_path(), Path("/fixture/native/trust.json"))
 
 
+class PluginSetupTests(unittest.TestCase):
+    slugs = ("studio-frontend", "git-workspace", "studio-sandbox-terminal")
+
+    def test_build_uses_same_checkout_for_native_and_all_plugins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "mimir"
+            source.mkdir()
+            args = SimpleNamespace(mimir = None, mimir_source = source)
+            with (
+                patch.object(subprocess, "run") as build,
+                patch.object(
+                    subprocess, "check_output", return_value = '{"target_directory":"/target"}'
+                ),
+            ):
+                mimir, plugins = runtime_inputs(args, root)
+            self.assertEqual(mimir, Path("/target/debug/mimir"))
+            self.assertEqual(plugins, root / "studio-plugins")
+            self.assertEqual(
+                [call.args[0] for call in build.call_args_list],
+                [
+                    ["cargo", "build", "--locked", "-p", "mimir-cli", "--bin", "mimir"],
+                    *(
+                        [sys.executable, "plugins/build.py", slug, "--output", str(plugins / slug)]
+                        for slug in self.slugs
+                    ),
+                ],
+            )
+            for call in build.call_args_list:
+                self.assertEqual(call.kwargs["cwd"], source)
+                self.assertTrue(call.kwargs["check"])
+
+    def test_live_environment_uses_disposable_home_and_environment_credentials(self):
+        inherited = {
+            "HOME": "/shared",
+            "MIMIR_CODING_AGENT_DIR": "/shared/agent",
+            "MIMIR_HOST_CONFIG": "/shared/config",
+            "UNSLOTH_MIMIR_PLUGINS": "/shared/plugins",
+            "OPENAI_API_KEY": "fixture",
+            "OPENROUTER_API_KEY": "fixture",
+        }
+        run = Path("/isolated")
+        with patch.dict(os.environ, inherited, clear = True):
+            for live in (False, True):
+                env = runtime_env(run, run / "mimir", live = live)
+                self.assertEqual(env["HOME"], "/isolated")
+                self.assertEqual(env["MIMIR_CODING_AGENT_DIR"], "/isolated/mimir-home")
+                self.assertEqual(env["UNSLOTH_MIMIR_EXECUTABLE"], "/isolated/mimir")
+                self.assertNotIn("UNSLOTH_MIMIR_PLUGINS", env)
+                self.assertNotIn("MIMIR_HOST_CONFIG", env)
+                for key in ("OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+                    self.assertEqual(env.get(key), "fixture" if live else None)
+
+    def test_all_drivers_report_failed_install_before_server_startup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "assets").mkdir()
+            (root / "index.html").touch()
+            mimir = root / "mimir"
+            mimir.write_text(
+                f"#!{sys.executable}\n"
+                "import os, sys\n"
+                "assert os.environ['MIMIR_CODING_AGENT_DIR'] == os.path.join(os.environ['HOME'], 'mimir-home')\n"
+                "assert sys.argv[1:3] == ['plugin', 'install']\n"
+                "print('install', os.path.basename(sys.argv[3]))\n"
+                "sys.exit(int(sys.argv[3].endswith('studio-sandbox-terminal')))\n"
+            )
+            mimir.chmod(0o700)
+            plugins = root / "plugins"
+            hashes = {}
+            for slug in self.slugs:
+                (plugins / slug).mkdir(parents = True)
+                for name in ("plugin.wasm", "mimir-plugin.toml"):
+                    path = plugins / slug / name
+                    path.write_text(f"{slug}/{name}")
+                    hashes[path] = hashlib.sha256(path.read_bytes()).hexdigest()
+            for driver, extra in (
+                ("browser", ["--workload", "opening"]),
+                ("interaction", ["--frontend-dist", str(root)]),
+                ("refresh", []),
+            ):
+                with self.subTest(driver = driver):
+                    script = Path(__file__).with_name(f"coding_{driver}_acceptance.py")
+                    evidence = root / driver
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            str(script),
+                            "--mimir",
+                            str(mimir),
+                            "--plugins",
+                            str(plugins),
+                            "--evidence-dir",
+                            str(evidence),
+                            *extra,
+                        ],
+                        env = dict(
+                            os.environ, HOME = str(root), MIMIR_CODING_AGENT_DIR = str(root / "shared")
+                        ),
+                        capture_output = True,
+                        text = True,
+                        timeout = 20,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    reports = list(evidence.rglob("report.json"))
+                    self.assertEqual(len(reports), 1, result.stderr)
+                    report = json.loads(reports[0].read_text())
+                    self.assertEqual(report["status"], "failed")
+                    self.assertIn("studio-sandbox-terminal", report["error"])
+                    run = reports[0].parent
+                    self.assertFalse((run / "server.log").exists())
+                    self.assertFalse((root / "shared").exists())
+                    log = (run / "plugin-install.log").read_text().splitlines()
+                    self.assertEqual(
+                        [line for line in log if line.startswith("install ")],
+                        [f"install {slug}" for slug in self.slugs],
+                    )
+                    for path, digest in hashes.items():
+                        if driver == "browser":
+                            actual = report["plugin_sha256"][str(path.relative_to(plugins))]
+                        else:
+                            actual = report["artifacts"][str(path)]["sha256"]
+                        self.assertEqual(actual, digest)
+
+
 class CompilationCacheTests(unittest.TestCase):
     def test_reuses_only_compiled_bytes_and_keeps_saved_state_isolated(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -109,7 +236,7 @@ class CompilationCacheTests(unittest.TestCase):
                     str(Path(__file__).with_name("coding_browser_acceptance.py")),
                     "--mimir",
                     str(root / "not-invoked"),
-                    "--plugin-package",
+                    "--plugins",
                     str(root / "not-installed"),
                     "--compilation-cache",
                     str(root / "cache"),
