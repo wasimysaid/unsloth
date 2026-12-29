@@ -44,7 +44,7 @@ def _supports(value: str, minimum: str) -> bool:
         return False
 
 
-def check_catalog(catalog: dict) -> Setup:
+def check_catalog(catalog: dict, *, allow_git: bool = True) -> Setup:
     if not _supports(catalog.get("runtime_version"), HOST):
         return Setup(
             "incompatible",
@@ -64,7 +64,7 @@ def check_catalog(catalog: dict) -> Setup:
         )
         if plugin_id == GIT:
             # Git is optional. Other Code commands must still work without it.
-            git_enabled = available
+            git_enabled = available and allow_git
             continue
         if not available:
             # The terminal plugin also enforces approvals for ordinary file edits.
@@ -103,33 +103,34 @@ async def _run(executable: str, env: dict[str, str], *args: str) -> bytes:
     return stdout or b""
 
 
-def _development_packages(root: Path) -> list[Path]:
+def _development_package(root: Path, plugin_id: str) -> Path:
     try:
         import tomllib  # novermin
     except ImportError:
         import tomli as tomllib
 
-    packages = []
-    for plugin_id, (folder, version, _) in PLUGINS.items():
-        package = root / folder
-        if plugin_id == GIT and not package.exists():
-            continue
-        manifest = tomllib.loads((package / "mimir-plugin.toml").read_text(encoding = "utf-8"))
-        if (
-            manifest.get("id") != plugin_id
-            or not _supports(manifest.get("version"), version)
-            or manifest.get("artifact") != "plugin.wasm"
-            or not (package / "plugin.wasm").is_file()
-        ):
-            raise ValueError("Invalid Studio plugin package")
-        packages.append(package)
-    return packages
+    folder, version, _ = PLUGINS[plugin_id]
+    package = root / folder
+    manifest = tomllib.loads((package / "mimir-plugin.toml").read_text(encoding = "utf-8"))
+    if (
+        manifest.get("id") != plugin_id
+        or not _supports(manifest.get("version"), version)
+        or manifest.get("artifact") != "plugin.wasm"
+        or not (package / "plugin.wasm").is_file()
+    ):
+        raise ValueError("Invalid Studio plugin package")
+    return package
 
 
 async def prepare(executable: str, env: dict[str, str], bundle: str | None) -> Setup:
+    allow_git = True
     if bundle:
+        root = Path(bundle)
         try:
-            packages = await asyncio.to_thread(_development_packages, Path(bundle))
+            packages = [
+                await asyncio.to_thread(_development_package, root, plugin_id)
+                for plugin_id in (FRONTEND, TERMINAL)
+            ]
             for package in packages:
                 await _run(executable, env, "install", str(package))
         except (ImportError, OSError, ValueError, asyncio.TimeoutError):
@@ -137,9 +138,15 @@ async def prepare(executable: str, env: dict[str, str], bundle: str | None) -> S
                 "incompatible",
                 "Code couldn't install its development plugins. Rebuild them with scripts/mimir_dev.py.",
             )
+        try:
+            git = await asyncio.to_thread(_development_package, root, GIT)
+            await _run(executable, env, "install", str(git))
+        except (OSError, ValueError, asyncio.TimeoutError):
+            # A prior checkout's copy may still appear in the profile's catalog.
+            allow_git = False
     try:
         data = await _run(executable, env, "list", "--json")
-        return check_catalog(json.loads(data))
+        return check_catalog(json.loads(data), allow_git = allow_git)
     except FileNotFoundError:
         return Setup("missing", "Studio couldn't find Mimir. Check the coding agent installation.")
     except (OSError, ValueError, TypeError, KeyError, AttributeError, asyncio.TimeoutError):

@@ -107,6 +107,42 @@ async def test_no_installer_for_external_runtime_and_no_partial_bundle(monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("problem", ["absent", "corrupt", "outdated", "rejected", None])
+async def test_optional_git_bundle_only_controls_git(monkeypatch, tmp_path, problem):
+    bundle = development_bundle(tmp_path)
+    git = tmp_path / "git-workspace"
+    manifest = git / "mimir-plugin.toml"
+    if problem == "absent":
+        (git / "plugin.wasm").unlink()
+        manifest.unlink()
+        git.rmdir()
+    elif problem == "corrupt":
+        manifest.write_text("[", encoding = "utf-8")
+    elif problem == "outdated":
+        manifest.write_text(
+            manifest.read_text(encoding = "utf-8").replace(
+                components.PLUGINS[components.GIT][1], "0.1.0"
+            ),
+            encoding = "utf-8",
+        )
+    installed = []
+
+    async def run(_executable, _env, op, argument):
+        if op == "list":
+            # A previous launch may have installed a working copy in this profile.
+            return json.dumps(catalog()).encode()
+        if Path(argument) == git and problem == "rejected":
+            raise ValueError("invalid wasm")
+        installed.append(Path(argument).name)
+
+    monkeypatch.setattr(components, "_run", run)
+    result = await components.prepare("mimir", {}, bundle)
+    assert result == components.Setup("ready", git_enabled = problem is None)
+    assert installed[:2] == ["studio-frontend", "studio-sandbox-terminal"]
+    assert ("git-workspace" in installed) == (problem is None)
+
+
+@pytest.mark.asyncio
 async def test_no_spawn_before_setup_and_recheck_after_repair(monkeypatch):
     runtime = CodingRuntime()
     runtime.bundle = None
