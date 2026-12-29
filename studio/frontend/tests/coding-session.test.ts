@@ -401,6 +401,7 @@ test("the new-conversation folder and model are remembered across New and reload
   // The canonical folder of what was created is the next default.
   assert.equal(first.getSnapshot().project, "/canonical/a");
   assert.equal(first.getSnapshot().autoSend, true);
+  assert.deepEqual(first.getSnapshot().autoSendTarget, created[0][1]);
   first.clearAutoSend();
   assert.equal(first.startNew(), true);
   assert.equal(first.getSnapshot().active, null);

@@ -43,6 +43,7 @@ function feedbackProps(node: unknown): Feedback {
 
 type LocalModel = { id: string; group: string; quant: string | null; name: string };
 type LocalStub = {
+  error?: string | null;
   models: LocalModel[];
   cancelLoad?: (() => void) | null;
   residency: { state: string };
@@ -961,4 +962,75 @@ test("ejecting a sibling GGUF copy preserves its quant-qualified target", async 
   source.eject("org/repo:Q8");
   source.eject();
   assert.deepEqual(targets, ["org/repo:Q8", undefined]);
+});
+
+test("a local lookup holds Send on a connected route and a later pick supersedes it", async () => {
+  let finish!: (models: LocalModel[]) => void;
+  const changes: selection.CodingConfigurationChange[] = [];
+  const view = mount(0, {
+    models: [], residency: { state: "unloaded" },
+    refresh: () => new Promise((resolve) => { finish = resolve; }),
+    preload: () => {}, unload: async () => {},
+  });
+  const base = localProps(async (change) => { changes.push(change); });
+  const [local] = await base.readCatalog();
+  const remote = { ...local, id: "remote" };
+  let catalog = [local, remote];
+  const gates: (string | null)[] = [];
+  const props = {
+    ...base,
+    readCatalog: async () => catalog,
+    configuration: { ...base.configuration, provider: "remote" },
+    onSendBlockedChange: (reason: string | null) => gates.push(reason),
+  };
+  const render = () => {
+    const { source } = view.render(props);
+    view.flushEffects();
+    return source;
+  };
+  render();
+  await tick();
+  render().onPick("repo", localMeta);
+  assert.equal(gates.at(-1), null);
+  const waiting = render();
+  assert.match(gates.at(-1) ?? "", /model change/);
+  waiting.onPick(selection.modelIdentity("remote", "exact-Q8"), { source: "external", isLora: false });
+  await tick();
+  render();
+  assert.match(gates.at(-1) ?? "", /model change/, "HTTP alone cannot release the old route");
+  props.configuration = { ...props.configuration, model: "exact-Q8" };
+  render();
+  assert.equal(gates.at(-1), null);
+  finish(downloadedModels);
+  await tick();
+  assert.deepEqual(changes, [{ provider: "remote", model: "exact-Q8" }]);
+  catalog = [local];
+  view.inventoryChanged();
+  await tick();
+  render();
+  assert.match(gates.at(-1) ?? "", /unavailable/, "same local ID cannot replace a missing remote route");
+});
+
+test("a failed local load keeps its exact quant when another resident is discovered", async () => {
+  const changes: selection.CodingConfigurationChange[] = [];
+  const props = localProps(async (change) => { changes.push(change); });
+  const view = mount(0, {
+    models: downloadedModels,
+    loadedModels: [{ id: "repo", checkpoint: "repo", quant: "Q8" }],
+    residency: { state: "unloaded" },
+    error: "Q4 failed to load",
+    preload: () => {},
+    unload: async () => {},
+  });
+  view.render(props);
+  const cleanup = view.start();
+  await tick();
+  view.render(props);
+  view.flushEffects();
+  view.inventoryChanged();
+  await tick();
+  view.render(props);
+  view.flushEffects();
+  assert.deepEqual(changes, []);
+  cleanup();
 });

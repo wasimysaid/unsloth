@@ -157,6 +157,7 @@ function harness(
     run,
     api,
     storage,
+    images,
     reads,
     submissions,
     cancellations,
@@ -3001,6 +3002,7 @@ test("canonical overlap warning precedes prompt submission and durable pending i
   await h.start();
   await h.run.send("overlapping draft");
   assert.deepEqual(h.run.getSnapshot().overlapWarning, {
+    route: native().configuration,
     key: "key",
     text: "overlapping draft",
     overlap,
@@ -3176,6 +3178,7 @@ test("rich overlap confirmation and uncertain retry retain one exact input snaps
   extras.images[0].data = "edited-preview";
   extras.skill_mentions[0].path = "/changed/SKILL.md";
   assert.deepEqual(h.run.getSnapshot().overlapWarning, {
+    route: native().configuration,
     key: "key",
     ...input,
     overlap,
@@ -3620,5 +3623,58 @@ test("a previously unseen grant stays unconfirmed if it arrives during the overl
   assert.equal(await h.run.send("Review this diff"), false);
   assert.deepEqual(h.submissions, []);
   assert.match(h.run.getSnapshot().error ?? "", /edit permissions changed/i);
+  h.run.detach();
+});
+
+test("a route switch during overlap preflight keeps the local message unsent", async () => {
+  const h = harness();
+  const local = native();
+  local.configuration.provider = "studio-local";
+  await h.start(local);
+  const sending = h.run.send("private draft");
+  const change = h.run.configure({ provider: "external", model: "model" });
+  await h.event({ type: "state", state: native() });
+  await assert.rejects(change, /Wait for/);
+  assert.equal(await sending, false);
+  assert.deepEqual(h.submissions, []);
+  assert.equal(h.storage.getItem(storageName), null);
+  assert.equal(h.run.getSnapshot().rejectedSubmission?.text, "private draft");
+  h.run.detach();
+});
+
+test("recheck connection availability before delivery, including native unavailability", async () => {
+  const disabled: { id: string }[] = [];
+  const h = harness(undefined, undefined, () => disabled);
+  const state = native();
+  state.configuration.provider = "studio-connection-example";
+  await h.start(state);
+  const sending = h.run.send("draft");
+  disabled.push({ id: "example" });
+  assert.equal(await sending, false);
+  disabled.pop();
+  await h.event({ type: "state", state: { ...state, selection_unavailable: "Model unavailable" } });
+  assert.equal(await h.run.send("draft"), false);
+  assert.deepEqual(h.submissions, []);
+  h.run.detach();
+});
+
+test("a local image stays unsent when the route changes during its durable write", async () => {
+  const h = harness();
+  const local = native();
+  local.configuration.provider = "studio-local";
+  await h.start(local);
+  const put = h.images.put;
+  h.images.put = async (...args) => {
+    await put(...args);
+    await h.event({ type: "state", state: native() });
+  };
+  const input = {
+    text: "private image",
+    images: [{ mime_type: "image/png", data: btoa("private") }],
+  };
+  assert.equal(await h.run.send(input.text, { images: input.images }), false);
+  assert.deepEqual(h.submissions, []);
+  assert.equal(h.storage.getItem(storageName), null);
+  assert.deepEqual(h.run.getSnapshot().rejectedSubmission, input);
   h.run.detach();
 });

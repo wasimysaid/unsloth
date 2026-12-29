@@ -160,6 +160,7 @@ export function CodingComposer({
   onStart,
   starting = false,
   autoSend = false,
+  autoSendTarget,
   onAutoSent,
   onStartGoal,
   carriedGoal = null,
@@ -182,6 +183,7 @@ export function CodingComposer({
   starting?: boolean;
   /** Send the carried new-conversation draft once this owner accepts it. */
   autoSend?: boolean;
+  autoSendTarget?: { provider?: string; model?: string } | null;
   onAutoSent?: () => void;
   /** New conversation: Start goal creates the conversation, which starts the goal. */
   onStartGoal?: (goal: GoalDraftValues) => void;
@@ -288,13 +290,25 @@ export function CodingComposer({
   // once, through the ordinary Send path, when this owner can accept it.
   const autoSent = useRef(false);
   useEffect(() => {
-    if (!autoSend || autoSent.current || !connected || sendBlocked) return;
-    if (model.reading.length) return;
+    if (!autoSend || autoSent.current || !connected) return;
+    const route = state?.native?.configuration;
+    if (autoSendTarget && !route) return;
+    if (autoSendTarget &&
+      (route?.provider !== autoSendTarget.provider || route?.model !== autoSendTarget.model)) {
+      // A replacement may be chosen while the first send waits. Keep the
+      // draft editable and require an explicit Send on the new route.
+      autoSent.current = true;
+      onAutoSent?.();
+      return;
+    }
+    if (sendBlocked || model.reading.length) return;
     autoSent.current = true;
     onAutoSent?.();
     if (composer.getState().text.trim()) composer.send();
   }, [
     autoSend,
+    autoSendTarget,
+    state?.native?.configuration,
     connected,
     sendBlocked,
     model.reading.length,

@@ -935,3 +935,20 @@ test("a slash command typed while a request runs is dispatched natively, not dro
   assert.equal(draft.getSnapshot().text, "");
   h.run.detach();
 });
+
+test("a local first message stays a draft if creation connects to a different route", async () => {
+  const runtime = { ...composerRuntime(), send: () => assert.fail("unexpected send") };
+  const h = await harness();
+  const draft = createInputDraft();
+  draft.syncText("private draft");
+  let consumed = 0;
+  loadComposer(runtime).CodingComposer({
+    conversationId: "conversation", run: h.run, state: h.run.getSnapshot(),
+    draft, canEdit: true, sendBlocked: null, inputRef: { current: null },
+    autoSend: true, autoSendTarget: { provider: "studio-local", model: "m" },
+    onAutoSent: () => consumed++,
+  });
+  assert.equal(consumed, 1);
+  assert.equal(runtime.text, "private draft");
+  h.run.detach();
+});

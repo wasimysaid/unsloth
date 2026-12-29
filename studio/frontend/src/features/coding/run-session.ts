@@ -130,7 +130,7 @@ export interface CodingRunState {
   uncertainCommand: (PendingCommand & { reconciled: boolean }) | null;
   reconcilingCommand: boolean;
   overlapWarning:
-    | (CodingInput & { key: string; overlap: ProjectOverlap })
+    | (CodingInput & { key: string; overlap: ProjectOverlap; route?: NativeState["configuration"] })
     | null;
 }
 const MAX_ROWS = 1000;
@@ -1119,6 +1119,7 @@ export function createCodingRun(
     key: string,
     overlapConfirmed = false,
     shown = state.terminalPermissions ?? null,
+    route = state.native?.configuration,
   ): Promise<boolean> {
     if (
       state.connection !== "connected" ||
@@ -1139,10 +1140,14 @@ export function createCodingRun(
       throw new Error(
         "Wait for the current step to finish before sending.",
       );
-    const connectionBlocked = studioConnectionBlockedReason(
-      state.native?.configuration.provider,
-      options.disabledProviders?.(),
-    );
+    const blockedRoute = () => {
+      const current = state.native?.configuration;
+      if (route?.provider !== current?.provider || route?.model !== current?.model)
+        return "The model changed before sending. Your message is still a draft.";
+      return state.native?.selection_unavailable ||
+        studioConnectionBlockedReason(current?.provider, options.disabledProviders?.());
+    };
+    const connectionBlocked = blockedRoute();
     if (connectionBlocked) {
       update({ error: connectionBlocked, rejectedSubmission: input });
       return false;
@@ -1219,6 +1224,18 @@ export function createCodingRun(
       });
       return false;
     }
+    // The ordered native route or the enabled connections can change while
+    // permissions and attachments are being saved. Never redirect this draft.
+    const unavailable = blockedRoute();
+    if (unavailable) {
+      if (!existing) clearPending(key);
+      update({
+        submitting: false,
+        error: unavailable,
+        ...(existing ? {} : { rejectedSubmission: input }),
+      });
+      return false;
+    }
     update({
       submitting: true,
       error: null,
@@ -1250,7 +1267,7 @@ export function createCodingRun(
       } else if (reason instanceof CodingOverlapError) {
         clearPending(key);
         update({
-          overlapWarning: { key, ...input, overlap: reason.overlap },
+          overlapWarning: { key, ...input, route, overlap: reason.overlap },
           error: null,
         });
       } else if (
@@ -1697,6 +1714,7 @@ export function createCodingRun(
     async configure(change: CodingConfigurationChange) {
       if (
         state.connection !== "connected" ||
+        state.submitting ||
         state.configuring ||
         state.configurationUncertain ||
         state.planControl ||
@@ -1971,6 +1989,7 @@ export function createCodingRun(
       const current = incarnation;
       update({ submitting: true, error: null, rejectedSubmission: null });
       const shown = state.terminalPermissions ?? null;
+      const route = state.native?.configuration;
       let overlap: ProjectOverlap;
       try {
         overlap = await api.checkOverlap(id).catch((error) => {
@@ -2001,10 +2020,10 @@ export function createCodingRun(
       }
       update({ submitting: false });
       if (overlap.conversations.length) {
-        update({ overlapWarning: { key, ...input, overlap } });
+        update({ overlapWarning: { key, ...input, route, overlap } });
         return false;
       }
-      return await submit(input, key, false, shown);
+      return await submit(input, key, false, shown, route);
     },
     async continueOverlap() {
       const warning = state.overlapWarning;
@@ -2024,14 +2043,14 @@ export function createCodingRun(
         state.storageError
       )
         return false;
-      const { key, overlap: _overlap, ...input } = warning;
+      const { key, overlap: _overlap, route, ...input } = warning;
       update({ overlapWarning: null });
-      return await submit(input, key, true);
+      return await submit(input, key, true, undefined, route);
     },
     cancelOverlap() {
       const warning = state.overlapWarning;
       if (!warning) return;
-      const { key: _key, overlap: _overlap, ...input } = warning;
+      const { key: _key, overlap: _overlap, route: _route, ...input } = warning;
       // Only abandon this known-unadmitted draft; never cancel another request.
       update({
         overlapWarning: null,
@@ -2247,6 +2266,8 @@ export function codingSendBlockedReason(
       : "Waiting for your plan choice to go through.";
   if (state.configuring || state.configurationUncertain)
     return "Waiting for the model change.";
+  if (state.native?.selection_unavailable)
+    return state.native.selection_unavailable;
   if (state.goalChanging || state.reconcilingGoal)
     return "Waiting for the goal change.";
   if (state.commandBusy || state.uncertainCommand)

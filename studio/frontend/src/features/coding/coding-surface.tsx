@@ -35,7 +35,7 @@ import {
 import type { CodingInputDraft } from "./input";
 import { CodingModelSelector } from "./coding-model-selector";
 import { ReplyMenu } from "./model-handoff-dialog";
-import { type CodingConfiguration, studioConnectionBlockedReason } from "./model-selection";
+import { type CodingConfiguration, type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection";
 import { ProjectOverlapDialog } from "./project-overlap-dialog";
 import { CodingRecoveryControls } from "./recovery-controls";
 import { useCodingPanel } from "./panel-controller";
@@ -231,7 +231,7 @@ export interface CodingLanding {
   project: React.ReactNode;
   terminalPermissions?: React.ReactNode;
   /** Model chip for the first request. */
-  modelPicker: React.ReactNode;
+  modelPicker: (onSendBlockedChange: (reason: string | null) => void) => React.ReactNode;
   onStart: () => void;
   /** Start goal on the landing: creates the chat, which starts the goal. */
   onStartGoal: (goal: GoalDraftValues) => void;
@@ -248,6 +248,7 @@ export function CodingSurface({
   draft,
   landing,
   autoSend = false,
+  autoSendTarget,
   onAutoSent,
   carriedGoal = null,
   onGoalCarried,
@@ -266,6 +267,7 @@ export function CodingSurface({
   /** No conversation yet: choose folder and model, then Send creates one. */
   landing?: CodingLanding | null;
   autoSend?: boolean;
+  autoSendTarget?: CodingConfigurationChange | null;
   onAutoSent?: () => void;
   carriedGoal?: { values: GoalDraftValues; start: boolean } | null;
   onGoalCarried?: () => void;
@@ -329,12 +331,13 @@ export function CodingSurface({
   const besideCard = statusShown && cardPinned && roomy ? "sm:pr-85" : "";
   const canEdit = isLanding ? !landing?.starting : codingCanEdit(state, run);
   const disabledProviders = useExternalProvidersStore((store) => store.disabledProviders);
+  const [pickerBlocked, setPickerBlocked] = useState<string | null>(isLanding ? null : "Waiting for models.");
   const sendBlocked =
     (isLanding ? landing?.blocked : codingSendBlockedReason(state)) ??
     studioConnectionBlockedReason(
       isLanding ? landing?.provider : state?.native?.configuration.provider,
       disabledProviders,
-    );
+    ) ?? pickerBlocked;
   const runtime = useExternalStoreRuntime(
     codingRunAdapter(state, run, draft, projection, canEdit),
   );
@@ -472,10 +475,11 @@ export function CodingSurface({
     (tail?.kind === "prose" && tail.live);
   const configuration = state?.native?.configuration ?? null;
   const modelPicker = isLanding ? (
-    landing?.modelPicker
+    landing?.modelPicker(setPickerBlocked)
   ) : conversationId ? (
     <CodingModelSelector
       key={conversationId}
+      onSendBlockedChange={setPickerBlocked}
       adoptResident={false}
       readCatalog={(refresh, signal) =>
         refresh
@@ -491,7 +495,8 @@ export function CodingSurface({
       disabled={
         state?.connection !== "connected" ||
         Boolean(
-          state?.configurationUncertain ||
+          state?.submitting ||
+            state?.configurationUncertain ||
             state?.planControl ||
             state?.goalChanging ||
             state?.reconcilingGoal ||
@@ -519,6 +524,7 @@ export function CodingSurface({
       modelPicker={modelPicker}
       onStart={isLanding ? landing?.onStart : undefined}
       starting={Boolean(landing?.starting)}
+      autoSendTarget={autoSendTarget}
       autoSend={autoSend && (!cwd || Boolean(state?.terminalPermissions))}
       onAutoSent={onAutoSent}
       onStartGoal={isLanding ? landing?.onStartGoal : undefined}

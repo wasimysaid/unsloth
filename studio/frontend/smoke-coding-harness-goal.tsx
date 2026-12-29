@@ -359,7 +359,7 @@ function Landing() {
         draft={draft}
         landing={{
           project: <span className="text-ui-12">unsloth</span>,
-          modelPicker: (
+          modelPicker: () => (
             <span className="px-2.5 font-heading text-ui-13p5 font-medium">
               Qwen3.6-35B-A3B
             </span>

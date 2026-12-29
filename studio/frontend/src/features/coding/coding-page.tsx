@@ -245,6 +245,7 @@ export function CodingPage() {
                 onRuntimeLost={inspectFreshRuntime}
                 draft={state.draft}
                 autoSend={state.autoSend}
+                autoSendTarget={state.autoSendTarget}
                 onAutoSent={session.clearAutoSend}
                 carriedGoal={state.carriedGoal}
                 onGoalCarried={session.clearCarriedGoal}
@@ -283,10 +284,11 @@ export function CodingPage() {
                             onBrowse={chooseFolder}
                           />
                         ),
-                        modelPicker: (
+                        modelPicker: (onSendBlockedChange) => (
                           <CodingModelSelector
                             key={`folder:${project ?? ""}`}
                             side="bottom"
+                            onSendBlockedChange={onSendBlockedChange}
                             readCatalog={(_, signal) =>
                               readCodingCatalog(project, signal)
                             }

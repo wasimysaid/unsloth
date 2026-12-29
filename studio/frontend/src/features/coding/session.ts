@@ -64,6 +64,8 @@ export interface CodingSessionState {
   askBeforeEdits: boolean;
   /** The just-created conversation sends the carried draft once it can. */
   autoSend: boolean;
+  /** The route requested at creation, independent of later picker changes. */
+  autoSendTarget?: CodingConfigurationChange | null;
   /** The goal written on the landing. The just-created chat opens it as its goal
    * draft and starts it once it can, unless the chat's terminal permissions failed. */
   carriedGoal: { values: GoalDraftValues; start: boolean } | null;
@@ -356,6 +358,7 @@ export function createCodingSession(
       terminalMode = "auto",
       askBeforeEdits = false,
       firstMessage,
+      target,
       missingIsNew = false,
       title,
       goal = null,
@@ -363,6 +366,7 @@ export function createCodingSession(
       terminalMode?: PermissionMode;
       askBeforeEdits?: boolean;
       firstMessage?: string;
+      target?: CodingConfigurationChange | null;
       /** A missing chat leaves a blank landing instead of an error. */
       missingIsNew?: boolean;
       /** A created chat's provisional name; else the landing draft names it. */
@@ -432,6 +436,7 @@ export function createCodingSession(
         openingGeneration: state.openingGeneration + 1,
         reopened: kind === "open",
         draft,
+        autoSendTarget: target,
         autoSend: kind === "create" && !goal && !permissionError && Boolean(draft.getSnapshot().text.trim()),
         carriedGoal: goal && { values: goal, start: !permissionError },
         terminalMode: "auto",
@@ -532,6 +537,7 @@ export function createCodingSession(
         // The source goal's temporary exception never belongs to the new chat.
         askBeforeEdits: Boolean(active.cwd && permissions?.kind === "ready" && permissions.permissions.edits === "ask"),
         firstMessage: context,
+        target,
         title: name,
       },
     );
@@ -546,13 +552,15 @@ export function createCodingSession(
     cwd: string | null,
     extra: { goal?: GoalDraftValues; title?: string | null } = {},
   ) {
+    const target = state.selection;
     return open(
       () => api.createConversation(cwd, options.startingMode
-        ? { ...state.selection, mode: options.startingMode() }
-        : state.selection),
+        ? { ...target, mode: options.startingMode() }
+        : target),
       "create",
       null,
       {
+        target,
         terminalMode: !state.active && state.project ? state.terminalMode : "auto",
         askBeforeEdits: Boolean(!state.active && state.project && state.askBeforeEdits),
         ...extra,
@@ -640,7 +648,7 @@ export function createCodingSession(
       remember(MODEL_KEY, next);
       update({ selection: next });
     },
-    clearAutoSend: () => update({ autoSend: false }),
+    clearAutoSend: () => update({ autoSend: false, autoSendTarget: null }),
     clearCarriedGoal: () => update({ carriedGoal: null }),
     clearOpeningError: () => update({ openingError: null }),
     /** Rename (title null restores the native one), pin or archive a chat. */

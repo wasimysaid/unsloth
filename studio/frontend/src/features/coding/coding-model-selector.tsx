@@ -55,6 +55,7 @@ import type {
 
 export function CodingModelSelector({
   readCatalog,
+  onSendBlockedChange,
   adoptResident = true,
   configuration,
   preparing,
@@ -67,6 +68,7 @@ export function CodingModelSelector({
     refresh: boolean,
     signal: AbortSignal,
   ) => Promise<CodingProviderChoice[]>;
+  onSendBlockedChange?: (reason: string | null) => void;
   adoptResident?: boolean;
   configuration: Pick<
     CodingConfiguration,
@@ -91,6 +93,9 @@ export function CodingModelSelector({
   const [pendingDownload, setPendingDownload] =
     useState<PendingModelDownload | null>(null);
   const intent = useRef(0);
+  const [resolving, setResolving] = useState<number | null>(null);
+  const catalogRead = useRef(0);
+  const [awaitingRoute, setAwaitingRoute] = useState<string | null>(null);
   const currentConfiguration = useRef(configuration);
   currentConfiguration.current = configuration;
   const lifetime = useRef<AbortController | null>(null);
@@ -149,8 +154,9 @@ export function CodingModelSelector({
         announcing = false;
         setResult((previous) => ({ ...previous, loading: true }));
         try {
+          const revision = ++catalogRead.current;
           const catalog = await read.current(refresh, controller.signal);
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && revision === catalogRead.current) {
             setProblem((previous) => previous?.catalog ? null : previous);
             setResult({
               catalog,
@@ -271,14 +277,31 @@ export function CodingModelSelector({
   );
   const catalogPending = result.loading && !result.ready;
   const blocked = disabled || configuring || applying || catalogPending;
+  // A staged download leaves the existing route in place. Once a local
+  // lookup starts, keep Send off that route until the new pick settles.
+  const route = modelIdentity(configuration?.provider ?? "", configuration?.model ?? "");
+  const sendBlocked = resolving !== null || applying || awaitingRoute === route
+    ? "Waiting for the model change."
+    : catalogPending
+      ? "Waiting for models."
+      : configuration?.model && !selected
+        ? "The selected model is unavailable. Choose another model."
+        : null;
+  useEffect(() => {
+    onSendBlockedChange?.(sendBlocked);
+  }, [onSendBlockedChange, sendBlocked]);
   const adoptedResident = useRef<string | null>(null);
   useEffect(() => {
     adoptedResident.current = null;
+    setAwaitingRoute(null);
     setProblem(null);
   }, [configuration?.provider, configuration?.model]);
   useEffect(() => {
     if (
       !adoptResident ||
+      resolving !== null ||
+      pendingDownload !== null ||
+      local.error ||
       blocked ||
       !result.ready ||
       local.residency.state !== "unloaded" ||
@@ -309,6 +332,9 @@ export function CodingModelSelector({
     );
   }, [
     adoptResident,
+    resolving,
+    pendingDownload,
+    local.error,
     blocked,
     result.ready,
     result.catalog,
@@ -330,6 +356,10 @@ export function CodingModelSelector({
     setApplying(true);
     try {
       await configure(change);
+      // The HTTP acknowledgement can precede the ordered native state.
+      // Keep the old route gated until the picker reflects the change.
+      if (change.provider && change.model)
+        setAwaitingRoute(modelIdentity(change.provider, change.model) === route ? null : route);
       if (change.provider === "studio-local" && change.model) {
         const inventory = local.models.filter(
           (model) => model.id === change.model,
@@ -374,10 +404,15 @@ export function CodingModelSelector({
           model: choice.id,
         })
       ) {
+        setResolving(generation);
         const inventory = await local.refresh(signal);
+        if (signal.aborted || !isCurrent()) return;
         choice = findLocalPickerChoice(inventory, id, meta);
+        const revision = ++catalogRead.current;
         catalog = await read.current(true, signal);
         if (signal.aborted || !isCurrent()) return;
+        if (revision !== catalogRead.current)
+          throw new Error("The model catalog changed. Choose the model again.");
         setResult({ catalog, ready: true, loading: false });
       }
       if (!choice)
@@ -404,6 +439,8 @@ export function CodingModelSelector({
             : "The model selection failed.",
         );
       }
+    } finally {
+      setResolving((current) => current === generation ? null : current);
     }
   }
 
@@ -411,6 +448,7 @@ export function CodingModelSelector({
     if (blocked) return;
     setProblem(null);
     const generation = ++intent.current;
+    setResolving(null);
     setPendingDownload(null);
     if (meta.source === "external") {
       const choice = selectionCatalog.get(id);
@@ -452,6 +490,7 @@ export function CodingModelSelector({
     )
       return;
     ++intent.current;
+    setResolving(null);
     setPendingDownload(null);
     setProblem(null);
     void local.unload(id === localChoice?.group ? undefined : id);
@@ -481,6 +520,7 @@ export function CodingModelSelector({
     eject: unload,
     ejectAll: () => {
       ++intent.current;
+      setResolving(null);
       setPendingDownload(null);
       setProblem(null);
       void local.unloadAll();
