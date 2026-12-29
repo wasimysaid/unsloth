@@ -1,10 +1,8 @@
-#[cfg(any(target_os = "wasi", test))]
+#![cfg(any(target_os = "wasi", test))]
+
 mod actions;
-#[cfg(any(target_os = "wasi", test))]
 mod diff;
-#[cfg(any(target_os = "wasi", test))]
 mod review;
-#[cfg(any(target_os = "wasi", test))]
 mod workspace;
 
 #[cfg(target_os = "wasi")]
@@ -13,7 +11,6 @@ mod component;
 #[cfg(target_os = "wasi")]
 use component::Git;
 
-#[cfg(any(target_os = "wasi", test))]
 pub(crate) struct GitOutput {
     pub code: i32,
     pub stdout: Vec<u8>,
@@ -53,7 +50,6 @@ impl Git<'_> {
     }
 }
 
-#[cfg(any(target_os = "wasi", test))]
 impl Git<'_> {
     /// Only metadata queries may read repository configuration. File comparisons
     /// require the isolated configuration in review::Review.
@@ -95,7 +91,6 @@ impl Git<'_> {
     }
 }
 
-#[cfg(any(target_os = "wasi", test))]
 const GIT_OPTIONS: &[&str] = &[
     "--no-pager",
     "--literal-pathspecs",
@@ -106,10 +101,8 @@ const GIT_OPTIONS: &[&str] = &[
 ];
 
 // A missing object must not start a fetch or a remote helper while polling.
-#[cfg(any(target_os = "wasi", test))]
 const READ_ENV: &[(&str, &str)] = &[("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "")];
 
-#[cfg(any(target_os = "wasi", test))]
 const READ_OPTIONS: &[&str] = &[
     "--no-optional-locks",
     "-c",
@@ -118,7 +111,6 @@ const READ_OPTIONS: &[&str] = &[
     "core.hooksPath=/dev/null",
 ];
 
-#[cfg(any(target_os = "wasi", test))]
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Request {
@@ -127,7 +119,6 @@ enum Request {
     Action(actions::Action),
 }
 
-#[cfg(any(target_os = "wasi", test))]
 async fn command(git: Git<'_>, cwd: &str, tail: &str) -> Result<String, String> {
     let request = if tail.trim().is_empty() {
         r#"{"op":"inspect"}"#

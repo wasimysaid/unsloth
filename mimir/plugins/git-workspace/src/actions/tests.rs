@@ -407,6 +407,15 @@ fn pull_requests_need_a_github_cli_remote() {
         act(path, json!({"op":"capabilities"}))["pull_request"],
         true
     );
+    // Both actions must follow the branch's current push remote.
+    git(
+        path,
+        &["remote", "add", "local", remote.path().to_str().unwrap()],
+    );
+    git(path, &["config", "branch.feature.pushRemote", "local"]);
+    let actions = act(path, json!({"op":"capabilities"}));
+    assert_eq!(actions["push"], true);
+    assert_eq!(actions["pull_request"], false);
     git(path, &["checkout", "-q", "main"]);
     let on_base = act(path, json!({"op":"pull_request","title":"Main"}));
     assert_eq!(on_base["code"], "pull_request_unavailable");

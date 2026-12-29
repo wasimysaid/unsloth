@@ -77,6 +77,7 @@ pub async fn dispatch(git: Git<'_>, cwd: &str, action: Action) -> Value {
 #[derive(Default)]
 struct Status {
     branch: Option<String>,
+    base_branch: Option<String>,
     has_commit: bool,
     changed: bool,
     conflicted: bool,
@@ -107,6 +108,7 @@ async fn status(git: Git<'_>, cwd: &str) -> Result<Status, Failure> {
     }
     let mut status = Status {
         branch: workspace.branch,
+        base_branch: workspace.base_branch,
         has_commit: workspace.head.is_some(),
         ..Status::default()
     };
@@ -261,8 +263,10 @@ async fn pull_request_target(
     git: Git<'_>,
     cwd: &str,
     branch: &str,
+    base_branch: Option<&str>,
+    remote: Option<String>,
 ) -> Result<Result<PullRequestTarget, String>, Failure> {
-    let Some(remote) = push_remote(git, cwd, branch).await? else {
+    let Some(remote) = remote else {
         return Ok(Err("This repository has no remote to push to.".into()));
     };
     let url = config(git, cwd, &format!("remote.{remote}.url")).await?;
@@ -271,8 +275,8 @@ async fn pull_request_target(
             "The URL of the remote `{remote}` does not name a host, owner and repository the GitHub CLI can open a pull request in."
         )));
     };
-    let base = match workspace::inspect(git, cwd).await?.base_branch {
-        Some(base) => Some(base),
+    let base = match base_branch {
+        Some(base) => Some(base.to_owned()),
         None => {
             let out = git
                 .run(
@@ -312,11 +316,15 @@ async fn capabilities(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
     let status = status(git, cwd).await?;
     let branch = status.branch.as_deref().filter(|_| !status.conflicted);
     let (amend, push, pull_request) = match branch {
-        Some(branch) if status.has_commit => (
-            not_amendable(git, cwd, &status, branch).await?.is_none(),
-            push_remote(git, cwd, branch).await?.is_some(),
-            pull_request_target(git, cwd, branch).await?.is_ok(),
-        ),
+        Some(branch) if status.has_commit => {
+            let amend = not_amendable(git, cwd, &status, branch).await?.is_none();
+            let remote = push_remote(git, cwd, branch).await?;
+            let push = remote.is_some();
+            let target =
+                pull_request_target(git, cwd, branch, status.base_branch.as_deref(), remote)
+                    .await?;
+            (amend, push, target.is_ok())
+        }
         _ => (false, false, false),
     };
     let commit = branch.is_some() && committable(git, cwd, &status).await?;
@@ -461,13 +469,15 @@ async fn push(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
 
 async fn pull_request(git: Git<'_>, cwd: &str, title: &str, body: &str) -> Result<Value, Failure> {
     check_title(title)?;
-    let branch = status(git, cwd).await?.branch.ok_or_else(|| {
+    let status = status(git, cwd).await?;
+    let branch = status.branch.ok_or_else(|| {
         Failure::new(
             "detached_head",
             format!("{DETACHED} Switch to a branch before opening a pull request."),
         )
     })?;
-    let target = pull_request_target(git, cwd, &branch)
+    let remote = push_remote(git, cwd, &branch).await?;
+    let target = pull_request_target(git, cwd, &branch, status.base_branch.as_deref(), remote)
         .await?
         .map_err(|reason| Failure::new("pull_request_unavailable", reason))?;
     let pushed = workspace::rev(

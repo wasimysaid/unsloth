@@ -1494,12 +1494,7 @@ impl Runtime {
                     Err(error) => return Err(native_error(error)),
                 };
                 self.maintenance_admitted = true;
-                self.views.clear();
-                self.watches = None;
-                self.frames.clear();
-                for owner in self.sessions.values() {
-                    self.public_entries.close(&owner.content);
-                }
+                self.close_views();
                 self.sessions.clear();
                 self.closing.clear();
                 self.diagnostics.clear();
@@ -1665,13 +1660,17 @@ impl Runtime {
         Ok(public.finish())
     }
 
-    async fn close_all(&mut self, context: &CallContext) -> Result<(), String> {
+    fn close_views(&mut self) {
         self.views.clear();
         self.watches = None;
         self.frames.clear();
         for owner in self.sessions.values() {
             self.public_entries.close(&owner.content);
         }
+    }
+
+    async fn close_all(&mut self, context: &CallContext) -> Result<(), String> {
+        self.close_views();
         let mut failed = self.public_entries.shutdown().await.is_err();
         for (_, owner) in self.sessions.drain() {
             // Attempt every owner even if one native close reports failure.
