@@ -71,6 +71,9 @@ def run_goal_scenarios(
             {"url": base + f"/api/coding/conversations/{conversation}/events", "headers": headers},
         )
 
+    def expected_route(captured):
+        return {key: captured["configuration"][key] for key in ("provider", "model")}
+
     def action(name, objective = None):
         # A held provider boundary is stable, but its durable native state item
         # may still be in flight. Act only once the displayed controls match that
@@ -97,6 +100,17 @@ def run_goal_scenarios(
             button.press("Enter")
         ack = pending.value
         assert ack.ok, (name, ack.status, ack.text())
+        expected = {"action": name, "revision": captured["goal_controls"]["revision"]}
+        if name == "resume":
+            expected["expected_route"] = expected_route(captured)
+        elif name == "edit":
+            goal = captured["goal"]
+            expected["objective"] = objective
+            if goal["done_when"]:
+                expected["done_when"] = [item["text"] for item in goal["done_when"]]
+            if goal["max_rounds"] is not None:
+                expected["max_rounds"] = goal["max_rounds"]
+        assert ack.request.post_data_json == expected, ack.request.post_data_json
         evidence["actions"].append(
             {
                 "action": name,
@@ -146,6 +160,7 @@ def run_goal_scenarios(
             "objective": objective,
             **({"done_when": list(done_when)} if done_when else {}),
             "max_rounds": turns or 30,
+            "expected_route": expected_route(captured),
         }, sent
         outcome = ack.json()
         assert outcome["request_id"], outcome
@@ -187,6 +202,7 @@ def run_goal_scenarios(
             "revision": busy_state["goal_controls"]["revision"],
             "action": "start",
             "objective": "Must not replace unrelated work",
+            "expected_route": expected_route(busy_state),
         },
         headers = headers,
     )
@@ -457,7 +473,9 @@ def run_goal_scenarios(
     idle()
     provider.assert_no_request()
     stale = context.request.post(
-        endpoint, data = {"revision": before, "action": "resume"}, headers = headers
+        endpoint,
+        data = {"revision": before, "action": "resume", "expected_route": expected_route(detached)},
+        headers = headers,
     )
     assert stale.status == 409, "Old owner incarnation must reject controls after reopening"
     headers["X-Mimir-Runtime-Generation"] = str(reopened.json()["runtime_generation"])

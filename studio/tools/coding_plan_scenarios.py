@@ -263,9 +263,16 @@ def run_plan_scenarios(
         expect(card).to_have_attribute("data-plan-view", "full")
         expect(card.locator("details, summary")).to_have_count(0)
 
+    def reviewed_action(plan, decision):
+        body = action_body(plan, decision)
+        if decision != "save_and_stop":
+            selected = state()["configuration"]
+            body["expected_route"] = {key: selected[key] for key in ("provider", "model")}
+        return body
+
     def reject(plan, decision, reason):
         response = context.request.post(
-            action_url, data = action_body(plan, decision), headers = headers, timeout = 60000
+            action_url, data = reviewed_action(plan, decision), headers = headers, timeout = 60000
         )
         assert (
             response.status == 409
@@ -285,6 +292,7 @@ def run_plan_scenarios(
     def act(plan, decision):
         """Implement through the composer's option; other native decisions on the route."""
         nonlocal current_request
+        expected = reviewed_action(plan, decision)
         if decision == "implement":
             button = decisions.get_by_role("button", name = "Implement", exact = True)
             expect(button).to_be_enabled(timeout = 60000)
@@ -295,10 +303,10 @@ def run_plan_scenarios(
                 button.focus()
                 button.press("Enter")
             response = waiting.value
-            assert response.request.post_data_json == action_body(plan, decision)
+            assert response.request.post_data_json == expected
         else:
             response = context.request.post(
-                action_url, data = action_body(plan, decision), headers = headers, timeout = 60000
+                action_url, data = expected, headers = headers, timeout = 60000
             )
         assert response.ok, f"Native plan action failed ({response.status}): {response.text()}"
         ack = response.json()
@@ -648,6 +656,7 @@ def run_plan_scenarios(
     page.reload()
     reopen()
     expand()
+    lost_action = reviewed_action(lost_plan, "implement")
     outage = {"active": True}
     deliveries = []
     attempts = []
@@ -660,7 +669,7 @@ def run_plan_scenarios(
             attempts.append(request.post_data_json)
 
     def lose_ack(route):
-        assert route.request.post_data_json == action_body(lost_plan, "implement")
+        assert route.request.post_data_json == lost_action
         response = route.fetch(timeout = 60000)
         assert response.ok, response.text()
         ack = response.json()
@@ -720,9 +729,7 @@ def run_plan_scenarios(
         recovered = plan_capture("PLAN_LOST_ACK_239", "completed")
         assert recovered["id"] == lost_plan["id"] and state()["configuration"]["mode"] == "build"
         expect(plan_chip).to_have_count(0, timeout = 60000)
-        assert attempts == [
-            action_body(lost_plan, "implement")
-        ], "Uncertain plan command was replayed"
+        assert attempts == [lost_action], "Uncertain plan command was replayed"
         provider.assert_no_request()
         tool_row("PLAN_LOST_ACK_239-write", "write_file", "plan-lost-ack.txt")
         tool_row("PLAN_LOST_ACK_239-read", "read_file", "PLAN_LOST_ACK_NATIVE_239")

@@ -153,6 +153,7 @@ def main() -> None:
                 "defaultProvider": "offline-inputs",
                 "defaultModel": "vision-fixture",
                 "defaultProjectTrust": "always",
+                "subagents": {"enabled": True},
                 "model": {"thinkingEffort": "high"},
             }
         ),
