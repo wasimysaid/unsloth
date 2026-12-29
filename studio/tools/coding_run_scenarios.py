@@ -6,7 +6,14 @@ from __future__ import annotations
 import re
 import time
 
-from coding_ui import expand_tool, open_saved, opened_id, prompt, unfold_activity
+from coding_ui import (
+    expand_tool,
+    native_tool_process,
+    open_saved,
+    opened_id,
+    prompt,
+    unfold_activity,
+)
 
 # Rows show the native presentation verb ("Write: path", "Read: path", a shell
 # call's "Run <command>"), never the tool name itself.
@@ -393,11 +400,11 @@ def run_scenarios(
     while not (first / "cancellation.pid").is_file() and time.monotonic() < deadline:
         page.wait_for_timeout(50)
     assert (first / "cancellation.pid").is_file(), "Native shell never started"
-    pid = int((first / "cancellation.pid").read_text(encoding = "utf-8"))
-    process = psutil.Process(pid)
-    assert (
-        "sleep" in process.name() and "120" in process.cmdline()
-    ), "PID identity did not match acceptance shell"
+    process = native_tool_process(
+        first / "cancellation.pid",
+        lambda child: child.name() == "sleep" and child.cmdline()[1:] == ["120"],
+    )
+    pid = process.pid
     created = process.create_time()
     wrong = context.request.post(
         base + f"/api/coding/conversations/{second_id}/requests/{active}/cancel", headers = headers

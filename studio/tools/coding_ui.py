@@ -10,7 +10,9 @@ HTTP API and open it deliberately from the sidebar. Nothing here is mocked.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
+import time
 
 SAVED = '[aria-label="Saved coding conversations"]'
 # Below 768px the sidebar is a sheet whose rows are mounted only while it is open.
@@ -21,6 +23,33 @@ SENDABLE = re.compile(r"^Enter sends")
 CONNECTED = re.compile(r"^(?!Loading native conversation|Disconnected)")
 # An activity group's header sits in its arrival wrapper; its rows mount only while open.
 ACTIVITY = '[data-testid="coding-activity-group"]'
+
+
+def native_tool_process(pid_file, matches):
+    """Resolve the tool's PID inside its sandbox to this test's exact child on the host."""
+    import psutil
+
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        pid = pid_file.read_text(encoding = "utf-8").strip()
+        found = []
+        for child in psutil.Process().children(recursive = True):
+            try:
+                status = Path(f"/proc/{child.pid}/status").read_text(encoding = "utf-8")
+                inner = next(
+                    (row.split()[-1] for row in status.splitlines() if row.startswith("NSpid:")),
+                    str(child.pid),
+                )
+                if inner == pid and matches(child):
+                    found.append(child)
+            except (psutil.NoSuchProcess, psutil.AccessDenied, FileNotFoundError, PermissionError):
+                continue
+        if found:
+            assert len(found) == 1, "Ambiguous sandbox process"
+            return found[0]
+        # The shell writes its PID just before exec.
+        time.sleep(0.05)
+    raise AssertionError(f"No matching native process for {pid_file.name}")
 
 
 def _expect():

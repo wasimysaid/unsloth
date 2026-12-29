@@ -17,6 +17,7 @@ from coding_ui import (
     expect_connected,
     expect_opened,
     header_action,
+    native_tool_process,
     opened_id,
     saved_row,
     prompt,
@@ -37,7 +38,6 @@ def run_concurrency_scenarios(
     snapshot,
     select_folder,
 ):
-    import psutil
     from playwright.sync_api import expect
 
     first_id = opened_id(page)
@@ -131,9 +131,9 @@ def run_concurrency_scenarios(
         )
         wait_file(folder / f"{marker}.pid")
         wait_file(folder / f"{marker}.started")
-        process = psutil.Process(int((folder / f"{marker}.pid").read_text(encoding = "utf-8")))
-        assert marker in " ".join(process.cmdline()), "Tool PID identity mismatch"
-        return process
+        return native_tool_process(
+            folder / f"{marker}.pid", lambda child: marker in " ".join(child.cmdline())
+        )
 
     first_ack = accepted("CONCURRENT_A: run a gated native shell", first_id)
     held_first = receive("CONCURRENT_A")
@@ -141,7 +141,16 @@ def run_concurrency_scenarios(
     # running owner. Both mounted tabs must regain fresh atomic views on their own.
     event_url = base + f"/api/coding/conversations/{first_id}/events"
     watching_requests = []
-    record_watch = lambda request: watching_requests.append((request.method, request.url))
+
+    def record_watch(request):
+        if request.method == "POST" and request.url.endswith("/commands"):
+            body = request.post_data_json
+            if body.get("name") == "dev.mimir.git-workspace:git-workspace" and json.loads(
+                body["tail"]
+            ) == {"op": "inspect"}:
+                return
+        watching_requests.append((request.method, request.url))
+
     page.on("request", record_watch)
     peer = context.new_page()
     try:
