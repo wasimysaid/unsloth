@@ -14,7 +14,8 @@ import { loadWithStubs, stubJsxRuntime } from "./helpers/module-stubs.ts";
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-test("the shell checks only the account and discards stale grants at session boundaries", async () => {
+test("the shell checks only the account and discards stale grants at session boundaries", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const previous = globalThis.window;
   const browser = new EventTarget();
   globalThis.window = browser as unknown as Window & typeof globalThis;
@@ -59,14 +60,14 @@ test("the shell checks only the account and discards stale grants at session bou
     replies[1](Response.json({}));
     replies[0](Response.json({ coding_enabled: true }));
     await settled();
-    assert.deepEqual(getState(), { enabled: false, ready: false });
+    assert.deepEqual(getState(), { enabled: false, ready: false, unavailable: false });
 
     session = "owner";
     browser.dispatchEvent(new Event("stored"));
     await settled();
     replies[2](Response.json({ coding_enabled: true }));
     await settled();
-    assert.deepEqual(getState(), { enabled: true, ready: false });
+    assert.deepEqual(getState(), { enabled: true, ready: false, unavailable: false });
     useCodingAccess.setState({ ready: true });
     browser.dispatchEvent(new Event("policy"));
     await settled();
@@ -78,7 +79,7 @@ test("the shell checks only the account and discards stale grants at session bou
     await settled();
     replies[4](new Response(null, { status: 503 }));
     await settled();
-    assert.deepEqual(getState(), { enabled: true, ready: true });
+    assert.deepEqual(getState(), { enabled: true, ready: true, unavailable: false });
     revokeCodingAccess();
     assert.equal(getState().ready, false);
     await settled();
@@ -92,8 +93,36 @@ test("the shell checks only the account and discards stale grants at session bou
     browser.dispatchEvent(new Event("cleared"));
     replies[6](Response.json({ coding_enabled: true }));
     await settled();
-    assert.deepEqual(getState(), { enabled: false, ready: false });
+    assert.deepEqual(getState(), { enabled: false, ready: false, unavailable: false });
     assert.deepEqual(urls, Array(7).fill("/api/auth/account"));
+
+    session = "returning";
+    browser.dispatchEvent(new Event("stored"));
+    await settled();
+    replies[7](new Response(null, { status: 503 }));
+    await settled();
+    assert.equal(getState().enabled, null, "a transient failure must not redirect a saved link");
+    t.mock.timers.tick(500);
+    await settled();
+    replies[8](new Response(null, { status: 502 }));
+    await settled();
+    assert.deepEqual(getState(), { enabled: null, ready: false, unavailable: true });
+    browser.dispatchEvent(new Event("online"));
+    await settled();
+    replies[9](Response.json({ coding_enabled: true }));
+    await settled();
+    assert.deepEqual(getState(), { enabled: true, ready: false, unavailable: false });
+
+    browser.dispatchEvent(new Event("stored"));
+    await settled();
+    replies[10](new Response(null, { status: 503 }));
+    await settled();
+    session = null;
+    browser.dispatchEvent(new Event("cleared"));
+    t.mock.timers.tick(500);
+    await settled();
+    assert.equal(replies.length, 11, "logout abandons the pending retry");
+    assert.equal(getState().enabled, false);
   } finally {
     stop();
     globalThis.window = previous;

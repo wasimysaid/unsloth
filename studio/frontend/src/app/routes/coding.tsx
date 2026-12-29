@@ -2,7 +2,9 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import { createRoute, lazyRouteComponent, Navigate, redirect } from "@tanstack/react-router";
-import { useCodingAccess } from "@/features/auth/coding-access";
+import { useEffect } from "react";
+import { useAppShellReadySignal } from "@/components/app-readiness";
+import { retryCodingAccess, useCodingAccess } from "@/features/auth/coding-access";
 import { requireAuth } from "../auth-guards";
 import { Route as rootRoute } from "./__root";
 
@@ -13,6 +15,19 @@ const CodingEntry = lazyRouteComponent(
 
 function CodingRoute() {
   const enabled = useCodingAccess((s) => s.enabled);
+  const unavailable = useCodingAccess((s) => s.unavailable);
+  const signalReady = useAppShellReadySignal();
+  useEffect(() => {
+    if (unavailable) signalReady();
+  }, [signalReady, unavailable]);
+  if (unavailable) return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+      <p role="status">Couldn't check access to Code.</p>
+      <button type="button" className="text-foreground underline-offset-4 hover:underline" onClick={retryCodingAccess}>
+        Try again
+      </button>
+    </div>
+  );
   if (enabled === null) return null;
   return enabled ? <CodingEntry /> : <Navigate to="/chat" replace />;
 }

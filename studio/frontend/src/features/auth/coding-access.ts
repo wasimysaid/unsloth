@@ -18,12 +18,13 @@ import {
 export const useCodingAccess = create<{
   enabled: boolean | null;
   ready: boolean;
-}>(() => ({ enabled: null, ready: false }));
+  unavailable: boolean;
+}>(() => ({ enabled: null, ready: false, unavailable: false }));
 
 let revision = 0;
 function reset(enabled: boolean | null) {
   ++revision;
-  useCodingAccess.setState({ enabled, ready: false });
+  useCodingAccess.setState({ enabled, ready: false, unavailable: false });
 }
 
 async function checkAccount() {
@@ -35,20 +36,38 @@ async function checkAccount() {
   const session = getAuthSessionMark();
   // Coalesce a remount or simultaneous login and policy notifications.
   await Promise.resolve();
-  if (current !== revision) return;
-  // Only a policy recheck within the same session can reuse a previous
-  // grant through a transport failure. A new or revoked session starts closed.
-  let enabled = useCodingAccess.getState().enabled === true;
-  try {
-    const response = await authFetch("/api/auth/account", { cache: "no-store" });
-    if (response.ok) enabled = (await response.json())?.coding_enabled === true;
-    else if (response.status < 500 && response.status !== 429) enabled = false;
-  } catch {
-    // An unavailable server cannot grant access or discard an open draft.
+  const active = () =>
+    current === revision && session === getAuthSessionMark() && hasSettledAuthSession();
+  for (let attempt = 0; active(); attempt++) {
+    try {
+      const response = await authFetch("/api/auth/account", { cache: "no-store" });
+      if (response.ok) {
+        const enabled = (await response.json())?.coding_enabled === true;
+        if (active()) {
+          if (enabled) useCodingAccess.setState({ enabled, unavailable: false });
+          else reset(false);
+        }
+        return;
+      }
+      if (response.status === 429) break;
+      if (response.status < 500) {
+        if (active()) reset(false);
+        return;
+      }
+    } catch {
+      // Keep existing access and drafts unchanged on transport failure.
+    }
+    if (attempt || !active() || useCodingAccess.getState().enabled !== null) break;
+    await new Promise((resolve) => setTimeout(resolve, 350));
   }
-  if (current !== revision || session !== getAuthSessionMark() || !hasSettledAuthSession()) return;
-  if (enabled) useCodingAccess.setState({ enabled });
-  else reset(false);
+  if (active() && useCodingAccess.getState().enabled === null)
+    useCodingAccess.setState({ unavailable: true });
+}
+
+export function retryCodingAccess() {
+  if (!useCodingAccess.getState().unavailable) return;
+  useCodingAccess.setState({ unavailable: false });
+  void checkAccount();
 }
 
 export function revokeCodingAccess() {
@@ -72,6 +91,7 @@ export function watchCodingAccess() {
     }
   };
   window.addEventListener("storage", onStorage);
+  window.addEventListener("online", retryCodingAccess);
   window.addEventListener(AUTH_SESSION_CLEARED_EVENT, clear);
   window.addEventListener(AUTH_SESSION_STORED_EVENT, start);
   // A change in the installation's membership need not revoke the owner.
@@ -80,6 +100,7 @@ export function watchCodingAccess() {
   return () => {
     unsubscribe();
     window.removeEventListener("storage", onStorage);
+    window.removeEventListener("online", retryCodingAccess);
     window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, clear);
     window.removeEventListener(AUTH_SESSION_STORED_EVENT, start);
     reset(null);
