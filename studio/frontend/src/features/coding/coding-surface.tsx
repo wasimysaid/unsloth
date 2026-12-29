@@ -131,8 +131,7 @@ function StatusNotices({
           className={`${notice} block break-words`}
           data-testid="coding-selection-unavailable"
         >
-          Model unavailable: {state.native.selection_unavailable}. Choose
-          another model.
+          {state.native.selection_unavailable}
         </output>
       )}
       {preparation && preparation.phase !== "loading" && (

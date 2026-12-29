@@ -20,7 +20,7 @@ from coding_picker_scenarios import (
 )
 from coding_provider_fixture import PICKER_PROVIDER_A, PICKER_MODEL, PICKER_API_A
 from coding_recovery_scenarios import captured_state
-from coding_ui import expect_ready, opened_id, saved_row, prompt
+from coding_ui import expect_connected, opened_id, saved_row, prompt
 
 
 def run_catalog_scenarios(
@@ -80,6 +80,7 @@ def run_catalog_scenarios(
         expect(trigger).to_have_attribute("aria-label", "Model: Select model", timeout = 60000)
         state = captured_state(base, headers, conversation)
         assert state["selection_unavailable"]
+        expect(selection_unavailable).to_have_text(state["selection_unavailable"])
         config = state["configuration"]
         assert (config["provider"], config["model"]) == (PICKER_PROVIDER_A, model_id), config
 
@@ -395,10 +396,14 @@ def run_catalog_scenarios(
         saved.click()
     assert reopened.value.ok and reopened.value.json()["id"] == conversation, reopened.value.text()
     headers["X-Mimir-Runtime-Generation"] = str(reopened.value.json()["runtime_generation"])
-    expect_ready(page)
+    expect_connected(page)
     expect(transcript).to_contain_text("CATALOG_NEXT_COMPLETE", timeout = 60000)
     expect_retained(added_id)
     expect(selection_unavailable).to_be_visible(timeout = 60000)
+    expect(prompt(page)).to_be_editable()
+    prompt(page).fill("An unsent draft while the model is missing")
+    expect(send).to_be_disabled()
+    expect(page.locator("#coding-send-explanation")).to_contain_text("unavailable")
     open_picker()
     expect(selection_unavailable).to_contain_text("unavailable", timeout = 60000)
     layout("catalog-narrow-saved-unavailable")
@@ -432,6 +437,9 @@ def run_catalog_scenarios(
     accepted = configure_reply(retry, {"provider": PICKER_PROVIDER_A, "model": added_id})
     assert accepted["reasoning"] == "high"
     expect(selection_unavailable).to_have_count(0, timeout = 60000)
+    expect(prompt(page)).to_have_value("An unsent draft while the model is missing")
+    expect(send).to_be_enabled()
+    prompt(page).fill("")
     expect(trigger).to_have_attribute(
         "aria-label", trigger_label(added["name"], "high"), timeout = 60000
     )
