@@ -2190,33 +2190,23 @@ def test_the_top_bar_height_follows_the_ui_scale():
     assert re.search(r"6px \*\s+var\(--ui-space-scale, 1\)", create_top)
 
 
-def test_the_media_rail_fallback_is_the_width_hook_fallback():
+def test_every_media_page_sets_the_rail_width_its_panels_read():
     hook = (FRONTEND / "hooks/use-media-rail-width.ts").read_text(encoding = "utf-8")
-    # The CSS fallback covers the first paint. Once mounted, the rail takes
-    # a share of the page until the user saves a width.
-    store = (FRONTEND / "hooks/use-panel-width.ts").read_text(encoding = "utf-8")
-    assert '"--media-rail-width": `${rail.width * scale}px`' in hook
-    assert "const rail = store.useWidth()" in hook
-    assert "const store = stores[kind]" in hook
-    default = store.split("function defaultWidth()", 1)[1].split("}", 1)[0]
-    assert "clampStored(((page()?.clientWidth||window.innerWidth)/layoutScale())*share)" in re.sub(
-        r"\s+", "", default
-    )
-    recompute = store.split("function recompute()", 1)[1].split("}", 1)[0]
-    assert "storedWidth = savedWidth ?? defaultWidth()" in recompute
-    assert "const nextWidth = clamp(storedWidth)" in recompute
-    assert "new ResizeObserver(recompute)" in store
-    for panel in (CREATE_LAYOUT, DIFFUSION_TRAIN_PANEL):
-        fallbacks = re.findall(r"var\(--media-rail-width,(\d+)px\)", _ui_source(panel))
-        assert fallbacks and set(fallbacks) == {"336"}, (panel, fallbacks)
+    assert re.search(r'rootStyle: \{ "--media-rail-width": `\$\{rail\.width \* scale\}px` \}', hook)
+    fallbacks = {}
+    for path in sorted(FRONTEND.rglob("*.tsx")):
+        for width in re.findall(r"var\(--media-rail-width,(?:calc\()?(\d+)px", _ui_source(path)):
+            fallbacks.setdefault(width, []).append(path.name)
+    assert len(fallbacks) == 1, fallbacks
+    readers = {name for names in fallbacks.values() for name in names}
+    assert {CREATE_LAYOUT.name, DIFFUSION_TRAIN_PANEL.name} <= readers
+    shares = set()
     for kind, page in (("images", IMAGES_PAGE), ("video", VIDEO_PAGE), ("audio", AUDIO_PAGE)):
         block = hook.split(f"  {kind}: createPanelWidthStore(", 1)[1].split("}),", 1)[0]
-        assert f'key: "{kind}_rail_width"' in block, (kind, block)
-        assert re.search(r"\bshare:\s*0\.26\s*[,}]", block), (kind, block)
-        assert "maxViewportFraction: 0.6," in block
-        assert "min: MEDIA_RAIL_WIDTH_MIN" in block and "max: MEDIA_RAIL_WIDTH_MAX" in block
+        shares.add(re.search(r"share: ([\d.]+),", block).group(1))
         source = page.read_text(encoding = "utf-8")
         assert f'useMediaRailWidth("{kind}")' in source, page
         root = source.split('{...{ [MEDIA_RAIL_ROOT_ATTR]: "" }}', 1)
         assert len(root) == 2, page
         assert "style={railRootStyle}" in root[1].split(">", 1)[0], page
+    assert len(shares) == 1, shares

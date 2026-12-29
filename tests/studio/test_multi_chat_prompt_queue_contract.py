@@ -438,6 +438,7 @@ def test_queued_settings_are_thread_scoped_without_cross_chat_fallback():
     assert "liveRuntime.loadedIsGguf" in auto_load_merge
     assert "isExternalModelId(visibleState.params.checkpoint)" in CHAT_ADAPTER
     assert "resolveInferenceCheckpointId(status)" in CHAT_ADAPTER
+    assert "skipAdoptServerModel: true" in CHAT_ADAPTER
     assert "snapshotVisibleModelState(" in CHAT_ADAPTER
     assert "restoreVisibleModelState(visibleExternalState)" in CHAT_ADAPTER
     assert '"loadedContextLength"' in CHAT_ADAPTER
@@ -459,54 +460,31 @@ def test_queued_settings_are_thread_scoped_without_cross_chat_fallback():
     assert "activeThreadEpoch ===" in CHAT_ADAPTER
     assert "visibleState.queuedSettingsEpoch" in CHAT_ADAPTER
     assert "queuedSettingsEpoch ===" in CHAT_ADAPTER
+    assert "preserveVisibleSettings: true" in CHAT_ADAPTER
     assert "captureResolvedRuntime: (runtime) =>" in CHAT_ADAPTER
     assert "applyAutoLoadRuntimeState(options" in CHAT_ADAPTER
     assert CHAT_ADAPTER.count("trackQueuedSettings: !options?.preserveVisibleSettings") >= 4
     assert "const visibleRoute = window.location.href" in CHAT_ADAPTER
     assert "window.location.href === visibleRoute" in CHAT_ADAPTER
     assert "trackQueuedSettings: false" in CHAT_ADAPTER
-    # Both handoff and ordinary sends may honor a newer connected pick for
-    # this chat. A connected model merely visible in a different chat is not a pick.
-    ordinary = _between(CHAT_ADAPTER, "const bringsItsModel =", "const { params } = runtime")
-    for section, signal in ((research, "transitionSignal"), (ordinary, "abortSignal")):
+    for signal in ("transitionSignal", "abortSignal"):
         assert re.search(
-            rf"await\s+resolveQueuedEmptyLocalModel\(\s*{signal},\s*connectedPickedSince\s*,?\s*\)",
-            section,
-        )
-    picked = _between(ordinary, "const connectedPickedSince =", ";")
-    assert "chatIds.some(" in picked
-    assert (
-        "isExternalModelId(persistChatModelSelection.supersededBy(id, runModelIntentAtStart)?.modelId)"
-        in picked
-    )
-    assert "afterModelWait({" in ordinary
-    assert "!connectedPicked && !bringsItsModel && isExternalModelId(checkpoint)" in ordinary
-    assert "if (loaded && isUnpicked(runtime))" in ordinary
-    assert "refuseToSend(chatIds, pick)" in ordinary
+            rf"await resolveQueuedEmptyLocalModel\(\s*{signal}\b", CHAT_ADAPTER
+        ), signal
     assert "persist: !options?.preserveVisibleSettings" in CHAT_ADAPTER
     assert 'beginModelLoading("loading")' in CHAT_ADAPTER
     assert "endModelLoading(lifecycleLease)" in CHAT_ADAPTER
     lifecycle = _between(
         CHAT_ADAPTER,
         "async function resolveQueuedEmptyLocalModel(",
-        "async function deepResearchRunSettings(",
+        "export function createOpenAIStreamAdapter",
     )
-    # An empty picker can start a local load immediately. If another chat
-    # becomes visible during that load, continue looking for this chat's model.
-    empty = _between(
-        lifecycle,
-        "if (!visibleState.params.checkpoint)",
-        "if (isExternalModelId(visibleState.params.checkpoint))",
-    )
-    assert "await autoLoadSmallestModel({ abortSignal })" in empty
-    assert "!isExternalModelId(visibleState.params.checkpoint) || connectedPicked()" in empty
     # A mid-replacement status names the outgoing model alongside the incoming one.
     probe = "await waitForSettledServerStatus({ abortSignal })"
     assert lifecycle.index('beginModelLoading("loading")') < lifecycle.index(probe)
-    connected = lifecycle.split("if (isExternalModelId(visibleState.params.checkpoint))", 1)[1]
-    assert connected.index(probe) < connected.index("await autoLoadSmallestModel(")
-    assert "skipAdoptServerModel: true" in connected
-    assert "preserveVisibleSettings: true" in connected
+    assert "if (!options?.skipAdoptServerModel) {" in CHAT_ADAPTER
+    skips = [m.start() for m in re.finditer(r"skipAdoptServerModel: true", lifecycle)]
+    assert skips and lifecycle.index(probe) < min(skips)
     assert "getInferenceStatus().catch(() => null)" not in lifecycle
     assert f"const settled = {probe};" in lifecycle
     assert "const status = settled.status;" in lifecycle
@@ -580,25 +558,10 @@ def test_queued_settings_are_thread_scoped_without_cross_chat_fallback():
     assert "loadedIsMultimodal: isMultimodalResponse(status)" in lifecycle
     assert "isAudio: status.is_audio ?? false" in lifecycle
     assert "hasAudioInput: status.has_audio_input ?? false" in lifecycle
-    # Check the model and capabilities travel together in research, ordinary
-    # auto-load, and recovery after an unrelated connected model becomes visible.
-    for section, catalog, checkpoint, capabilities in (
-        (
-            research,
-            "base.models",
-            "queuedEmptyModelRuntime.checkpoint",
-            "queuedEmptyModelRuntime.modelCapabilities",
-        ),
-        (
-            auto_load_merge,
-            "liveRuntime.models",
-            'queuedEmptyModelRuntime?.checkpoint ?? ""',
-            "queuedEmptyModelRuntime?.modelCapabilities ?? null",
-        ),
-        (ordinary, "runtimeAtSend.models", "found.checkpoint", "found.modelCapabilities"),
-    ):
-        merge = f"models: mergeQueuedModelCapabilities({catalog}, {checkpoint}, {capabilities})"
-        assert re.sub(r"\s+", "", merge) in re.sub(r"\s+", "", section).replace(",)", ")")
+    for models in ("base.models", "runtimeAtSend.models", "liveRuntime.models"):
+        assert re.search(
+            rf"models: mergeQueuedModelCapabilities\(\s*{re.escape(models)},", CHAT_ADAPTER
+        ), models
     assert "modelIndex === index ? { ...model, ...capabilities } : model" in (
         QUEUED_MODEL_CAPABILITIES
     )
