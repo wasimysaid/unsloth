@@ -71,6 +71,7 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
   let inventoryChanged: (() => void) | undefined;
   let disabledProviders: { id: string }[] = [];
   let settingsHosts = false;
+  const memoryReads: unknown[] = [];
   let runSettings: "unopened" | "open" | "closed" = "unopened";
   let managedConnection: string | undefined;
   let connectionsChanged: (() => void) | undefined;
@@ -131,6 +132,7 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
         ComposerModelPickerContext: { Provider: "provider" },
       },
       "@/components/ui/button": { Button: "button" },
+      "@/hooks/use-system": { fetchSystemInfo: async (options: unknown) => { memoryReads.push(options); } },
       "./inline-feedback": { InlineFeedback: "feedback" },
       "lucide-react": { RefreshCw: "icon", CircleAlert: "alert-icon", X: "x-icon" },
       "./run-settings-state": {
@@ -173,6 +175,8 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
     },
     download: () => download,
     enableSettingsHosts() { settingsHosts = true; },
+    setSettings(open: boolean) { runSettings = open ? "open" : "closed"; },
+    memoryReads,
     managedConnection: () => managedConnection,
     feedback: () => feedback!,
     connectionsChanged() { connectionsChanged?.(); },
@@ -576,6 +580,31 @@ function localProps(configure: (change: selection.CodingConfigurationChange) => 
   };
 }
 const downloadedModels = ["Q4", "Q8"].map((quant) => ({ id: `exact-${quant}`, group: "repo", quant, name: quant }));
+
+test("Run settings checks free memory after an unload without polling a hidden panel", async () => {
+  const local: LocalStub = {
+    models: downloadedModels, residency: { state: "loaded" }, preload() {}, unload: async () => {},
+  };
+  const view = mount(0, local);
+  view.enableSettingsHosts();
+  const props = localProps(async () => {});
+  const update = () => { view.render(props); view.flushEffects(); };
+  view.render(props);
+  const cleanup = view.start();
+  await tick();
+  view.setSettings(true); update();
+  assert.deepEqual(view.memoryReads, [], "the resident estimate already reads memory");
+  local.residency.state = "unloaded";
+  update(); update();
+  assert.deepEqual(view.memoryReads, [{ refreshMemory: true }]);
+  view.setSettings(false); update();
+  local.residency.state = "loaded"; update();
+  local.residency.state = "unloaded"; update();
+  assert.equal(view.memoryReads.length, 1);
+  view.setSettings(true); update();
+  assert.equal(view.memoryReads.length, 2);
+  cleanup();
+});
 const localMeta = { source: "hub" as const, isLora: false, isDownloaded: true, ggufVariant: "Q8" };
 
 test("local picker clears unloaded selections and restores controls only while loading or loaded", async () => {

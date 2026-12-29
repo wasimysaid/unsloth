@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ModelFacts } from "@/features/model-picker/components/model-info";
 import { useRunSettingsDock } from "@/features/chat/stores/run-settings-dock";
 import { useSettingsDialogStore } from "@/features/settings/stores/settings-dialog-store";
+import { fetchSystemInfo } from "@/hooks/use-system";
 import {
   ModelInfo,
   RunSettingsBody,
@@ -244,6 +245,13 @@ export function CodingModelSelector({
     configuration?.provider === "studio-local" &&
     Boolean(localChoice) &&
     local.residency.state === "loaded";
+  // The resident estimate probes free memory while loaded. After Eject the
+  // shared GPU cache can still count that model against the next load.
+  const estimatingUnloaded = settingsOpen && Boolean(localChoice) &&
+    local.residency.state === "unloaded" && !localLoading && !local.unloading;
+  useEffect(() => {
+    if (estimatingUnloaded) void fetchSystemInfo({ refreshMemory: true });
+  }, [estimatingUnloaded]);
   // Session configuration can survive an unload; the picker follows residency.
   const pickerSelected =
     configuration?.provider === "studio-local" && !localLoaded && !localLoading
