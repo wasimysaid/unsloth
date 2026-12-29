@@ -70,14 +70,13 @@ function fixtureRun(): CodingRun {
   } as unknown as CodingRun;
 }
 
-function Opens({ targets }: { targets: PanelTarget[] }) {
+export function OpenFixtureTabs({ targets }: { targets: PanelTarget[] }) {
   const panel = useCodingPanel();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Opens once, after layout, like a person clicking.
+  // CodingWorkspace selects the chat in its layout effect. Open the initial
+  // tabs after that, once, even though each open changes the controller.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Only the initial targets apply.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      for (const target of targets) panel.open(target);
-    }, 200);
-    return () => clearTimeout(timer);
+    for (const target of targets) panel.open(target);
   }, []);
   return null;
 }
@@ -89,7 +88,7 @@ export function Shell({ targets }: { targets: PanelTarget[] }) {
       <div className="flex h-[820px] w-[1080px] overflow-hidden rounded-2xl border border-coding-border">
         <CodingWorkspace run={run} project="/demo" conversation={null}>
           <div className="flex flex-1 items-start justify-end bg-background p-2"><CodingSummary /><CodingPanelToggle /></div>
-          <Opens targets={targets} />
+          <OpenFixtureTabs targets={targets} />
         </CodingWorkspace>
       </div>
     </SidebarProvider>

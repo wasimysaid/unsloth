@@ -8,7 +8,6 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import type { ChildAttempt, ChildEnd } from "@/features/coding/child-types";
 import { createChildView } from "@/features/coding/child-view";
 import { CodingWorkspace } from "@/features/coding/coding-workspace";
-import { useCodingPanel } from "@/features/coding/panel-controller";
 import type { CodingRun } from "@/features/coding/run-session";
 import type {
   CodingRow,
@@ -22,6 +21,7 @@ import {
 } from "@/features/coding/transcript-model";
 import { useEffect, useState } from "react";
 import type { SmokeSection } from "./smoke-coding-harness-main";
+import { OpenFixtureTabs } from "./smoke-coding-harness-panel";
 import { childAttempt, runState } from "./tests/helpers/coding-fixtures";
 
 const cut = (handle: string) => ({
@@ -155,19 +155,6 @@ function fixtureRun(
   } as unknown as CodingRun;
 }
 
-function OpensAgent({ handle }: { handle: string }) {
-  const panel = useCodingPanel();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Opens once, after layout, like a person clicking.
-  useEffect(() => {
-    const timer = setTimeout(
-      () => panel.open({ kind: "agent", child: { handle, attempt: 1 } }),
-      200,
-    );
-    return () => clearTimeout(timer);
-  }, []);
-  return null;
-}
-
 function AgentPanel({
   agents,
   rows,
@@ -187,7 +174,9 @@ function AgentPanel({
           }}
         >
           <div className="flex-1 bg-background" />
-          <OpensAgent handle={open} />
+          <OpenFixtureTabs
+            targets={[{ kind: "agent", child: { handle: open, attempt: 1 } }]}
+          />
         </CodingWorkspace>
       </div>
     </SidebarProvider>

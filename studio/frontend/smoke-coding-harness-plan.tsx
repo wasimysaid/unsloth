@@ -7,10 +7,6 @@
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { CodingWorkspace } from "@/features/coding/coding-workspace";
 import { stripViews } from "@/features/coding/dock-strips";
-import {
-  type PanelTarget,
-  useCodingPanel,
-} from "@/features/coding/panel-controller";
 import { PlanCard } from "@/features/coding/plan-card";
 import type { NativePlan } from "@/features/coding/plan-types";
 import type { CodingRun, CodingRunState } from "@/features/coding/run-session";
@@ -21,9 +17,10 @@ import {
   projectTranscript,
 } from "@/features/coding/transcript-model";
 import { dockStrips } from "@/features/coding/workspace-model";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Composer } from "./smoke-coding-harness-approvals";
 import type { SmokeSection } from "./smoke-coding-harness-main";
+import { OpenFixtureTabs } from "./smoke-coding-harness-panel";
 import { runState, todoList } from "./tests/helpers/coding-fixtures";
 
 const draft = `# GGUF export for merged LoRA checkpoints
@@ -342,18 +339,6 @@ function Strips({ state }: { state: CodingRunState }) {
   );
 }
 
-function Opens({ targets }: { targets: PanelTarget[] }) {
-  const panel = useCodingPanel();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Opens once, after layout, like a person clicking.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      for (const target of targets) panel.open(target);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, []);
-  return null;
-}
-
 function Panel({ state }: { state: CodingRunState }) {
   const [run] = useState(() => fixtureRun(state));
   return (
@@ -361,7 +346,7 @@ function Panel({ state }: { state: CodingRunState }) {
       <div className="flex h-[700px] w-[1000px] overflow-hidden rounded-2xl border border-coding-border">
         <CodingWorkspace run={run} project={null} conversation={null}>
           <div className="flex-1 bg-background" />
-          <Opens targets={[{ kind: "plan" }]} />
+          <OpenFixtureTabs targets={[{ kind: "plan" }]} />
         </CodingWorkspace>
       </div>
     </SidebarProvider>
