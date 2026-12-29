@@ -338,7 +338,7 @@ impl Projection {
                 "error" | "deadline" | "content_filter" | "context_overflow" | "quota_exceeded"
             );
         // Static text only: native error strings can carry private cleanup detail.
-        let error = failed.then(|| match value.stop_reason.as_str() {
+        let error = failed.then_some(match value.stop_reason.as_str() {
             "cancelled" => "Stopping didn't finish cleanly. Check that no work is still running.",
             "deadline" => "The request ran out of time.",
             "content_filter" => "The model provider blocked the reply.",

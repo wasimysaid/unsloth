@@ -561,13 +561,13 @@ impl Runtime {
                 }
                 let session = match command {
                     Command::Open(conversation, summary) => {
-                        api::open(context, conversation, Some(true), summary).await
+                        api::open(context, conversation, None, summary).await
                     }
                     Command::Create {
                         cwd,
                         configuration,
                         summary,
-                    } => api::create(context, cwd, configuration.into(), Some(true), summary).await,
+                    } => api::create(context, cwd, configuration.into(), None, summary).await,
                     _ => unreachable!(),
                 }
                 .map_err(native_error)?;
@@ -821,7 +821,7 @@ impl Runtime {
                         json!({})
                     }
                     Command::Catalog(cwd) => json!(
-                        api::catalog(context, cwd, Some(true))
+                        api::catalog(context, cwd, None)
                             .await
                             .map_err(native_error)?
                     ),

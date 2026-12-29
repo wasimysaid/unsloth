@@ -216,7 +216,9 @@ def main() -> None:
     for folder in (first, second, denied):
         folder.mkdir(exist_ok = True)
     (first / "src").mkdir(exist_ok = True)
+    trust = {str(projects.resolve()): False}
     if args.workload in ("inputs", "inputs-live"):
+        trust[str(first.resolve())] = True  # Only this fixture needs project skills.
         prepare_input_project(first, live = args.workload == "inputs-live")
     alias = projects / "first-alias"
     if not alias.exists():
@@ -225,7 +227,7 @@ def main() -> None:
     file_path.write_text("directory validation fixture\n", encoding = "utf-8")
     denied.chmod(0)
     trust_path = native / "trust.json"
-    trust_path.write_text(json.dumps({str(projects.resolve()): False}) + "\n", encoding = "utf-8")
+    trust_path.write_text(json.dumps(trust) + "\n", encoding = "utf-8")
     shared_trust = shared_trust_path()
 
     def fingerprint(path):

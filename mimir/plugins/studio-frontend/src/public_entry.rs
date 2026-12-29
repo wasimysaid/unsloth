@@ -146,14 +146,14 @@ impl PublicEntries {
             return Err(closed());
         }
         let mut content = transfer.content.lock().await;
-        if content.buffer.is_empty() {
-            if let Some(reader) = content.reader.as_mut() {
-                content.buffer = reader.next().await.unwrap_or_default();
-                if content.buffer.is_empty() {
-                    content.reader.take();
-                    if let Some(completion) = content.completion.take() {
-                        completion.await?;
-                    }
+        if content.buffer.is_empty()
+            && let Some(reader) = content.reader.as_mut()
+        {
+            content.buffer = reader.next().await.unwrap_or_default();
+            if content.buffer.is_empty() {
+                content.reader.take();
+                if let Some(completion) = content.completion.take() {
+                    completion.await?;
                 }
             }
         }

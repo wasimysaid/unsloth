@@ -268,8 +268,15 @@ def main():
         ),
         encoding = "utf-8",
     )
-    (agent / "trust.json").write_text(json.dumps({str(project.parent): False}), encoding = "utf-8")
+    (agent / "trust.json").write_text(
+        json.dumps({str(project.parent): True, str(project): False}), encoding = "utf-8"
+    )
     saved_policy = {name: (agent / name).read_bytes() for name in ["settings.json", "trust.json"]}
+    # Saved denial should suppress local settings but preserve repository instructions.
+    (project / ".mimir").mkdir()
+    (project / ".mimir/settings.json").write_text('{"defaultModel":"ignored"}', encoding = "utf-8")
+    (project / "AGENTS.md").write_text("RECONNECT_PROJECT_GUIDELINE", encoding = "utf-8")
+    (project / ".mimir/AGENTS.md").write_text("RECONNECT_LOCAL_GUIDELINE", encoding = "utf-8")
     (project / "preserved.txt").write_text("preserve saved project data\n", encoding = "utf-8")
 
     def launch(label):
@@ -316,6 +323,7 @@ def main():
         conversation = state["info"]["id"]
         report["conversation_id"] = conversation
         assert state["info"]["cwd"] == str(project.resolve())
+        assert state["configuration"]["model"] == "offline"
         start = owner.call("view", {"conversation_id": conversation})
         old_cut = start["event"]["root"]["cut"]
         prompt(owner, conversation, "lost-ack", "Return the deterministic retained answer.")
@@ -327,6 +335,9 @@ def main():
             }
         )
         held = provider.request()
+        messages = json.dumps(provider.calls[-1]["body"]["messages"])
+        assert "RECONNECT_PROJECT_GUIDELINE" in messages and "RECONNECT_LOCAL_GUIDELINE" in messages
+        checked("ordinary prompt retains AGENTS.md and .mimir/AGENTS.md under explicit denial")
         uncertain = owner.call("state", {"conversation_id": conversation})
         original = next(
             request["id"]

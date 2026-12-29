@@ -373,7 +373,11 @@ def main() -> None:
             encoding = "utf-8",
         )
     trust_file = agent / "trust.json"
-    trust_bytes = json.dumps({str(first.parent): False}).encode()
+    # Both siblings have local settings and skills. Only the first has an
+    # explicit grant. The other inherits denial even with global trust Always.
+    (second / ".mimir").mkdir()
+    (second / ".mimir/settings.json").write_bytes((first / ".mimir/settings.json").read_bytes())
+    trust_bytes = json.dumps({str(first.parent): False, str(first): True}).encode()
     trust_file.write_bytes(trust_bytes)
     before_settings = (agent / "settings.json").read_bytes()
 
@@ -425,6 +429,12 @@ def main() -> None:
         assert provider["models"][0]["api_model"] == "project-model"
         assert provider["models"][0]["default_reasoning"] == "low"
         assert provider["models"][0]["reasoning"] == {"levels": ["low", "high"]}
+        denied_catalog = owner.call("catalog", {"cwd": str(second)})
+        global_provider = next(p for p in denied_catalog if p["id"] == "studio-offline")
+        assert {model["id"] for model in global_provider["models"]} == {
+            "global-model",
+            "project-model",
+        }
         state1 = owner.call("create", {"cwd": str(first / ".." / "first")})
         state2 = owner.call("create", {"cwd": str(second)})
         id1, id2 = state1["info"]["id"], state2["info"]["id"]
@@ -478,7 +488,7 @@ def main() -> None:
             "native configuration response, default reset, same identity retention and invalid/error isolation without inference"
         )
         checked(
-            "native canonical identities, independent conversations and saved ancestor distrust overridden by effective grant"
+            "catalog and create honor the saved folder grant and inherited denial independently"
         )
         skills1 = owner.call("skills", {"conversation_id": id1})["skills"]
         skills2 = owner.call("skills", {"conversation_id": id2})["skills"]
@@ -486,8 +496,7 @@ def main() -> None:
         assert enabled["name"] == "studio-enabled"
         assert enabled["path"] == str(first / ".agents/skills/studio-enabled/SKILL.md")
         assert all(skill["name"] not in ["studio-disabled", "studio-second"] for skill in skills1)
-        assert any(skill["name"] == "studio-second" for skill in skills2)
-        assert all(skill["name"] != "studio-enabled" for skill in skills2)
+        assert all(skill["name"] not in ["studio-enabled", "studio-second"] for skill in skills2)
         assert "PRIVATE_SKILL_BODY" not in json.dumps(skills1 + skills2)
         checked(
             "effective native project skill discovery, settings-disabled omission, exact disk identity, independent conversation scope and no body disclosure"
@@ -569,6 +578,11 @@ def main() -> None:
             assert (
                 successor.call("open", {"conversation_id": identifier})["info"]["id"] == identifier
             )
+        assert enabled in successor.call("skills", {"conversation_id": id1})["skills"]
+        assert all(
+            skill["name"] != "studio-second"
+            for skill in successor.call("skills", {"conversation_id": id2})["skills"]
+        )
         successor.finish()
         checked(
             "cross-process execution lease busy, explicit awaited close/reopen and EOF awaited handoff of both conversations"

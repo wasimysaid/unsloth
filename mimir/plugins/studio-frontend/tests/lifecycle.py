@@ -122,7 +122,10 @@ def main():
     }
     (agent / "settings.json").write_text(json.dumps(settings), encoding = "utf-8")
     (agent / "models.json").write_text(json.dumps(models), encoding = "utf-8")
-    (agent / "trust.json").write_text(json.dumps({str(project.parent): False}), encoding = "utf-8")
+    # The MCP lifecycle case below opts this disposable project in explicitly.
+    (agent / "trust.json").write_text(
+        json.dumps({str(project.parent): False, str(project): True}), encoding = "utf-8"
+    )
     policy = {name: (agent / name).read_bytes() for name in ["settings.json", "trust.json"]}
     trace, processes = [], []
     report = {
