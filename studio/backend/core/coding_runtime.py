@@ -172,6 +172,8 @@ class CodingRuntime:
         self._git_enabled = False
         account = current_account()
         self._account_id = account.account_id
+        self._login_generation = account.credential_gen
+        self._login_retired = False
         self._via_api_key = account.via_api_key
         self._owner_session = account.account_id == OWNER_ACCOUNT_ID and not account.via_api_key
         self._connection_origin: str | None = None
@@ -1216,16 +1218,20 @@ class CodingRuntime:
             finally:
                 self._maintaining = False
 
-    async def close(self) -> None:
+    def _begin_close(self) -> asyncio.Task:
         if self._close_task is None:
+            # Close admission before returning to the sign-out handler.
+            self._closing = True
             self._close_task = asyncio.create_task(self._close())
         elif self._close_task.done() and self._local_cleanup_pending:
             self._close_task = asyncio.create_task(self._retry_local_cleanup())
+        return self._close_task
+
+    async def close(self) -> None:
         with anyio.CancelScope(shield = True):
-            await asyncio.shield(self._close_task)
+            await asyncio.shield(self._begin_close())
 
     async def _close(self) -> None:
-        self._closing = True
         if self._component_task is not None:
             self._component_task.cancel()
             await asyncio.gather(self._component_task, return_exceptions = True)
@@ -1295,6 +1301,48 @@ def runtime_for(app) -> CodingRuntime:
     if runtime is None:
         runtime = app.state.coding_runtime = CodingRuntime()
     return runtime
+
+
+def end_owner_login(app) -> None:
+    """Stop admitting work now. The signed-out browser need not wait for native cleanup."""
+    runtime = getattr(app.state, "coding_runtime", None)
+    if runtime is None or runtime._login_retired:
+        return
+    runtime._login_retired = True
+
+    def finished(task):
+        if task.cancelled() or task.exception() is not None or runtime._cleanup_failed:
+            log.error("Code could not confirm cleanup after sign-out")
+        elif app.state.coding_runtime is runtime:
+            app.state.coding_runtime = None
+
+    runtime._begin_close().add_done_callback(finished)
+
+
+async def prepare_owner_login(app) -> None:
+    """Keep refreshes and other devices on the same host. Never inherit a retired process."""
+    runtime = getattr(app.state, "coding_runtime", None)
+    if runtime is None:
+        return
+    generation = getattr(runtime, "_login_generation", None)
+    if generation and generation != current_account().credential_gen:
+        # A password reset from the CLI can happen outside the HTTP routes.
+        end_owner_login(app)
+    if not getattr(runtime, "_login_retired", False):
+        return
+    try:
+        await runtime.close()
+    except Exception as exc:
+        raise CodingRuntimeError(
+            "cleanup_failed", "The previous Code session could not be closed."
+        ) from exc
+    if runtime._cleanup_failed:
+        raise CodingRuntimeError(
+            "cleanup_failed",
+            "Code could not confirm the previous session stopped. Check the Studio host.",
+        )
+    if app.state.coding_runtime is runtime:
+        app.state.coding_runtime = None
 
 
 def connection_account_for(app, bearer: str) -> AccountContext | None:

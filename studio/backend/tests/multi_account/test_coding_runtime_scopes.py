@@ -123,52 +123,130 @@ async def test_managed_login_changes_cannot_grant_host_runtime_access(accounts, 
 
 
 @pytest.mark.asyncio
-async def test_owner_restart_after_password_rotation_rebinds_only_after_drain(
-    accounts, monkeypatch, tmp_path
+@pytest.mark.parametrize("event", ["logout", "device", "password", "external_reset"])
+async def test_owner_login_drains_and_rebinds_only_after_the_last_device_or_rotation(
+    accounts, monkeypatch, tmp_path, event
 ):
     import httpx
 
     from auth import storage
-    from routes.coding import router
+    from routes import auth, coding
     from ..test_coding_recovery import replacement_frontend
-    from .support import bearer
+    from ..test_coding_stream_login import device
 
     app = FastAPI()
-    app.include_router(router, prefix = "/api/coding")
-    owner = accounts["unsloth"]
+    app.include_router(auth.router, prefix = "/api/auth")
+    app.include_router(coding.router, prefix = "/api/coding")
+    record = storage.get_user_record("unsloth")
+    owner = replace(
+        accounts["unsloth"], credential_gen = storage.credential_generation(record["jwt_secret"])
+    )
     runtime = run_as(owner, runtime_for, app)
     replacement_frontend(tmp_path, runtime)
+    monkeypatch.setenv("UNSLOTH_MIMIR_EXECUTABLE", runtime.executable)
+    monkeypatch.delenv("UNSLOTH_MIMIR_PLUGINS", raising = False)
     monkeypatch.setenv("UNSLOTH_MIMIR_STUDIO_URL", "http://127.0.0.1:8800")
     path = "/api/coding/runtime/restart"
     body = {"scope": "all_hosted_conversations"}
-    previous = bearer("unsloth")
+    first, second = device(), device()
     try:
         async with httpx.AsyncClient(
             transport = httpx.ASGITransport(app = app), base_url = "http://test"
         ) as client:
-            assert (await client.post(path, headers = previous, json = body)).status_code == 200
+            response = await client.post(path, headers = first, json = body)
+            assert response.status_code == 200, response.text
             original, process = runtime.local_serving, runtime.process
-            name = "unsloth"
-            assert storage.update_password(name, "new-owner-password", revoke_refresh_tokens = True)
-            assert (await client.post(path, headers = previous, json = body)).status_code == 401
-            current = bearer(name)
-            ordinary = await client.get("/api/coding/conversations/saved/overlap", headers = current)
-            assert ordinary.status_code == 200
-            assert runtime._local_subject == "unsloth"
             for other in (accounts["bob"], as_api_caller(owner)):
                 with pytest.raises(CodingRuntimeError) as denied:
                     await arun_as(other, runtime.restart())
                 assert denied.value.code == "denied"
+
+            assert (await client.post("/api/auth/logout", headers = first)).status_code == 204
+            assert (await client.get("/api/coding/runtime", headers = first)).status_code == 401
+            assert (await client.get("/api/coding/runtime", headers = second)).status_code == 200
             assert runtime.local_serving is original and process.returncode is None
-            assert storage.validate_api_key(original.key) == name
-            result = await client.post(path, headers = current, json = body)
-            assert result.status_code == 200, result.text
+            assert storage.validate_api_key(original.key) == "unsloth"
+
+            if event == "logout":
+                assert (await client.post("/api/auth/logout", headers = second)).status_code == 204
+            elif event == "device":
+                sid = storage.list_sessions("unsloth")[0]["session_id"]
+                assert (
+                    await client.delete(f"/api/auth/sessions/{sid}", headers = second)
+                ).status_code == 204
+            elif event == "password":
+                response = await client.post(
+                    "/api/auth/change-password",
+                    headers = second,
+                    json = {
+                        "current_password": "account-password",
+                        "new_password": "replaced-owner-password",
+                    },
+                )
+                assert response.status_code == 200, response.text
+            else:
+                assert storage.update_password(
+                    "unsloth", "another-owner-password", revoke_refresh_tokens = True
+                )
+            assert (await client.get("/api/coding/runtime", headers = second)).status_code == 401
+            current = device()
+            status = await client.get("/api/coding/runtime", headers = current)
+            assert status.status_code == 200, status.text
             assert process.returncode is not None and original.closing
             assert storage.validate_api_key(original.key) is None
-            assert runtime.local_serving.subject == name
+            successor = app.state.coding_runtime
+            assert successor is not runtime and successor.process is None
+            result = await client.post(path, headers = current, json = body)
+            assert result.status_code == 200, result.text
+            assert successor.local_serving.key != original.key
             assert (
-                storage.validate_api_key_account(runtime.local_serving.key)[0]["account_id"]
+                storage.validate_api_key_account(successor.local_serving.key)[0]["account_id"]
                 == owner.account_id
             )
     finally:
         await runtime.close()
+        if app.state.coding_runtime:
+            await app.state.coding_runtime.close()
+
+
+@pytest.mark.asyncio
+async def test_logout_responds_without_waiting_and_does_not_replace_an_unconfirmed_host(
+    accounts, monkeypatch
+):
+    import asyncio
+    import httpx
+
+    from routes import auth, coding
+    from ..test_coding_stream_login import device
+
+    app = FastAPI()
+    app.include_router(auth.router, prefix = "/api/auth")
+    app.include_router(coding.router, prefix = "/api/coding")
+    runtime = run_as(accounts["unsloth"], runtime_for, app)
+    closing = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked():
+        closing.set()
+        await release.wait()
+        runtime._cleanup_failed = True
+
+    monkeypatch.setattr(runtime, "_close", blocked)
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
+        try:
+            result = await asyncio.wait_for(client.post("/api/auth/logout", headers = device()), 3)
+            assert result.status_code == 204
+            await asyncio.wait_for(closing.wait(), 3)
+            assert runtime._closing
+            with pytest.raises(CodingRuntimeError):
+                await runtime.start()
+            checking = asyncio.create_task(client.get("/api/coding/runtime", headers = device()))
+            await asyncio.sleep(0)
+            assert not checking.done()
+        finally:
+            release.set()
+        response = await checking
+        assert response.status_code == 502
+        assert app.state.coding_runtime is runtime

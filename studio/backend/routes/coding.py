@@ -25,7 +25,12 @@ from auth import storage as auth_storage
 from auth.authentication import current_session_id, get_current_credential
 from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
-from core.coding_runtime import VIEW_BUFFER_BYTES, CodingRuntimeError, runtime_for
+from core.coding_runtime import (
+    VIEW_BUFFER_BYTES,
+    CodingRuntimeError,
+    prepare_owner_login,
+    runtime_for,
+)
 from core.coding_terminals import served_url
 from core.coding_worktree import worktree_project
 from loggers import get_logger
@@ -43,6 +48,10 @@ async def _coding_credential(request: Request, credential = Depends(get_current_
             "Code requires the installation owner to sign in.",
             headers = {"Cache-Control": "no-store", "X-Mimir-Access-Revoked": "true"},
         )
+    try:
+        await prepare_owner_login(request.app)
+    except CodingRuntimeError as exc:
+        raise _http_error(exc) from exc
     request.state.coding_subject, request.state.coding_credential_generation = credential
 
 
