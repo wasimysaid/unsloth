@@ -165,12 +165,8 @@ async def test_host_origin_is_socket_not_browser_host_and_key_is_revoked(coding_
         headers = [(b"host", b"credential-exfil.invalid")],
     )
     request = Request(scope)
-    request.state.coding_subject = "unsloth"
-    request.state.coding_credential_generation = storage.credential_generation(
-        storage.get_jwt_secret("unsloth")
-    )
     monkeypatch.delenv("UNSLOTH_MIMIR_STUDIO_URL", raising = False)
-    await runtime.configure_local_serving(request)
+    await configure_local(runtime, app, request)
     assert runtime._local_origin == "http://127.0.0.1:8800"
     key = runtime.local_serving.key
     assert storage.validate_api_key(key) == "unsloth"
@@ -201,13 +197,20 @@ async def test_cold_events_configure_local_serving_before_native_start(coding_ap
     await runtime.close()
 
 
-def setup_request(app):
-    request = Request(dict(type = "http", app = app, server = ("127.0.0.1", 8800), headers = []))
-    request.state.coding_subject = "unsloth"
-    request.state.coding_credential_generation = storage.credential_generation(
-        storage.get_jwt_secret("unsloth")
+async def configure_local(
+    runtime,
+    app,
+    request = None,
+):
+    from fastapi.security import HTTPAuthorizationCredentials
+    from auth.authentication import create_access_token, get_current_credential
+
+    await get_current_credential(
+        HTTPAuthorizationCredentials(scheme = "Bearer", credentials = create_access_token("unsloth"))
     )
-    return request
+    if request is None:
+        request = Request(dict(type = "http", app = app, server = ("127.0.0.1", 8800), headers = []))
+    await runtime.configure_local_serving(request)
 
 
 @pytest.mark.asyncio
@@ -233,7 +236,7 @@ async def test_inflight_credential_mint_is_reconciled_on_shutdown_or_cancellatio
 
     monkeypatch.setattr(storage, "create_api_key", create)
     monkeypatch.delenv("UNSLOTH_MIMIR_STUDIO_URL", raising = False)
-    setup = asyncio.create_task(runtime.configure_local_serving(setup_request(app)))
+    setup = asyncio.create_task(configure_local(runtime, app))
     assert await asyncio.to_thread(entered.wait, 5)
     if cancel:
         setup.cancel()
@@ -259,7 +262,7 @@ async def test_already_reaped_process_retires_key_but_retains_failed_cleanup_hol
 
     app, _ = coding_app
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     serving = runtime.local_serving
     key = serving.key
     serving.operations["unconfirmed"] = LocalOperation((), state = "protected")
@@ -307,9 +310,8 @@ async def test_unsafe_serving_origins_refused_without_minting_key(coding_app, mo
 
     monkeypatch.setattr(storage, "create_api_key", forbidden_mint)
     request = Request(dict(type = "http", app = app, headers = []))
-    request.state.coding_subject = "unsloth"
     with pytest.raises(CodingRuntimeError) as refused:
-        await runtime.configure_local_serving(request)
+        await configure_local(runtime, app, request)
     assert refused.value.code == "invalid"
     assert runtime._local_key_id is None
     assert runtime.local_serving is None
@@ -323,7 +325,7 @@ async def test_supported_native_serving_origins_mint_and_retire_key(
     app, _ = coding_app
     runtime = CodingRuntime()
     monkeypatch.setenv("UNSLOTH_MIMIR_STUDIO_URL", origin)
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     assert runtime._local_origin == origin.rstrip("/")
     key = runtime.local_serving.key
     assert storage.validate_api_key(key) == "unsloth"
@@ -437,7 +439,7 @@ async def test_failed_mint_retirement_is_reconciled_before_replacement_key(codin
     monkeypatch.setattr(storage, "create_api_key", mint)
     monkeypatch.setattr(storage, "revoke_internal_api_key", retire)
     monkeypatch.delenv("UNSLOTH_MIMIR_STUDIO_URL", raising = False)
-    setup = asyncio.create_task(runtime.configure_local_serving(setup_request(app)))
+    setup = asyncio.create_task(configure_local(runtime, app))
     try:
         assert await asyncio.to_thread(entered.wait, 5)
         setup.cancel()
@@ -446,7 +448,7 @@ async def test_failed_mint_retirement_is_reconciled_before_replacement_key(codin
             await setup
         assert runtime._local_key_id is not None
         assert runtime.local_serving is None
-        await runtime.configure_local_serving(setup_request(app))
+        await configure_local(runtime, app)
         original_active = storage.validate_api_key(keys[0]) is not None
         assert (
             not original_active

@@ -35,13 +35,13 @@ async def test_browser_load_opts_into_shared_placement_without_forcing_cancellat
     monkeypatch, selected
 ):
     async def load(request, fastapi_request, subject):
-        assert subject == "subject"
+        assert subject == "unsloth"
         assert request.alongside and not request.force_alongside
         assert not request.force_cancel_active
         return {"loaded": request.model_path}
 
     monkeypatch.setattr(inference, "load_model", load)
-    request = Request({"type": "http", "state": {"coding_subject": "subject"}})
+    request = Request({"type": "http"})
     result = await coding.browser_load_model(
         local.local_choice(selected)["id"],
         coding.LocalModelLoad(load_request_id = "attempt"),
@@ -305,7 +305,6 @@ async def test_browser_reload_keeps_active_chat_and_coding_requests(
     request = Request(
         {"type": "http", "method": "POST", "path": "/api/coding/models/model/load", "headers": []}
     )
-    request.state.coding_subject = "subject"
     generation = (
         active_generations.ActiveGeneration(event, thread_id = "chat")
         if workload in ("chat", "both")
@@ -359,7 +358,7 @@ async def test_cancel_targets_only_explicit_reload_attempt(monkeypatch, selected
             config = ModelLoadConfig(custom_context_length = 8192),
             force_reload = True,
         ),
-        "subject",
+        "unsloth",
     )
     newer = inference._begin_load_attempt(
         await local.local_load_request(
@@ -368,18 +367,14 @@ async def test_cancel_targets_only_explicit_reload_attempt(monkeypatch, selected
             config = ModelLoadConfig(custom_context_length = 16384),
             force_reload = True,
         ),
-        "subject",
+        "unsloth",
     )
-    request = Request(
-        {"type": "http", "method": "POST", "path": "/api/coding/models/model/unload", "headers": []}
-    )
-    request.state.coding_subject = "subject"
     try:
-        await coding.browser_unload_model(identifier, request, "first")
+        await coding.browser_unload_model(identifier, "first")
         assert first.cancel_event.is_set() and first.cancel_complete.is_set()
         assert not newer.cancel_event.is_set()
         inference._finish_load_attempt(first)
-        await coding.browser_unload_model(identifier, request, "first")
+        await coding.browser_unload_model(identifier, "first")
         assert not newer.cancel_event.is_set()
         assert admission[0].is_loaded and admission[0].calls == []
     finally:

@@ -344,11 +344,10 @@ async def test_scoped_unload_names_load_attempt_path_not_quant_key(monkeypatch):
 
     monkeypatch.setattr("core.coding_local_models.local_load_request", selected)
     monkeypatch.setattr(inference, "unload_model", unload)
-    request = SimpleNamespace(state = SimpleNamespace(coding_subject = "account"))
-    await coding.browser_unload_model("local-exact", request, "attempt-exact")
+    await coding.browser_unload_model("local-exact", "attempt-exact")
     assert calls[0][0].model_path == "org/repo"
     assert calls[0][0].cancel_load_request_id == "attempt-exact"
-    await coding.browser_unload_model("local-exact", request)
+    await coding.browser_unload_model("local-exact")
     assert calls[1][0].model_path == "org/repo:Q4_K_M"
     assert calls[1][0].force_cancel_active is False
 

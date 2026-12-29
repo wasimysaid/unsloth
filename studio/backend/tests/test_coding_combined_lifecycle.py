@@ -22,7 +22,7 @@ from routes import inference
 from utils import openai_auto_switch_settings as settings
 
 from .test_coding import coding_app
-from .test_coding_local_transport import setup_request
+from .test_coding_local_transport import configure_local
 from .test_coding_maintenance import child_runtime
 from .test_coding_model_protection import admission, owners
 
@@ -38,7 +38,7 @@ async def test_authenticated_acquisition_survives_idle_and_only_confirmed_drain_
     monkeypatch.setattr(kw, "_last_active", kw._last_active)
     runtime = CodingRuntime()
     app.state.coding_runtime = runtime
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     serving = runtime.local_serving
     row = SimpleNamespace(
         capabilities = SimpleNamespace(can_chat = True, supports_vision = False),

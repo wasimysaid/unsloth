@@ -21,7 +21,7 @@ from routes.coding import router
 from .coding_transport_faults import CodingTransportFaults
 from .coding_component_fixtures import catalog_script
 from .test_coding import coding_app
-from .test_coding_local_transport import setup_request
+from .test_coding_local_transport import configure_local
 from .test_coding_maintenance import child_runtime
 
 
@@ -248,7 +248,7 @@ async def test_local_provider_is_fresh_and_authenticated_after_explicit_restart(
 ):
     app, _ = coding_app
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     old_serving, old_key = runtime.local_serving, runtime.local_serving.key
     await child_runtime(tmp_path, runtime = runtime)
     runtime._generation = 1
@@ -320,7 +320,7 @@ async def test_non_posix_listener_can_start_coding_without_local_serving(coding_
     app, _ = coding_app
     monkeypatch.setattr(module, "os", SimpleNamespace(name = "nt", environ = {}))
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     assert runtime.local_serving is None
 
 
@@ -363,7 +363,7 @@ async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit
     app, _ = coding_app
     monkeypatch.setattr(kw, "_coding_holds", {})
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     serving, key = runtime.local_serving, runtime.local_serving.key
     backend = SimpleNamespace(is_loaded = True, model_identifier = "resident-model")
     hold = kw.hold_coding_model(
@@ -401,7 +401,7 @@ async def test_busy_restart_preserves_current_local_credentials_and_protections(
 
     app, _ = coding_app
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     serving = runtime.local_serving
     serving.operations["active-request"] = LocalOperation((), state = "protected")
     await child_runtime(tmp_path, runtime = runtime, reject = True)
@@ -432,7 +432,7 @@ async def test_failed_local_cleanup_retains_receipts_and_refuses_replacement(
     app, _ = coding_app
     monkeypatch.setattr(kw, "_coding_holds", {})
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     serving = runtime.local_serving
     backend = SimpleNamespace(is_loaded = True, model_identifier = "resident-model")
     hold = kw.hold_coding_model(
@@ -501,7 +501,7 @@ async def test_replacement_credential_remains_bound_to_authenticated_generation(
 ):
     app, _ = coding_app
     runtime = CodingRuntime()
-    await runtime.configure_local_serving(setup_request(app))
+    await configure_local(runtime, app)
     old_key = runtime.local_serving.key
     await child_runtime(tmp_path, runtime = runtime)
     old = runtime.process
@@ -516,7 +516,7 @@ async def test_replacement_credential_remains_bound_to_authenticated_generation(
         assert runtime._local_key_id is None
         assert not (tmp_path / "replacement-commands.jsonl").exists()
         # A fresh authenticated setup can deliberately retry, not replay work.
-        await runtime.configure_local_serving(setup_request(app))
+        await configure_local(runtime, app)
         result = await runtime.restart()
         assert result["state"] == "running"
         assert storage.validate_api_key(runtime.local_serving.key) == "unsloth"

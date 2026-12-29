@@ -152,8 +152,6 @@ class CodingRuntime:
         self.local_serving = None
         self._local_key_id: int | None = None
         self._local_origin: str | None = None
-        self._local_subject: str | None = None
-        self._local_credential_generation: str | None = None
         self._maintaining = False
         self._expected_exit = False
         self._maintenance_lock = asyncio.Lock()
@@ -171,10 +169,8 @@ class CodingRuntime:
         self._component_task: asyncio.Task[coding_components.Setup] | None = None
         self._git_enabled = False
         account = current_account()
-        self._account_id = account.account_id
-        self._login_generation = account.credential_gen
+        self._account = account
         self._login_retired = False
-        self._via_api_key = account.via_api_key
         self._owner_session = account.account_id == OWNER_ACCOUNT_ID and not account.via_api_key
         self._connection_origin: str | None = None
         self._connection_account: AccountContext | None = None
@@ -309,17 +305,13 @@ class CodingRuntime:
         The origin comes from the socket (or UNSLOTH_MIMIR_STUDIO_URL), never the
         Host header. The pipe bootstrap is POSIX-only; other hosts still run Coding.
         """
-        local_enabled = os.name == "posix" and os.environ.get("UNSLOTH_MIMIR_LOCAL_SERVING") != "0"
-        account = current_account()
-        interactive = not account.via_api_key and account.credential_gen is not None
-        if not (local_enabled or interactive):
-            return
         origin = _studio_origin(request)
         if not origin:
             return
-        if interactive:
-            self._connection_origin = origin
-        if not local_enabled:
+        if not current_account().is_signed_in_owner:
+            raise CodingRuntimeError("denied", "Sign in to Studio to use Code.")
+        self._connection_origin = origin
+        if os.name != "posix" or os.environ.get("UNSLOTH_MIMIR_LOCAL_SERVING") == "0":
             return
         # Setup, process publication and shutdown share one linearization lock.
         async with self._start_lock:
@@ -328,7 +320,7 @@ class CodingRuntime:
             if self._closing:
                 raise CodingRuntimeError("unavailable", "Studio is shutting down.")
             if self.local_serving is not None:
-                if self._local_origin != origin.rstrip("/"):
+                if self._local_origin != origin:
                     raise CodingRuntimeError(
                         "conflict", "Studio's address changed. Restart Coding to use it."
                     )
@@ -338,23 +330,17 @@ class CodingRuntime:
                     "busy",
                     "Coding started without access to Studio's local models. Restart Coding to use them.",
                 )
-            subject = getattr(request.state, "coding_subject", None)
-            if not subject:
-                raise CodingRuntimeError("denied", "Sign in to Studio to use Coding.")
-            await self._mint_local_serving(
-                origin.rstrip("/"),
-                subject,
-                getattr(request.state, "coding_credential_generation", None),
-            )
+            await self._mint_local_serving(origin)
 
-    async def _mint_local_serving(
-        self, origin: str, subject: str, credential_generation: str | None
-    ) -> None:
-        # Called under _start_lock for both initial setup and explicit replacement.
-        # Retain the authenticated binding, not the request or its browser token.
+    async def _mint_local_serving(self, origin: str) -> None:
+        # Both first launch and restart use the current authenticated device.
+        # The generation fence also catches a password reset during the mint.
         from auth.storage import CredentialRotated, create_api_key, revoke_internal_api_key
         from core.coding_local_models import CodingLocalServing
 
+        account = current_account()
+        if not account.is_signed_in_owner:
+            raise CodingRuntimeError("denied", "Sign in to Studio to use Code.")
         if self._local_key_id is not None:
             # A failed cancellation retirement remains owned. Never overwrite
             # that receipt with a new mint while its credential may be live.
@@ -370,10 +356,10 @@ class CodingRuntime:
         mint = asyncio.create_task(
             asyncio.to_thread(
                 create_api_key,
-                subject,
+                account.username,
                 "mimir coding " + incarnation,
                 internal = True,
-                expect_gen = credential_generation,
+                expect_gen = account.credential_gen,
             )
         )
         try:
@@ -411,13 +397,11 @@ class CodingRuntime:
                 await self._close_local_serving(clean = True)
             raise CodingRuntimeError("unavailable", "Studio is shutting down.")
         self._local_origin = origin
-        self._local_subject = subject
-        self._local_credential_generation = credential_generation
-        self.local_serving = CodingLocalServing(incarnation, key, subject)
+        self.local_serving = CodingLocalServing(incarnation, key, account.username)
 
     async def start(self, *, maintenance: bool = False) -> None:
         async with self._start_lock:
-            if active_generations.fenced(self._account_id):
+            if active_generations.fenced(self._account.account_id):
                 raise CodingRuntimeError("denied", "This Studio account is disabled.")
             if self._maintaining and not maintenance:
                 raise CodingRuntimeError("busy", "Coding is restarting. Try again in a moment.")
@@ -1158,7 +1142,10 @@ class CodingRuntime:
 
     async def _restart(self) -> dict[str, Any]:
         account = current_account()
-        if account.account_id != self._account_id or account.via_api_key != self._via_api_key:
+        if (
+            account.account_id != self._account.account_id
+            or account.via_api_key != self._account.via_api_key
+        ):
             raise CodingRuntimeError("denied", "This restart belongs to another Coding session.")
         async with self._maintenance_lock:
             if self._closing:
@@ -1209,19 +1196,8 @@ class CodingRuntime:
                         # Terminal receipts and the retired key belong to the old
                         # process. Never bootstrap a replacement with that authority.
                         self.local_serving = None
-                    if self.local_serving is None and self._local_origin and self._local_subject:
-                        # A rename or password change can outlive the original login. Only the
-                        # interactive restart supplies a new binding, still fenced at key creation.
-                        if not account.via_api_key and account.credential_gen:
-                            await self._mint_local_serving(
-                                self._local_origin, account.username, account.credential_gen
-                            )
-                        else:
-                            await self._mint_local_serving(
-                                self._local_origin,
-                                self._local_subject,
-                                self._local_credential_generation,
-                            )
+                    if self.local_serving is None and self._local_origin:
+                        await self._mint_local_serving(self._local_origin)
                 # A development rebuild may have changed the host and all three plugins.
                 if self._component_task is not None and self._component_task.done():
                     self._component_task = None
@@ -1357,8 +1333,12 @@ async def prepare_owner_login(app) -> None:
     runtime = getattr(app.state, "coding_runtime", None)
     if runtime is None:
         return
-    generation = getattr(runtime, "_login_generation", None)
-    if generation and generation != current_account().credential_gen:
+    account = getattr(runtime, "_account", None)
+    if (
+        account
+        and account.credential_gen
+        and account.credential_gen != current_account().credential_gen
+    ):
         # A password reset from the CLI can happen outside the HTTP routes.
         end_owner_login(app)
     if not getattr(runtime, "_login_retired", False):
@@ -1391,7 +1371,7 @@ def connection_account_for(app, bearer: str) -> AccountContext | None:
         and runtime.process.returncode is None
         and not runtime._failure
         and not runtime._closing
-        and not active_generations.fenced(runtime._account_id)
+        and not active_generations.fenced(runtime._account.account_id)
     ):
         return runtime._connection_account
     return None

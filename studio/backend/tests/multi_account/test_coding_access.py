@@ -141,7 +141,7 @@ def test_owner_keeps_project_access_when_accounts_change(
     calls = []
 
     async def command(request, method, params):
-        calls.append((request.state.coding_subject, method, params["project_path"]))
+        calls.append((coding.current_account().username, method, params["project_path"]))
         return {"entries": []}
 
     monkeypatch.setattr(coding, "_command", command)

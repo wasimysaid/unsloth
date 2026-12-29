@@ -41,7 +41,7 @@ from utils.paths import studio_root
 logger = get_logger(__name__)
 
 
-async def _coding_credential(request: Request, credential = Depends(get_current_credential)):
+async def _coding_credential(request: Request, _ = Depends(get_current_credential)):
     if not current_account().is_signed_in_owner:
         raise HTTPException(
             403,
@@ -52,7 +52,6 @@ async def _coding_credential(request: Request, credential = Depends(get_current_
         await prepare_owner_login(request.app)
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
-    request.state.coding_subject, request.state.coding_credential_generation = credential
 
 
 # Only these four callbacks accept the private local-model lease. A lease
@@ -646,10 +645,10 @@ async def browser_model_inventory():
 
 
 @_interactive.get("/models/{model_id}/state")
-async def browser_model_state(model_id: str, request: Request):
+async def browser_model_state(model_id: str):
     from core.coding_local_models import local_model_state
     try:
-        return await local_model_state(model_id, request.state.coding_subject)
+        return await local_model_state(model_id, current_account().username)
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
 
@@ -667,18 +666,14 @@ async def browser_load_model(model_id: str, body: LocalModelLoad, request: Reque
         )
         # The shared loader consults Keep models loaded and owns slot placement.
         return await load_model(
-            load.model_copy(update = {"alongside": True}), request, request.state.coding_subject
+            load.model_copy(update = {"alongside": True}), request, current_account().username
         )
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
 
 
 @_interactive.post("/models/{model_id}/unload")
-async def browser_unload_model(
-    model_id: str,
-    request: Request,
-    load_request_id: str | None = None,
-):
+async def browser_unload_model(model_id: str, load_request_id: str | None = None):
     from core.coding_local_models import local_load_request
     from models.inference import UnloadRequest
     from routes.inference import _model_key, unload_model
@@ -688,7 +683,7 @@ async def browser_unload_model(
         target = load.model_path if load_request_id else _model_key(load)
         return await unload_model(
             UnloadRequest(model_path = target, cancel_load_request_id = load_request_id),
-            request.state.coding_subject,
+            current_account().username,
         )
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
@@ -1822,7 +1817,7 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
     if state["active_request"] is not None:
         # One loaded model serves both; a draft mid-turn would stall the agent or wait behind it.
         return commit.BUSY
-    model = await commit.loaded_model(state["configuration"]["model"], request.state.coding_subject)
+    model = await commit.loaded_model(state["configuration"]["model"], current_account().username)
     if model is None:
         return commit.UNAVAILABLE
 
