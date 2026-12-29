@@ -4,6 +4,7 @@
 import "@/i18n/en/surfaces";
 import { editorPreviewScope } from "./editor-preview/chat-scope";
 import { isWebKitGTK } from "@/components/ui/theme-view-transition";
+import { dockPanelSize } from "@/components/panel-sizing";
 import { useAppShellReadySignal } from "@/components/app-readiness";
 import {
   applyModelLoadConfigToRuntime,
@@ -774,7 +775,6 @@ const IMMEDIATE_CONTEXT_PANEL =
   typeof navigator !== "undefined" &&
   isWebKitGTK(navigator.platform, navigator.userAgent);
 
-const ARTIFACT_PANEL_DEFAULT_SIZE = "40%";
 const ARTIFACT_PANEL_TRANSITION_MS = 260;
 const ARTIFACT_LAYOUT_INSTANT_ATTRIBUTE = "data-artifact-layout-instant";
 
@@ -864,16 +864,15 @@ const SingleContent = memo(function SingleContent({
     artifactPanelWidthRef.current = `${size}%`;
     if (browserDocked) useBrowserPrefsStore.getState().setDockWidth(size);
   }, [browserDocked]);
-  const defaultPanelSizeRef = useRef(ARTIFACT_PANEL_DEFAULT_SIZE);
+  const defaultPanelSizeRef = useRef(dockPanelSize(null));
   useEffect(() => {
     const dockWidth = useBrowserPrefsStore.getState().dockWidth;
-    defaultPanelSizeRef.current =
-      showBrowserPanel && dockWidth !== null ? `${dockWidth}%` : ARTIFACT_PANEL_DEFAULT_SIZE;
+    defaultPanelSizeRef.current = dockPanelSize(showBrowserPanel ? dockWidth : null);
   });
   const resetArtifactPanelWidth = () => {
     artifactPanelWidthRef.current = null;
     useBrowserPrefsStore.getState().setDockWidth(null);
-    artifactPanelRef.current?.resize(ARTIFACT_PANEL_DEFAULT_SIZE);
+    artifactPanelRef.current?.resize(dockPanelSize(null));
   };
   const showContextPanel = browserDocked;
   const [settingsDockSlot, setSettingsDockSlot] = useState<HTMLDivElement | null>(null);
@@ -3994,7 +3993,8 @@ export function ChatPage({
 
   // A comparison first renders with the last chat's tabs, which must not be drawn in both panels.
   const browserOpen = useBrowserStore(
-    (state) => state.open && (view.mode !== "compare" || state.chat === `compare:${view.pairId}`),
+    (state) => state.open && !state.chat.startsWith("coding:") &&
+      (view.mode !== "compare" || state.chat === `compare:${view.pairId}`),
   );
   const browserOpenSequence = useBrowserStore((state) => state.openSequence);
   const [projectBrowserBaseline, setProjectBrowserBaseline] = useState<number | null>(null);

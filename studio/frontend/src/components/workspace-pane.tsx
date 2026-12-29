@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-import { panelDefaultSize, stackedPanelDefaultSize } from "@/components/panel-sizing";
+import { dockPanelSize, stackedPanelDefaultSize } from "@/components/panel-sizing";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -14,6 +14,7 @@ import {
   type ReactNode,
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -68,37 +69,43 @@ export function WorkspacePane({
     }
   }, [open]);
   const initialized = useRef(false);
+  const restoreSize = useCallback(() => {
+    panel.current?.resize(
+      isMobile
+        ? stackedPanelDefaultSize(container.current?.clientHeight ?? 0)
+        : dockPanelSize(useBrowserPrefsStore.getState().dockWidth),
+    );
+  }, [isMobile]);
+  const resetSize = () => {
+    if (!open || full) return;
+    if (!isMobile) useBrowserPrefsStore.getState().setDockWidth(null);
+    restoreSize();
+  };
   useEffect(() => {
     if (!open || full) return;
     // Wait for the group to register both panels and apply their constraints.
     // Its initial layout can otherwise replace the saved width with the minimum.
     const frame = requestAnimationFrame(() => {
-      const width = useBrowserPrefsStore.getState().dockWidth;
-      const size = isMobile
-        ? stackedPanelDefaultSize(container.current?.clientHeight ?? 0)
-        : width === null
-          ? panelDefaultSize(
-              container.current?.getBoundingClientRect().width ?? 0,
-            )
-          : `${width}%`;
-      panel.current?.resize(size);
+      restoreSize();
       initialized.current = true;
     });
     return () => {
       initialized.current = false;
       cancelAnimationFrame(frame);
     };
-  }, [open, full, isMobile]);
+  }, [open, full, restoreSize]);
   const applySize = () => {
     if (!initialized.current || !panel.current || !open || isMobile || full)
       return;
     const size = panel.current.getSize().asPercentage;
+    const { dockWidth, setDockWidth } = useBrowserPrefsStore.getState();
+    // A programmatic reset also emits a layout change. Keep the preference unset.
     if (
       size >= 30 &&
-      size <= 70 &&
-      size !== useBrowserPrefsStore.getState().dockWidth
+      size <= (left ? 72 : 70) &&
+      `${size}%` !== dockPanelSize(dockWidth)
     )
-      useBrowserPrefsStore.getState().setDockWidth(size);
+      setDockWidth(size);
   };
   return (
     <div
@@ -120,7 +127,7 @@ export function WorkspacePane({
           inert={full}
           aria-hidden={full}
           defaultSize="100%"
-          minSize={full ? "0%" : "30%"}
+          minSize={full ? "0%" : left ? "28%" : "30%"}
           maxSize={full ? "0%" : "100%"}
           className="flex min-h-0 min-w-0 flex-col overflow-hidden"
         >
@@ -128,6 +135,7 @@ export function WorkspacePane({
         </ResizablePanel>
         <ResizableHandle
           disableDoubleClick
+          onDoubleClick={resetSize}
           disabled={!open || full}
           className={
             !open || full
@@ -142,7 +150,7 @@ export function WorkspacePane({
           id="workspace-pane"
           defaultSize="0%"
           minSize={!open ? "0%" : full ? "100%" : "30%"}
-          maxSize={!open ? "0%" : full ? "100%" : "70%"}
+          maxSize={!open ? "0%" : full ? "100%" : left ? "72%" : "70%"}
           className="flex min-h-0 min-w-0 flex-col overflow-hidden"
         >
           {open && (
