@@ -162,6 +162,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ShortcutKbd } from "@/components/ui/shortcut-kbd";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
+import { useCodingAccess } from "@/features/auth/coding-access";
 import { ModeSwitch, type StudioMode } from "./mode-switch";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -1373,6 +1374,8 @@ export function AppSidebar() {
   const isChatRoute = pathname.startsWith("/chat");
   const isStudioRoute = pathname === "/studio" || pathname.startsWith("/studio/");
   const isCodingRoute = pathname === "/code";
+  const { enabled: codingEnabled, ready: codingReady } = useCodingAccess();
+  const waitingForCode = isCodingRoute && !codingReady;
 
 
   const collapsedKeys = useSidebarCollapseStore((state) => state.collapsedKeys);
@@ -3592,7 +3595,7 @@ export function AppSidebar() {
 
   function switchMode(mode: StudioMode) {
     if (mode === "code") {
-      if (!isCodingRoute) void navigate({ to: "/code" });
+      if (codingEnabled && !isCodingRoute) void navigate({ to: "/code" });
     } else if (isCodingRoute) {
       void navigate({ to: "/chat" });
     }
@@ -3602,9 +3605,10 @@ export function AppSidebar() {
   function openNewChat(projectId = activeProjectId) {
     // In Code, New chat starts a new Code conversation.
     if (isCodingRoute) {
-      void import("@/features/coding/shared-session").then((m) =>
-        m.codingSession.startNew(),
-      );
+      if (!codingReady) return;
+      void import("@/features/coding/shared-session").then((m) => {
+        if (useCodingAccess.getState().ready) m.codingSession.startNew();
+      });
       closeMobileIfOpen();
       return;
     }
@@ -6259,6 +6263,7 @@ export function AppSidebar() {
                   <TooltipPrimitive.Trigger asChild>
                     <button
                       type="button"
+                      disabled={waitingForCode}
                       onClick={() => {
                         useChatSearchStore.getState().open();
                         closeMobileIfOpen();
@@ -6337,7 +6342,7 @@ export function AppSidebar() {
                 </Tooltip>
               </div>
             )}
-            {!isMobile && (
+            {codingEnabled && !isMobile && (
               <div className="relative z-10 hidden w-full justify-center pt-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:flex">
                 <ModeSwitch
                   mode={isCodingRoute ? "code" : "chat"}
@@ -6360,16 +6365,19 @@ export function AppSidebar() {
       >
         <SidebarGroupContent>
           {/* Chat or Code, at the top: the rail shows it under the open-sidebar button instead. */}
-          <ModeSwitch
-            mode={isCodingRoute ? "code" : "chat"}
-            onChange={switchMode}
-            labelled={true}
-            className="mb-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:hidden"
-          />
+          {codingEnabled && (
+            <ModeSwitch
+              mode={isCodingRoute ? "code" : "chat"}
+              onChange={switchMode}
+              labelled={true}
+              className="mb-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:hidden"
+            />
+          )}
           <SidebarMenu>
             <NavItem
               icon={PencilEdit02Icon}
               label={t("shell.navigation.newChat")}
+              disabled={waitingForCode}
               trailing={
                 <ChatRecordingBadge
                   chatId=""
@@ -6391,6 +6399,7 @@ export function AppSidebar() {
             <NavItem
               icon={Search01Icon}
               label={t("shell.navigation.search")}
+              disabled={waitingForCode}
               active={false}
               className={
                 showSidebarBrand
@@ -6792,7 +6801,7 @@ export function AppSidebar() {
           </Collapsible>
         )}
 
-        {isCodingRoute && (
+        {isCodingRoute && codingReady && (
           <LazyImportBoundary fallback={null}>
             <Suspense fallback={null}>
               <CodingSidebar rowPadding={unrailedRowPadding} headerInset={headerInset} />
@@ -7238,11 +7247,11 @@ export function AppSidebar() {
       </SidebarFooter>
     </Sidebar>
     </TooltipProvider>
-    {isCodingRoute ? (
+    {isCodingRoute && codingReady ? (
       <LazyImportBoundary fallback={null}>
         <Suspense fallback={null}><CodingSearchDialog /></Suspense>
       </LazyImportBoundary>
-    ) : <ChatSearchDialog />}
+    ) : !isCodingRoute && <ChatSearchDialog />}
     {fullInstall && (
       <FullInstallDialog
         open={fullInstallOpen}

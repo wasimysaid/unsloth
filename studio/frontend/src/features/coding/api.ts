@@ -4,6 +4,7 @@
 import type { InferenceStatusResponse } from "@/features/chat";
 import type { ApiModelOverride } from "@/features/model-picker";
 import { parseJsonOrThrow } from "@/lib/inference-response";
+import { revokeCodingAccess } from "@/features/auth/coding-access";
 import { authFetch } from "@/features/auth/api";
 import { readFastApiError } from "@/lib/format-fastapi-error";
 import { CodingHttpError, CodingOverlapError, projectOverlap } from "./errors";
@@ -48,6 +49,8 @@ export async function codingRequest(
     throw reason;
   }
   if (!response.ok) {
+    if (response.status === 403 && response.headers.get("X-Mimir-Access-Revoked") === "true")
+      revokeCodingAccess();
     // The host guard closes the preflight race without submitting native work.
     if (response.status === 409) {
       const body = await response

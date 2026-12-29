@@ -3,6 +3,7 @@
 
 import { BrushCleaningIcon } from "@/lib/brush-cleaning-icon";
 import { ChevronLeftStandardIcon, ChevronRightStandardIcon } from "@/lib/chevron-icons";
+import { useCodingAccess } from "@/features/auth/coding-access";
 import { useIsAccountOwner } from "@/features/auth";
 import { resolveSettingsTab, settingsTabVisible } from "./settings-tab-visibility";
 import { Button } from "@/components/ui/button";
@@ -512,13 +513,14 @@ const SettingsPanelPane = memo(function SettingsPanelPane({
   scrollRef,
 }: SettingsPanelPaneProps) {
   const t = useT();
-  const requestedTab = resolveSettingsTab(activeTab, isOwner);
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
+  const requestedTab = resolveSettingsTab(activeTab, isOwner, codingEnabled);
   // Deferred so the nav highlight updates first; null only for a tab's first view.
   const deferredTab = useDeferredValue<SettingsTab | null>(
     requestedTab,
     shownTabs.has(requestedTab) ? undefined : null,
   );
-  const panelTab = deferredTab === null ? null : resolveSettingsTab(deferredTab, isOwner);
+  const panelTab = deferredTab === null ? null : resolveSettingsTab(deferredTab, isOwner, codingEnabled);
   // lazy() would suspend even on a loaded module; memoised to keep the component type stable.
   const Tab = useMemo(
     () => (panelTab === null ? null : (loadedTabs[panelTab] ?? LAZY_TABS[panelTab])),
@@ -614,6 +616,7 @@ const SettingsPanelPane = memo(function SettingsPanelPane({
 export function SettingsDialog() {
   const t = useT();
   const isOwner = useIsAccountOwner();
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
   const stacked = useStackedLayout();
   const hubSource = useHubSource();
   const canUpgradeToFullInstall = useFullInstallUpgrade() !== null;
@@ -640,7 +643,7 @@ export function SettingsDialog() {
     },
     [attachRail],
   );
-  const visibleTabs = useMemo(() => TABS.filter((tab) => settingsTabVisible(tab.id, isOwner)), [isOwner]);
+  const visibleTabs = useMemo(() => TABS.filter((tab) => settingsTabVisible(tab.id, isOwner, codingEnabled)), [isOwner, codingEnabled]);
   const navGroups = useMemo(
     () =>
       SETTINGS_NAV_GROUPS.map((group) => ({
@@ -651,7 +654,7 @@ export function SettingsDialog() {
   );
   const open = useSettingsDialogStore((s) => s.open);
   const requestedTab = useSettingsDialogStore((s) => s.activeTab);
-  const activeTab = resolveSettingsTab(requestedTab, isOwner);
+  const activeTab = resolveSettingsTab(requestedTab, isOwner, codingEnabled);
   const setActiveTab = useSettingsDialogStore((s) => s.setActiveTab);
   const closeDialog = useSettingsDialogStore((s) => s.closeDialog);
   const browsing = useSettingsDialogStore((s) => s.browsing);
@@ -702,7 +705,7 @@ export function SettingsDialog() {
     let cancelIdle: (() => void) | undefined;
     const timer = window.setTimeout(() => {
       cancelIdle = scheduleIdleTask(() => {
-        prefetchTab(resolveSettingsTab(useSettingsDialogStore.getState().activeTab, isOwner));
+        prefetchTab(resolveSettingsTab(useSettingsDialogStore.getState().activeTab, isOwner, codingEnabled));
         prefetchTab("keyboard-shortcuts");
       }, 2000);
     }, STARTUP_PREFETCH_DELAY_MS);
@@ -710,7 +713,7 @@ export function SettingsDialog() {
       window.clearTimeout(timer);
       cancelIdle?.();
     };
-  }, [isOwner]);
+  }, [isOwner, codingEnabled]);
 
   useEffect(() => {
     if (!open || tabsLeftToPrefetch.length === 0) {
@@ -719,7 +722,7 @@ export function SettingsDialog() {
     let cancel: (() => void) | undefined;
     const next = () => {
       for (let id = tabsLeftToPrefetch.shift(); id; id = tabsLeftToPrefetch.shift()) {
-        if (prefetchTab(id)) {
+        if (settingsTabVisible(id, isOwner, codingEnabled) && prefetchTab(id)) {
           break;
         }
       }
@@ -729,7 +732,7 @@ export function SettingsDialog() {
     };
     cancel = scheduleIdleTask(next);
     return () => cancel?.();
-  }, [open]);
+  }, [open, isOwner, codingEnabled]);
 
   const searching = query.trim() !== "";
   const searchTabs = useMemo(

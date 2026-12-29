@@ -12,6 +12,7 @@ import {
   LazyImportBoundary,
   LazyImportFailure,
 } from "@/components/lazy-import-boundary";
+import { useCodingAccess, watchCodingAccess } from "@/features/auth/coding-access";
 import { AppSidebar } from "@/components/app-sidebar";
 import { CommandPalette } from "@/components/command-palette";
 import { HolidaySnow } from "@/features/holiday";
@@ -576,10 +577,12 @@ function RootLayout() {
   useTypeToActivate();
   useExportRuntimeLifecycle();
 
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
   const matchedTitle = useMatches({
     select: (matches) => {
       for (let i = matches.length - 1; i >= 0; i--) {
         const { titleKey } = matches[i].staticData;
+        if (titleKey === "routes.coding" && !codingEnabled) return null;
         if (titleKey) return t(titleKey);
       }
       return null;
@@ -599,6 +602,9 @@ function RootLayout() {
   // Desktop mounts before the port exists, and authFetch retries keep the original URL.
   const desktopShellReady = useDesktopShellReady();
   const updatePopupOpen = useUpdatePopupOpen();
+  useEffect(() => {
+    if (!isAuthFlowRoute && desktopShellReady) return watchCodingAccess();
+  }, [isAuthFlowRoute, desktopShellReady]);
 
   useEffect(() => {
     if (isAuthFlowRoute || !desktopShellReady) {
@@ -687,7 +693,7 @@ function RootLayout() {
   const settingsActions = Object.fromEntries(
     SETTINGS_TABS.map((tab) => [
       `settings-${tab}`,
-      !isAuthFlowRoute && settingsTabVisible(tab, isOwner)
+      !isAuthFlowRoute && settingsTabVisible(tab, isOwner, codingEnabled)
         ? () => useSettingsDialogStore.getState().openDialog(tab)
         : null,
     ]),

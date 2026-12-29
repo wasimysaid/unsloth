@@ -91,11 +91,6 @@ export function CodingPage() {
     maintenance.subscribe,
     maintenance.getSnapshot,
   );
-  useEffect(() => {
-    void maintenance.refresh();
-    const timer = setInterval(() => void maintenance.refresh(), 3000);
-    return () => clearInterval(timer);
-  }, []);
   const { isMobile, pinned } = useSidebar();
   const conversationKey = `${state.active?.id ?? "unopened"}:${state.openingGeneration}`;
   const [opened, setOpened] = useState<{

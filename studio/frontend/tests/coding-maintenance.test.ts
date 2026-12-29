@@ -179,6 +179,27 @@ test("idle restart is explicit, replaces generation and reports deliberate reope
   assert.equal(showNotice(maintenance), null, "a confirmed restart shows nothing");
 });
 
+test("a restart without setup keeps the checked workspace until the next status read", async () => {
+  let restarted = false;
+  const maintenance = createRuntimeMaintenance({
+    readStatus: async () => ({
+      ...running(restarted ? 2 : 1),
+      setup: { state: restarted ? "incompatible" : "ready" },
+    }),
+    restart: async () => {
+      restarted = true;
+      return running(2);
+    },
+  });
+  await maintenance.refresh();
+  const states: (string | undefined)[] = [];
+  maintenance.subscribe(() => states.push(maintenance.getSnapshot().status?.setup?.state));
+  await maintenance.restart();
+  assert.equal(states[0], "ready");
+  assert.ok(!states.includes(undefined));
+  assert.equal(states.at(-1), "incompatible");
+});
+
 for (const busy of [
   "running",
   "queued",

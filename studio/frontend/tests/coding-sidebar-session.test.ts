@@ -264,6 +264,7 @@ function client(response: (path: string, init?: RequestInit) => Response) {
   const api = loadWithStubs<typeof Coding>(
     new URL("../src/features/coding/api.ts", import.meta.url),
     {
+      "@/features/auth/coding-access": { revokeCodingAccess() {} },
       "@/features/auth/api": {
         authFetch: async (path: string, init?: RequestInit) => {
           requests.push({ path, init });

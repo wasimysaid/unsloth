@@ -13,6 +13,10 @@ export interface CodingRuntimeStatus {
     | "stopped"
     | "cleanup_failed";
   generation: number;
+  setup?: {
+    state: "ready" | "checking" | "missing" | "incompatible";
+    message?: string;
+  };
   /** Absent until Studio has checked the terminal plugin. */
   terminal_permissions?: "available" | "plugin_outdated" | "unavailable";
   cleanup: {
@@ -106,7 +110,12 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
       update({ restarting: true, reading: false, error: null });
       try {
         const status = await api.restart();
-        if (current === revision) update({ status });
+        // The restart response may omit setup. The status read below checks it
+        // again without briefly closing a workspace that already passed setup.
+        if (current === revision) {
+          const setup = status.setup ?? state.status?.setup;
+          update({ status: setup ? { ...status, setup } : status });
+        }
       } catch (reason) {
         const refused =
           reason instanceof Error &&

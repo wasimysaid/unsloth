@@ -19,11 +19,13 @@ import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 function client(
   response: (path: string, init?: RequestInit) => Response | Promise<Response>,
+  revokeCodingAccess = () => {},
 ) {
   const requests: { path: string; init?: RequestInit; options: unknown }[] = [];
   const api = loadWithStubs<typeof Coding>(
     new URL("../src/features/coding/api.ts", import.meta.url),
     {
+      "@/features/auth/coding-access": { revokeCodingAccess },
       "@/features/auth/api": {
         authFetch: async (
           path: string,
@@ -1174,4 +1176,19 @@ test("a message or Stop for one subagent names its exact attempt and the opening
     finished.api.createCodingRunApi(7).stopChild!("conversation/id", child),
     /already finished/,
   );
+});
+
+test("only account policy refusals revoke access to Code", async () => {
+  let revoked = 0;
+  for (const [status, flag, expected] of [[403, "false", 0], [409, "true", 0], [403, "true", 1]] as const) {
+    const { api } = client(
+      () => Response.json({ detail: "Denied" }, {
+        status,
+        headers: { "X-Mimir-Access-Revoked": flag },
+      }),
+      () => { revoked++; },
+    );
+    await assert.rejects(api.codingRuntimeApi.readStatus(), CodingHttpError);
+    assert.equal(revoked, expected);
+  }
 });

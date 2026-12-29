@@ -550,7 +550,7 @@ test("Coding renders inside the app shell, with the app sidebar", () => {
   );
   assert.match(
     appSidebar,
-    /\{isCodingRoute && \(\s*<LazyImportBoundary fallback=\{null\}>\s*<Suspense fallback=\{null\}>\s*<CodingSidebar rowPadding=\{unrailedRowPadding\} headerInset=\{headerInset\} \/>/,
+    /\{isCodingRoute && codingReady && \(\s*<LazyImportBoundary fallback=\{null\}>\s*<Suspense fallback=\{null\}>\s*<CodingSidebar rowPadding=\{unrailedRowPadding\} headerInset=\{headerInset\} \/>/,
   );
   // The sidebar ships without the coding feature until its route is opened.
   assert.doesNotMatch(appSidebar, /^import [^\n]*features\/coding/m);
@@ -597,7 +597,7 @@ test("older Code display choices keep valid values and fall back per field", () 
 
 test("the shell searches the full Code catalog by name and folder only in Code", () => {
   const app = source("components/app-sidebar.tsx");
-  assert.match(app, /isCodingRoute \? \(\s*<LazyImportBoundary[^?]*<CodingSearchDialog \/>[^?]*: <ChatSearchDialog \/>/);
+  assert.match(app, /isCodingRoute && codingReady \? \(\s*<LazyImportBoundary[^?]*<CodingSearchDialog \/>[^?]*: !isCodingRoute && <ChatSearchDialog \/>/);
   const conversations = [
     ...Array.from({ length: 60 }, (_, i) => conversation(String(i), "/one/app")),
     conversation("last", "/two/app", { title: "Résumé" }),
