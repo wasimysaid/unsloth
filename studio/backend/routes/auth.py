@@ -543,13 +543,30 @@ async def login(payload: AuthLoginRequest, request: Request) -> Token:
     )
 
 
-def _end_owner_code_session(request: Request, subject: str) -> None:
+async def _end_owner_code_session(
+    request: Request,
+    subject: str,
+    *,
+    device: Optional[str] = None,
+) -> None:
     if (
-        subject == storage.DEFAULT_ADMIN_USERNAME
-        and getattr(request.app.state, "coding_runtime", None) is not None
+        subject != storage.DEFAULT_ADMIN_USERNAME
+        or getattr(request.app.state, "coding_runtime", None) is None
     ):
-        from core.coding_runtime import end_owner_login
-        end_owner_login(request.app)
+        return
+    if device is not None:
+        if device != await current_session_id(request):
+            return
+        try:
+            if await asyncio.to_thread(storage.list_sessions, subject):
+                return
+        except sqlite3.Error:
+            # Revocation succeeded. As in logout, retire the runtime if no
+            # remaining device can be confirmed.
+            logger.warning("Could not verify remaining Code devices after sign-out")
+    from core.coding_runtime import end_owner_login
+
+    end_owner_login(request.app)
 
 
 @router.post("/logout", status_code = status.HTTP_204_NO_CONTENT)
@@ -578,7 +595,7 @@ async def logout(
 
     if not others:
         resumable_streams.cancel_owner((current_account_id(), current_subject))
-        _end_owner_code_session(request, current_subject)
+        await _end_owner_code_session(request, current_subject)
     if current_subject == storage.DEFAULT_ADMIN_USERNAME:
         try:
             request.app.state.bootstrap_password = None
@@ -635,10 +652,7 @@ async def sign_out_device(
         raise HTTPException(
             status_code = status.HTTP_404_NOT_FOUND, detail = "That device is already signed out."
         )
-    if target == await current_session_id(request) and not await asyncio.to_thread(
-        storage.list_sessions, current_subject
-    ):
-        _end_owner_code_session(request, current_subject)
+    await _end_owner_code_session(request, current_subject, device = target)
     return Response(status_code = status.HTTP_204_NO_CONTENT)
 
 
@@ -824,7 +838,7 @@ async def set_desktop_initial_password(
         request.app.state.bootstrap_password = None
     except AttributeError:
         pass
-    _end_owner_code_session(request, current_subject)
+    await _end_owner_code_session(request, current_subject)
     return await _issue_tokens_off_loop(current_subject, secret = new_secret, desktop = True)
 
 
@@ -894,7 +908,7 @@ async def change_password(
             request.app.state.bootstrap_password = None
         except AttributeError:
             pass
-    _end_owner_code_session(request, current_subject)
+    await _end_owner_code_session(request, current_subject)
     return await _issue_tokens_off_loop(
         current_subject,
         secret = new_secret,

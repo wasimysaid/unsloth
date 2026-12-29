@@ -123,7 +123,37 @@ async def test_managed_login_changes_cannot_grant_host_runtime_access(accounts, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("event", ["logout", "device", "password", "external_reset"])
+@pytest.mark.parametrize("username", ["unsloth", "alice"])
+async def test_device_removal_needs_no_code_lookup_without_an_own_runtime(
+    accounts, monkeypatch, username
+):
+    import httpx
+
+    from auth import storage
+    from auth.authentication import create_access_token, create_refresh_token
+    from routes import auth
+
+    app = FastAPI()
+    app.include_router(auth.router, prefix = "/api/auth")
+    if username == "alice":
+        app.state.coding_runtime = run_as(accounts["unsloth"], runtime_for, app)
+    sid = storage.new_session_id()
+    create_refresh_token(username, session_id = sid)
+    token = create_access_token(username, session_id = sid)
+    queries = []
+    monkeypatch.setattr(storage, "list_sessions", lambda subject: queries.append(subject))
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
+        response = await client.delete(
+            f"/api/auth/sessions/{sid}", headers = {"Authorization": f"Bearer {token}"}
+        )
+    assert response.status_code == 204
+    assert not queries
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["logout", "device", "device_busy", "password", "external_reset"])
 async def test_owner_login_drains_and_rebinds_only_after_the_last_device_or_rotation(
     accounts, monkeypatch, tmp_path, event
 ):
@@ -169,11 +199,18 @@ async def test_owner_login_drains_and_rebinds_only_after_the_last_device_or_rota
 
             if event == "logout":
                 assert (await client.post("/api/auth/logout", headers = second)).status_code == 204
-            elif event == "device":
+            elif event in ("device", "device_busy"):
                 sid = storage.list_sessions("unsloth")[0]["session_id"]
-                assert (
-                    await client.delete(f"/api/auth/sessions/{sid}", headers = second)
-                ).status_code == 204
+                with monkeypatch.context() as patch:
+                    if event == "device_busy":
+                        import sqlite3
+                        from unittest.mock import Mock
+                        patch.setattr(
+                            storage, "list_sessions", Mock(side_effect = sqlite3.OperationalError)
+                        )
+                    assert (
+                        await client.delete(f"/api/auth/sessions/{sid}", headers = second)
+                    ).status_code == 204
             elif event == "password":
                 response = await client.post(
                     "/api/auth/change-password",
