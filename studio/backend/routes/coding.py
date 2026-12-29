@@ -91,9 +91,8 @@ class _StreamLogin:
             await asyncio.sleep(_STREAM_LOGIN_INTERVAL)
             for attempt in range(2):
                 try:
-                    valid = await asyncio.wait_for(
-                        asyncio.to_thread(_still_signed_in, account, session_id), timeout = 1
-                    )
+                    with anyio.fail_after(1):
+                        valid = await asyncio.to_thread(_still_signed_in, account, session_id)
                     break
                 except Exception:
                     if attempt:
@@ -140,12 +139,13 @@ class _SignedInStream(Response):
                 await self.response(scope, receive, deliver)
             finally:
                 login.streams.remove(stream)
-                if not login.streams:
-                    del _stream_logins[key]
-                    login.task.cancel()
-                if isinstance(self.response, StreamingResponse):
-                    # A blocked send can leave the event generator suspended at yield.
-                    with anyio.CancelScope(shield = True):
+                with anyio.CancelScope(shield = True):
+                    if not login.streams:
+                        del _stream_logins[key]
+                        login.task.cancel()
+                        await asyncio.gather(login.task, return_exceptions = True)
+                    if isinstance(self.response, StreamingResponse):
+                        # A blocked send can leave the event generator suspended at yield.
                         await self.response.body_iterator.aclose()
 
         if stream.cancel_called and not finished:

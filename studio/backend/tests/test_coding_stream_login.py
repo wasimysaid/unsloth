@@ -5,6 +5,7 @@ import asyncio
 import sqlite3
 from datetime import datetime, timedelta
 from io import BytesIO
+from threading import Event
 
 import httpx
 import pytest
@@ -114,6 +115,37 @@ async def test_device_signout_closes_only_its_idle_streams_and_content(
             for task in (one, two, overview, content):
                 task.cancel()
             await asyncio.gather(one, two, overview, content, return_exceptions = True)
+
+
+@pytest.mark.asyncio
+async def test_last_stream_retires_its_watcher_during_a_slow_login_read(coding_app, monkeypatch):
+    app, _ = coding_app
+    runtime = app.state.coding_runtime = Runtime()
+    reading, release = Event(), Event()
+
+    def blocked_read(*_):
+        reading.set()
+        release.wait(5)
+        return True
+
+    monkeypatch.setattr(coding, "_STREAM_LOGIN_INTERVAL", 0.01)
+    monkeypatch.setattr(coding, "_still_signed_in", blocked_read)
+    async with httpx.AsyncClient(
+        transport = httpx.ASGITransport(app = app), base_url = "http://test"
+    ) as client:
+        stream = asyncio.create_task(
+            client.get("/api/coding/conversations/a/events", headers = device())
+        )
+        try:
+            await until(reading.is_set)
+            (login,) = coding._stream_logins.values()
+            runtime.views["a"].put_nowait({"event": {"type": "closed"}})
+            assert "closed" in (await asyncio.wait_for(stream, 1)).text
+            assert login.task.done() and not coding._stream_logins
+        finally:
+            release.set()
+            stream.cancel()
+            await asyncio.gather(stream, return_exceptions = True)
 
 
 @pytest.mark.asyncio
