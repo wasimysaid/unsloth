@@ -1,6 +1,6 @@
 # Studio sandbox terminal
 
-This optional headless Mimir plugin applies Studio's permissions to a Coding conversation. It keeps Mimir's native `shell` tool and starts each of its runs through Studio's sandbox launcher, so commands keep native sessions, `inspect`, `terminate`, `timeout_seconds` and cleanup. It can also ask before native file edits.
+Studio Code requires this headless Mimir plugin. It applies Studio's permissions to a Coding conversation. It keeps Mimir's native `shell` tool and starts each of its runs through Studio's sandbox launcher, so commands keep native sessions, `inspect`, `terminate`, `timeout_seconds` and cleanup. It can also ask before native file edits.
 
 | Studio permission | Terminal behavior |
 | --- | --- |
@@ -17,7 +17,7 @@ With Ask before edits (`"edits":"ask"`), every `edit_file` and `write_file` call
 
 The plugin saves a session's permissions in its global plugin state under the session's ID, so reopening the session restores them, also after Mimir restarts. Full access is restored too; Studio's runner still allows it only for the owner. A session with no choice of its own gets `auto` and `allow`, and choosing those defaults again deletes its entry. An edit grant is restored only while its goal is still active, and deleting a session leaves its entry behind. A change takes effect at once even when it cannot be saved. When a session's saved permissions cannot be read, or a change cannot be saved, the next reply of the permissions command carries a `notice` sentence for the person, once; a session whose permissions cannot be read uses the defaults. The human command `/permissions` reads the permissions with an empty argument and changes them with a JSON argument such as `{"terminal":"ask"}` or `{"edits":"ask"}`, including during a run. A change applies to the next tool call: a command admitted under the previous mode is refused at launch and must be submitted again. The command displays the effective permissions as JSON, for example `{"allow_edits_until_goal_ends":false,"edits":"allow","terminal":"auto"}`.
 
-Install the plugin in the agent directory for a local, single-owner Studio. Headless Mimir sessions that share the directory also load it. Without Studio's trusted helper, every shell run is refused and the permissions command is omitted. Activation fails only when the plugin cannot register its interceptors. Without them Mimir would start shell commands directly, so a failure to add the permissions command or to identify the session leaves the plugin active and confining commands, with the defaults in force. The TUI and other plugins keep their own policies.
+Install the plugin in the agent directory for Studio. Headless Mimir sessions that share the directory also load it. Without Studio's trusted helper you can still review and change file permissions. Shell runs and changes to terminal mode are unavailable. Activation fails only when the plugin cannot register its interceptors. Without them Mimir would start shell commands directly, so a failure to add the permissions command or to identify the session leaves the plugin active and confining commands, with the defaults in force. The TUI and other plugins keep their own policies.
 
 Studio supplies the absolute helper filename in `UNSLOTH_CODING_SANDBOX_RUNNER` and the interpreter in `UNSLOTH_CODING_SANDBOX_PYTHON`. Before a run, `ask` and `auto` invoke `python -I HELPER MODE check` in the conversation's checkout with `{"command":"..."}` on stdin. Exit code 0 runs the command and 10 asks. Any other exit asks in `ask` and denies in `auto`. Each admitted run then starts as `python -I HELPER MODE exec build|plan CHECKOUT` followed by the shell's argv, under Mimir's shell launcher contract. A run whose admission is missing, or whose terminal mode changed since, is refused with a reason the model reads. Subagents share the same interception, so their runs follow the same permissions.
 
@@ -31,4 +31,4 @@ python3 plugins/build.py studio-sandbox-terminal --output target/studio-sandbox-
 mimir plugin install target/studio-sandbox-terminal-package
 ```
 
-Reopen the Coding conversation to load the new version.
+Restart the Code runtime to load the new version.

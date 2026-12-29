@@ -17,8 +17,9 @@ export interface CodingRuntimeStatus {
     state: "ready" | "checking" | "missing" | "incompatible";
     message?: string;
   };
-  /** Absent until Studio has checked the terminal plugin. */
-  terminal_permissions?: "available" | "plugin_outdated" | "unavailable";
+  /** Supplied only after checking the installed plugins. */
+  terminal_permissions?: "available" | "unavailable";
+  git_workspace?: boolean;
   cleanup: {
     confirmed: boolean;
     exit_code: number | null;
@@ -78,6 +79,14 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
   }
   return {
     getSnapshot: () => state,
+    getGitGeneration() {
+      const { status, restarting, restartUncertainty } = state;
+      if (restarting || restartUncertainty || status?.setup?.state !== "ready")
+        return null;
+      return status.git_workspace && (status.state === "running" || status.state === "not_started")
+        ? status.generation
+        : null;
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {

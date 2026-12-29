@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadWithStubs } from "./helpers/module-stubs.ts";
+import { loadWithStubs, stubJsxRuntime } from "./helpers/module-stubs.ts";
 import type { PermissionMode } from "../src/features/chat/stores/chat-runtime-store";
 import type { RunApi } from "../src/features/coding/run-types.ts";
 import { changePermissions, createTerminalPermissions, type TerminalPermissions } from "../src/features/coding/terminal-permissions.ts";
@@ -211,19 +211,33 @@ test("a first read permits the plugin default, but surfaces an unseen temporary 
   await client.verifyBeforeSend();
 });
 
-test("the permission label distinguishes goal-only grants from persistent approval", () => {
-  const { permissionsLabel } = loadWithStubs<typeof import("../src/features/coding/terminal-permission-pill.tsx")>(
-    new URL("../src/features/coding/terminal-permission-pill.tsx", import.meta.url),
-    {
-      "react/jsx-runtime": {}, react: {}, "lucide-react": {},
-      "@/i18n": { translate: (key: string) => key },
-      "@/components/ui/alert-dialog": {}, "@/components/ui/dropdown-menu": {},
-      "@/features/auth": {}, "@/features/chat": {}, "./run-session": {},
-      "@/features/chat/permission-mode-select": {
-        PERMISSION_MODE_OPTIONS: [{ value: "full", labelKey: "Full access" }],
-      },
+const { permissionsLabel, TerminalPermissionMenu } = loadWithStubs<typeof import("../src/features/coding/terminal-permission-pill.tsx")>(
+  new URL("../src/features/coding/terminal-permission-pill.tsx", import.meta.url),
+  {
+    "react/jsx-runtime": stubJsxRuntime(),
+    react: { useEffect() {}, useState: () => [false, () => {}] },
+    "lucide-react": {},
+    "@/i18n": { translate: (key: string) => key, useT: () => (key: string) => key },
+    "@/components/ui/alert-dialog": {}, "@/components/ui/dropdown-menu": {},
+    "@/features/auth": { useFullAccessAllowed: () => true }, "@/features/chat": {}, "./run-session": {},
+    "@/features/chat/permission-mode-select": {
+      PERMISSION_MODE_OPTIONS: [{ value: "full", labelKey: "Full access" }],
     },
+  },
+);
+
+test("without terminal commands the permissions menu still offers edit approval", () => {
+  const menu = (mode: PermissionMode | null) => JSON.stringify(
+    TerminalPermissionMenu({ mode, edits: "allow", onChange() {}, onEditsChange() {} }),
   );
+  assert.match(menu("auto"), /Commands/);
+  assert.doesNotMatch(menu(null), /Commands|Run commands/);
+  assert.match(menu(null), /Ask before edits/);
+});
+
+test("the permission label distinguishes goal-only grants from persistent approval", () => {
+  assert.equal(permissionsLabel(null, "allow").label, "File edits");
+  assert.equal(permissionsLabel(null, "ask").label, "Ask before edits");
   assert.equal(permissionsLabel("auto", "ask", false).label, "Ask before edits");
   assert.equal(permissionsLabel("auto", "ask", true).label, "Edits allowed for this goal");
   assert.equal(permissionsLabel("full", "ask", true).label, "Full access");

@@ -529,7 +529,8 @@ function ChangesBody({ host, active }: PanelViewProps<"changes">) {
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const git = gitSource(host);
   const conversation = host.conversation;
-  if (!git || !conversation) return null;
+  if (!git || !conversation)
+    return <p className="p-3 text-sm text-muted-foreground">Git review is unavailable.</p>;
   const configuration = state?.native?.configuration;
   // A local model drafts the message; refused mid-turn, so the button waits for the turn to end.
   const canWrite =

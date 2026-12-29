@@ -110,11 +110,13 @@ export function CodingWorkspace({
   run,
   project,
   conversation,
+  gitEnabled = false,
   children,
 }: {
   run: CodingRun | null;
   project: string | null;
   conversation: CodingConversation | null;
+  gitEnabled?: boolean;
   children: ReactNode;
 }) {
   const view = run?.childView ?? null;
@@ -140,12 +142,13 @@ export function CodingWorkspace({
 
   const git = useMemo(
     () =>
-      conversation?.cwd && conversation.runtime_generation
+      gitEnabled && conversation?.cwd && conversation.runtime_generation
         ? gitWorkspace(conversation)
         : null,
-    [conversation],
+    [conversation, gitEnabled],
   );
-  const [workspace, setWorkspace] = useState<GitWorkspace | null>(null);
+  const [inspected, setWorkspace] = useState<GitWorkspace | null>(null);
+  const workspace = git ? inspected : null;
   const [changes, setChanges] = useState<ReadState<GitChanges>>({
     phase: "loading",
   });
@@ -158,7 +161,13 @@ export function CodingWorkspace({
     setRefreshKey((key) => key + 1);
   }, [files]);
   useEffect(() => {
-    if (!git) return;
+    if (!git) {
+      setWorkspace(null);
+      setCan(null);
+      setCommit(null);
+      setChanges((previous) => previous.phase === "loading" ? previous : { phase: "loading" });
+      return;
+    }
     let current = true;
     async function inspect() {
       if (!git || !(await git.available()) || !current) return;
@@ -166,7 +175,8 @@ export function CodingWorkspace({
       if (!current) return;
       setWorkspace(info);
       const next = await git.changes(info.base ? "task" : "uncommitted");
-      if (current) setChanges({ phase: "ready", value: next });
+      if (!current) return;
+      setChanges({ phase: "ready", value: next });
       // What can be committed follows each listing: a commit, a push or a settled turn changes it.
       const allowed = await git.capabilities().catch(() => null);
       if (current) setCan(allowed?.ok ? allowed : null);
@@ -320,7 +330,7 @@ export function CodingWorkspace({
       workspace,
       changes.phase === "ready" ? changes.value : null,
     ),
-    commitActions: availableCommitActions(can),
+    commitActions: availableCommitActions(workspace ? can : null),
     refreshGit,
   };
   const recent: RecentTab[] = [];
@@ -340,6 +350,7 @@ export function CodingWorkspace({
     if (tab.chat !== chat) continue;
     const target = tabTarget(tab);
     if (target.kind === "new" || target.kind === "browser") continue;
+    if (target.kind === "changes" && !git) continue;
     const id = panelTabId(target);
     if (seen.has(id)) continue;
     seen.add(id);

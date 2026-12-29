@@ -79,6 +79,20 @@ struct Change {
     allow_edits_until_goal_ends: Option<bool>,
 }
 
+impl Change {
+    fn parse(tail: &str, can_run: bool) -> Result<Self, String> {
+        let change: Self =
+            serde_json::from_str(tail).map_err(|e| format!("Invalid permissions change: {e}"))?;
+        if !can_run && change.terminal.is_some() {
+            return Err(
+                "This host has no Studio terminal runner. File approvals are still available."
+                    .into(),
+            );
+        }
+        Ok(change)
+    }
+}
+
 /// The part of the native `shell` input this plugin reads.
 #[derive(Deserialize)]
 struct ShellInput {
@@ -407,7 +421,8 @@ impl Plugin for Terminal {
         }
         // Only the interceptors above can fail activation: without them Mimir
         // would start shell commands directly, outside the sandbox.
-        let command = if intercepts && runner.is_some() && has(Capability::HumanCommands) {
+        // File approvals are independent of whether the host offers a terminal.
+        let command = if intercepts && has(Capability::HumanCommands) {
             human_commands::add(&human_commands::Descriptor {
                 name: PERMISSIONS.into(),
                 description: "Show or choose this conversation's Studio permissions".into(),
@@ -461,8 +476,7 @@ impl Commands for Terminal {
         request: CommandRequest,
     ) -> Result<CommandOutcome, String> {
         if !request.tail.trim().is_empty() {
-            let change: Change = serde_json::from_str(&request.tail)
-                .map_err(|e| format!("Invalid permissions change: {e}"))?;
+            let change = Change::parse(&request.tail, self.runner.is_some())?;
             let goal = match change.allow_edits_until_goal_ends {
                 Some(true) => Some(active_goal(context).await?.ok_or(
                     "Edits can be allowed until the goal ends only while a goal is active.",
@@ -593,6 +607,18 @@ mod tests {
 
     fn change(json: serde_json::Value) -> Change {
         serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn file_permissions_work_without_enabling_a_terminal() {
+        let permissions = Permissions::default();
+        permissions.change(Change::parse(r#"{"edits":"ask"}"#, false).unwrap(), None);
+        let reply: serde_json::Value = serde_json::from_str(&permissions.display()).unwrap();
+        assert_eq!(reply["edits"], "ask");
+        assert!(Change::parse(r#"{"terminal":"full"}"#, false).is_err());
+        assert!(Change::parse(r#"{"terminal":"ask","edits":"allow"}"#, false).is_err());
+        assert!(Change::parse(r#"{"terminal":"full"}"#, true).is_ok());
+        assert!(Change::parse(r#"{"allow_edits_until_goal_ends":true}"#, false).is_ok());
     }
 
     #[test]

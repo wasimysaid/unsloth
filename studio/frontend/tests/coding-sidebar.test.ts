@@ -384,6 +384,7 @@ test("a long history mounts a page of rows at a time", () => {
 
 let state: Record<string, unknown>;
 let owner = true;
+let gitGeneration: number | null = 1;
 const session = {
   subscribe: () => () => {},
   getSnapshot: () => state,
@@ -408,13 +409,16 @@ const { CodingSidebar } = loadWithStubs<typeof CodingSidebarModule>(
     "@/features/library/reveal": { useRevealLabel: () => null },
     "@/lib/copy-to-clipboard": { copyToClipboard: async () => true },
     "../api": { readChatGit: async () => null, revealCodingProject: noop },
-    "../shared-session": { codingSession: session },
+    "../shared-session": {
+      codingSession: session,
+      codingMaintenance: { subscribe: noop, getGitGeneration: () => gitGeneration },
+    },
     "./chat-list": chatList,
     "./display-options": {
       DisplayOptions: () => h("button", { "aria-label": "Display options" }),
     },
     "./git-cache": { createChatGitCache },
-    "./live": live,
+    "./live": { ...live, useLiveChats: live.useLiveChats.getState },
     "./summaries": {
       useChatSummaries: (pick: (known: { activity: object }) => unknown) =>
         pick({ activity: {} }),
@@ -444,6 +448,23 @@ const sidebar = (next: Record<string, unknown> = {}, headerInset: string | null 
   state = { ...idle, ...next };
   return renderToStaticMarkup(h(CodingSidebar, { rowPadding: headerInset ? "px-[5px]" : "px-1.5", headerInset }));
 };
+
+test("losing Git removes stale branch actions but keeps project chats", () => {
+  const conversations = [conversation("demo", "/project")];
+  live.useLiveChats.setState({
+    git: { demo: { branch: "topic", worktree: true, additions: 2, deletions: 1 } },
+  });
+  try {
+    assert.match(sidebar({ conversations }), /Copy branch name/);
+    gitGeneration = null;
+    const withoutGit = sidebar({ conversations });
+    assert.match(withoutGit, /Chat demo/);
+    assert.doesNotMatch(withoutGit, /Copy branch name|topic/);
+  } finally {
+    gitGeneration = 1;
+    live.useLiveChats.setState({ git: {} });
+  }
+});
 
 test("the list says when it is empty, failed, or cannot open a chat yet", () => {
   const empty = sidebar();

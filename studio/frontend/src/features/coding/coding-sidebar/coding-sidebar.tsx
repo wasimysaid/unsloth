@@ -9,7 +9,7 @@ import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { readChatGit, revealCodingProject } from "../api";
 import type { PanelTarget } from "../panel-controller";
-import { codingSession } from "../shared-session";
+import { codingMaintenance, codingSession } from "../shared-session";
 import { IconButton } from "../ui";
 import { ChatList, type ChatListActions } from "./chat-list";
 import { DisplayOptions } from "./display-options";
@@ -18,9 +18,6 @@ import { askPanel, clearPanelRequest, useLiveChats } from "./live";
 import { type ChatRow, sidebarSections } from "./model";
 import { useCodingSidebarPrefs } from "./prefs";
 import { useChatSummaries, watchChatSummaries } from "./summaries";
-
-const gitCache = createChatGitCache(readChatGit);
-const wantGit = (id: string, running: boolean) => gitCache.want(id, running);
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -49,6 +46,22 @@ export function CodingSidebar({
   );
   const live = useLiveChats();
   const summaries = useChatSummaries((known) => known.activity);
+  const generation = useSyncExternalStore(
+    codingMaintenance.subscribe,
+    codingMaintenance.getGitGeneration,
+    codingMaintenance.getGitGeneration,
+  );
+  // Opening a chat briefly clears runtime status. Keep the same generation's
+  // cache dormant then, so switching chats won't reread every visible row.
+  const cacheGeneration = generation ?? state.active?.runtime_generation;
+  const gitCache = useMemo(
+    () => createChatGitCache(async (id) =>
+      cacheGeneration === codingMaintenance.getGitGeneration()
+        ? readChatGit(id)
+        : null,
+    ),
+    [cacheGeneration],
+  );
   const listedGit = useSyncExternalStore(
     gitCache.subscribe,
     gitCache.getSnapshot,
@@ -79,7 +92,7 @@ export function CodingSidebar({
       sidebarSections({
         conversations: state.conversations,
         activity: { ...summaries, ...live.activity },
-        git: { ...listedGit, ...live.git },
+        git: generation === null ? {} : { ...listedGit, ...live.git },
         openId,
         prefs: display,
         collapsed: new Set(collapsed),
@@ -90,6 +103,7 @@ export function CodingSidebar({
       state.provisionalTitles,
       summaries,
       live,
+      generation,
       listedGit,
       openId,
       display,
@@ -149,7 +163,7 @@ export function CodingSidebar({
           })
       : null,
     toggleProject,
-    wantGit,
+    wantGit: generation === null ? undefined : gitCache.want,
   };
 
   const notice = state.historyError ? (

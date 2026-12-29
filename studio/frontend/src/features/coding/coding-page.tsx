@@ -33,7 +33,7 @@ import {
 import { ProjectPicker, recentProjects } from "./project-picker";
 import type { CodingRun } from "./run-session";
 import { chatName, chatProject } from "./session";
-import { TerminalPermissionMenu, TerminalPluginOutdated } from "./terminal-permission-pill";
+import { TerminalPermissionMenu } from "./terminal-permission-pill";
 import { RuntimeNotice } from "./runtime-notice";
 import {
   codingMaintenance as maintenance,
@@ -123,6 +123,15 @@ export function CodingPage() {
     setFolderOpen(true);
   };
   const project = state.project;
+  // A hidden choice must not become the next chat's command policy.
+  useEffect(() => {
+    if (
+      !state.pending &&
+      runtime.status?.terminal_permissions === "unavailable" &&
+      state.terminalMode !== "auto"
+    )
+      session.selectDraftTerminalMode("auto");
+  }, [runtime.status?.terminal_permissions, state.terminalMode, state.pending]);
   const listed =
     state.active &&
     state.conversations.find((item) => item.id === state.active?.id);
@@ -146,6 +155,7 @@ export function CodingPage() {
           key={JSON.stringify([workspace, conversationKey])}
           project={workspace}
           conversation={state.active}
+          gitEnabled={maintenance.getGitGeneration() === state.active?.runtime_generation}
           run={run}
         >
           <OpenChatBridge conversationId={state.active?.id ?? null} run={run} />
@@ -258,12 +268,10 @@ export function CodingPage() {
                     ? null
                     : {
                         provider: state.selection?.provider,
-                        terminalPermissions: project && runtime.status?.terminal_permissions === "plugin_outdated" ? (
-                          <TerminalPluginOutdated />
-                        ) : project && (runtime.status?.terminal_permissions === "available" || state.terminalMode !== "auto" || state.askBeforeEdits) ? (
+                        terminalPermissions: project ? (
                           <TerminalPermissionMenu
                             key={project}
-                            mode={state.terminalMode}
+                            mode={runtime.status?.terminal_permissions === "available" ? state.terminalMode : null}
                             edits={state.askBeforeEdits ? "ask" : "allow"}
                             onEditsChange={session.selectDraftEdits}
                             disabled={creating}

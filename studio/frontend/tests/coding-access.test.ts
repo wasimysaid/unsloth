@@ -102,8 +102,9 @@ test("the shell checks only the account and discards stale grants at session bou
 
 test("only explicit setup readiness admits the workspace and leaving closes it", async () => {
   let setup: CodingRuntimeStatus["setup"];
+  let phase: CodingRuntimeStatus["state"] = "not_started";
   const maintenance = createRuntimeMaintenance({
-    readStatus: async () => ({ state: "not_started", generation: 1, cleanup: null, setup }),
+    readStatus: async () => ({ state: phase, generation: 1, cleanup: null, setup }),
     restart: async () => { throw new Error("setup must never restart Code"); },
   });
   const access = create(() => ({ enabled: true, ready: false }));
@@ -133,9 +134,52 @@ test("only explicit setup readiness admits the workspace and leaving closes it",
     await maintenance.refresh();
     assert.equal(access.getState().ready, state === "ready");
   }
+  phase = "restarting";
+  setup = undefined;
+  await maintenance.refresh();
+  assert.equal(access.getState().ready, true, "restart keeps the draft mounted");
+  phase = "running";
+  setup = { state: "checking" };
+  await maintenance.refresh();
+  assert.equal(access.getState().ready, true);
+  setup = { state: "incompatible" };
+  await maintenance.refresh();
+  assert.equal(access.getState().ready, false);
+  setup = { state: "ready" };
+  await maintenance.refresh();
   maintenance.invalidate();
   assert.equal(access.getState().ready, true, "an open chat can refresh in place");
   unmount();
   await maintenance.refresh();
   assert.equal(access.getState().ready, false);
+});
+
+test("Git needs a fresh plugin check for the current runtime generation", async () => {
+  let status: CodingRuntimeStatus = {
+    state: "running", generation: 4, cleanup: null, setup: { state: "ready" },
+  };
+  const runtime = createRuntimeMaintenance({
+    readStatus: async () => status,
+    restart: async () => {
+      status = { state: "restarting", generation: 5, cleanup: null };
+      return status;
+    },
+  });
+  await runtime.refresh();
+  assert.equal(runtime.getGitGeneration(), null);
+  status = { ...status, git_workspace: true };
+  await runtime.refresh();
+  assert.equal(runtime.getGitGeneration(), 4);
+  const restarting = runtime.restart();
+  assert.equal(runtime.getGitGeneration(), null);
+  await restarting;
+  assert.equal(runtime.getGitGeneration(), null);
+  status = { ...status, state: "running", setup: { state: "ready" }, git_workspace: false };
+  await runtime.refresh();
+  assert.equal(runtime.getGitGeneration(), null);
+  status = { ...status, git_workspace: true };
+  await runtime.refresh();
+  assert.equal(runtime.getGitGeneration(), 5);
+  runtime.invalidate();
+  assert.equal(runtime.getGitGeneration(), null);
 });

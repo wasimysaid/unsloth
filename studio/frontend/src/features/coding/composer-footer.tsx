@@ -55,7 +55,7 @@ export function ComposerFooter({
   conversationId,
   state,
   run,
-  terminalPluginOutdated,
+  commandsAvailable,
 }: {
   cwd: string | null;
   picker?: ReactNode;
@@ -64,7 +64,7 @@ export function ComposerFooter({
   conversationId: string | null;
   state: CodingRunState | null;
   run: CodingRun | null;
-  terminalPluginOutdated?: boolean;
+  commandsAvailable?: boolean;
 }) {
   const compression = state?.native?.compression;
   return (
@@ -76,7 +76,7 @@ export function ComposerFooter({
             run={run}
             state={state}
             conversationId={conversationId}
-            pluginOutdated={Boolean(terminalPluginOutdated)}
+            commandsAvailable={Boolean(commandsAvailable)}
           />
         ))}
       {compression?.status === "running" && (

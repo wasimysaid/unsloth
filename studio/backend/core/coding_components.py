@@ -19,7 +19,7 @@ GIT = "dev.mimir.git-workspace"
 HOST = "0.2.54"
 PLUGINS = {
     FRONTEND: ("studio-frontend", "0.2.0", "runtime"),
-    TERMINAL: ("studio-sandbox-terminal", "0.5.0", "session"),
+    TERMINAL: ("studio-sandbox-terminal", "0.5.1", "session"),
     GIT: ("git-workspace", "0.4.0", "session"),
 }
 

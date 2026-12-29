@@ -61,7 +61,7 @@ export interface ChatListActions {
   deleteChat: DeleteChat | null;
   toggleProject(path: string): void;
   /** A chat row is on screen; stable across renders. */
-  wantGit(id: string, running: boolean): void;
+  wantGit?(id: string, running: boolean): void;
 }
 
 const sectionLabels: Record<StatusGroup, string> = {
@@ -245,7 +245,7 @@ function ChatRowView({
   const running = chat.status.kind === "running";
   const { wantGit } = actions;
   useEffect(() => {
-    if (!chat.open && chat.cwd) wantGit(chat.id, running);
+    if (!chat.open && chat.cwd) wantGit?.(chat.id, running);
   }, [wantGit, chat.id, chat.open, chat.cwd, running]);
   const renameAsked = useRef(false);
   const [kind, label] = statusGlyph[chat.status.kind];
@@ -740,7 +740,7 @@ export function ChatList({
       {deleting && actions.deleteChat && (
         <DeleteChatDialog
           chat={deleting}
-          worktree={deleting.worktree ? { branch: deleting.branch } : null}
+          worktree={actions.wantGit && deleting.worktree ? { branch: deleting.branch } : null}
           onDelete={actions.deleteChat}
           onClose={() => setDeleting(null)}
           onCloseFocus={() => focusChat(deleting.id)}

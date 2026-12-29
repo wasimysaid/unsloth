@@ -35,7 +35,7 @@ const FOOTER_ITEM =
 
 /** The pill names what most limits or widens the agent: Full access, then asking before edits. */
 export function permissionsLabel(
-  terminal: PermissionMode,
+  terminal: PermissionMode | null,
   edits: "ask" | "allow" | null,
   allowEditsUntilGoalEnds = false,
 ) {
@@ -46,6 +46,7 @@ export function permissionsLabel(
     return allowEditsUntilGoalEnds
       ? { label: "Edits allowed for this goal", Icon: Unlock }
       : { label: "Ask before edits", Icon: Lock };
+  if (!terminal) return { label: "File edits", Icon: Unlock };
   return { label: option ? translate(option.labelKey) : terminal, Icon: option?.icon ?? Lock };
 }
 
@@ -60,7 +61,8 @@ export function TerminalPermissionMenu({
   confirmRequested,
   onCloseRequest,
 }: {
-  mode: PermissionMode;
+  /** A null mode leaves file approvals available without terminal commands. */
+  mode: PermissionMode | null;
   /** Edit approval, when the session has one to change. */
   edits?: "ask" | "allow" | null;
   allowEditsUntilGoalEnds?: boolean;
@@ -71,16 +73,16 @@ export function TerminalPermissionMenu({
   confirmRequested?: boolean;
   onCloseRequest?: () => void;
 }) {
-  const fullAccessAllowed = useFullAccessAllowed();
+  const fullAccessAllowed = useFullAccessAllowed() && mode !== null;
   const [confirm, setConfirm] = useState(false);
   const close = () => {
     setConfirm(false);
     onCloseRequest?.();
   };
-  if (disabled && confirm) setConfirm(false);
+  if ((disabled || !fullAccessAllowed) && confirm) setConfirm(false);
   useEffect(() => {
-    if (disabled && confirmRequested) onCloseRequest?.();
-  }, [disabled, confirmRequested, onCloseRequest]);
+    if ((disabled || !fullAccessAllowed) && confirmRequested) onCloseRequest?.();
+  }, [disabled, fullAccessAllowed, confirmRequested, onCloseRequest]);
   const t = useT();
   const { label, Icon } = permissionsLabel(mode, edits, allowEditsUntilGoalEnds);
 
@@ -112,36 +114,40 @@ export function TerminalPermissionMenu({
           align="start"
           className="unsloth-plus-menu w-[calc(330px*var(--ui-space-scale,1))]"
         >
-          <DropdownMenuLabel>Commands</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={mode}
-            onValueChange={(value) => {
-              const choice = value as PermissionMode;
-              // Let the menu restore focus before the confirmation takes it.
-              if (choice === "full") setTimeout(() => setConfirm(true), 0);
-              else onChange(choice);
-            }}
-          >
-            {PERMISSION_MODE_OPTIONS.filter(
-              ({ value }) => value !== "full" || fullAccessAllowed,
-            ).map(({ value, labelKey }) => (
-              <DropdownMenuRadioItem
-                key={value}
-                value={value}
-                className="items-start"
+          {mode && (
+            <>
+              <DropdownMenuLabel>Commands</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={mode}
+                onValueChange={(value) => {
+                  const choice = value as PermissionMode;
+                  // Let the menu restore focus before the confirmation takes it.
+                  if (choice === "full") setTimeout(() => setConfirm(true), 0);
+                  else onChange(choice);
+                }}
               >
-                <span className="flex flex-col">
-                  <span>{t(labelKey)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {TERMINAL_DETAIL[value]}
-                  </span>
-                </span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+                {PERMISSION_MODE_OPTIONS.filter(
+                  ({ value }) => value !== "full" || fullAccessAllowed,
+                ).map(({ value, labelKey }) => (
+                  <DropdownMenuRadioItem
+                    key={value}
+                    value={value}
+                    className="items-start"
+                  >
+                    <span className="flex flex-col">
+                      <span>{t(labelKey)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {TERMINAL_DETAIL[value]}
+                      </span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
+          )}
           {edits && onEditsChange && (
             <>
-              <DropdownMenuLabel className="mt-2">File edits</DropdownMenuLabel>
+              <DropdownMenuLabel className={mode ? "mt-2" : undefined}>File edits</DropdownMenuLabel>
               <DropdownMenuCheckboxItem
                 checked={edits === "ask" && !allowEditsUntilGoalEnds}
                 onCheckedChange={(checked) =>
@@ -183,30 +189,16 @@ export function TerminalPermissionMenu({
   );
 }
 
-/** Where the permissions control would be, when the installed terminal plugin is too old to load. */
-export function TerminalPluginOutdated() {
-  return (
-    <span
-      className="flex h-7 shrink-0 items-center gap-1.5 px-1"
-      title="Update the Studio terminal plugin to choose when the agent asks before running commands."
-      data-testid="coding-terminal-plugin-outdated"
-    >
-      <Lock aria-hidden="true" className="size-[calc(13px*var(--ui-space-scale,1))]" strokeWidth={1.75} />
-      Terminal plugin needs updating
-    </span>
-  );
-}
-
 export function TerminalPermissionPill({
   run,
   state,
   conversationId,
-  pluginOutdated,
+  commandsAvailable,
 }: {
   run: CodingRun;
   state: CodingRunState;
   conversationId: string;
-  pluginOutdated: boolean;
+  commandsAvailable: boolean;
 }) {
   const channel = useRef<BroadcastChannel | null>(null);
   const connected = state.connection === "connected";
@@ -233,9 +225,7 @@ export function TerminalPermissionPill({
   }, [connected, conversationId, refresh]);
   const control = state.terminalPermissions;
   if (!connected) return null;
-  if (!control || control.kind === "unavailable") {
-    return pluginOutdated ? <TerminalPluginOutdated /> : null;
-  }
+  if (!control || control.kind === "unavailable") return null;
   if (control.kind === "unknown")
     return (
       <button
@@ -260,7 +250,7 @@ export function TerminalPermissionPill({
   };
   return (
     <TerminalPermissionMenu
-      mode={current.terminal}
+      mode={commandsAvailable ? current.terminal : null}
       edits={current.edits}
       allowEditsUntilGoalEnds={current.allowEditsUntilGoalEnds}
       disabled={

@@ -157,7 +157,7 @@ export function useCodingTiles(host: PanelHost): LauncherTile<TileId>[] {
       "Changes",
       opener({ kind: "changes" }, Boolean(host.git)),
       "Review and commit",
-      "The project isn't a Git repository",
+      "Git review isn't available for this project",
       "openSidePanelChanges",
     ),
     tile(

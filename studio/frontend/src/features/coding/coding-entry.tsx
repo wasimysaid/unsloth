@@ -5,9 +5,15 @@ import { useAppShellReadySignal } from "@/components/app-readiness";
 import { useCodingAccess } from "@/features/auth/coding-access";
 import { lazyRouteComponent } from "@tanstack/react-router";
 import { Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import type { CodingRuntimeStatus } from "./runtime-maintenance";
 import { codingMaintenance as maintenance } from "./shared-session";
 
 const CodingPage = lazyRouteComponent(() => import("./coding-page"), "CodingPage");
+
+function checkingSetup(status: CodingRuntimeStatus | null) {
+  return status?.setup?.state === "checking" ||
+    (status && !status.setup && ["restarting", "stopping", "stopped"].includes(status.state));
+}
 
 /** Only an explicit visit checks setup. Keep history and deep links dormant until ready. */
 export function CodingEntry() {
@@ -25,6 +31,9 @@ export function CodingEntry() {
       // Opening a conversation invalidates the cached status while it refreshes.
       const access = useCodingAccess.getState();
       if (!current || !access.enabled) return;
+      // Maintenance may briefly omit setup or recheck the replacement.
+      // Keep an admitted workspace mounted without granting new access.
+      if (checkingSetup(current)) return;
       const available = current.setup?.state === "ready";
       if (available !== access.ready) useCodingAccess.setState({ ready: available });
     });
@@ -34,7 +43,7 @@ export function CodingEntry() {
       useCodingAccess.setState({ ready: false });
     };
   }, []);
-  const checking = status?.setup?.state === "checking";
+  const checking = checkingSetup(status);
   useEffect(() => {
     if (!ready && !checking) return;
     const timer = setInterval(() => void maintenance.refresh(), 3000);
