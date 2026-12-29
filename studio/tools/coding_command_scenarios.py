@@ -64,8 +64,10 @@ def run_command_scenarios(page, context, base, provider, first, report, scenario
         and display["availability"] == "any"
     ), "Current SDK-contributed command must be discovered effectively"
     display_name = display["name"]
-    # Discovery is the composer's command list: typing "/" as the first token
-    # reads the effective native registry (GET .../commands) and lists it.
+    # The panel and permission picker own these data commands. They must
+    # stay discoverable by Studio without appearing as prompts in the menu.
+    controls = {"git-workspace", "permissions"}
+    assert controls <= {item["name"] for item in commands}
     listing = page.get_by_test_id("coding-mention-list")
     composer.fill("")
     composer.focus()
@@ -80,6 +82,9 @@ def run_command_scenarios(page, context, base, provider, first, report, scenario
     expect(listing).to_have_attribute("aria-label", "Commands")
     for item in commands:
         row = listing.locator(f'[data-mention-kind="command"][data-mention-name="/{item["name"]}"]')
+        if item["name"] in controls:
+            expect(row).to_have_count(0)
+            continue
         expect(row).to_have_count(1)
         expect(row).to_contain_text(item["description"])
         expect(row).to_contain_text("/" + item["name"])
