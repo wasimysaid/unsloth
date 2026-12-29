@@ -290,6 +290,15 @@ fn native_error(error: api::SessionError) -> Error {
             "Project directory or configuration is invalid or inaccessible. Check host permissions and model choices.",
         ),
         api::SessionError::Cancelled => ("cancelled", "Operation was cancelled."),
+        api::SessionError::Failed(message)
+            if message
+                .contains("Required session plugin 'studio.sandbox-terminal' is inactive") =>
+        {
+            (
+                "unavailable",
+                "Code needs its permissions plugin for this project. Check the project's plugin settings and try again.",
+            )
+        }
         api::SessionError::Failed(_) => (
             "failed",
             "Mimir could not complete the operation. Check the host runtime diagnostics.",

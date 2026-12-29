@@ -14,6 +14,23 @@ from core.coding_runtime import CodingRuntime, CodingRuntimeError
 from .coding_component_fixtures import catalog, development_bundle
 
 
+@pytest.mark.parametrize("extra", [None, "local.other"])
+def test_edit_policy_is_required_for_every_session_even_with_other_host_requirements(
+    monkeypatch, extra
+):
+    if extra:
+        monkeypatch.setenv("MIMIR_REQUIRED_SESSION_PLUGINS", extra)
+    else:
+        monkeypatch.delenv("MIMIR_REQUIRED_SESSION_PLUGINS", raising = False)
+    runtime = CodingRuntime()
+    monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: False)
+    environment = runtime._environment()
+    assert environment["MIMIR_REQUIRED_SESSION_PLUGINS"].split(",") == [components.TERMINAL] + (
+        [extra] if extra else []
+    )
+    assert "UNSLOTH_CODING_SANDBOX_RUNNER" not in environment
+
+
 def test_bundled_components_pass_the_same_checks_as_a_separate_install():
     try:
         import tomllib  # novermin
@@ -42,7 +59,7 @@ def test_bundled_components_pass_the_same_checks_as_a_separate_install():
     assert result == components.Setup("ready", git_enabled = True)
 
 
-@pytest.mark.parametrize("version", [None, "0.2.53", "0.2.54-rc.1", "0.3.0", "bogus"])
+@pytest.mark.parametrize("version", [None, "0.2.54", "0.2.55-rc.1", "0.3.0", "bogus"])
 def test_require_a_host_with_matching_protocol_and_policy(version):
     assert (
         components.check_catalog({**catalog(), "runtime_version": version}).state == "incompatible"

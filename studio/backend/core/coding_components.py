@@ -16,7 +16,7 @@ FRONTEND = "studio.frontend"
 TERMINAL = "studio.sandbox-terminal"
 GIT = "dev.mimir.git-workspace"
 # Pre-1.0 contracts can change on each minor release. Accept maintenance releases.
-HOST = "0.2.54"
+HOST = "0.2.55"
 PLUGINS = {
     FRONTEND: ("studio-frontend", "0.2.2", "runtime"),
     TERMINAL: ("studio-sandbox-terminal", "0.5.1", "session"),

@@ -213,6 +213,14 @@ class CodingRuntime:
         environment.pop("MIMIR_HOST_CONFIG", None)
         environment.pop("UNSLOTH_STUDIO_PASSWORD", None)
         environment.pop("UNSLOTH_MIMIR_PLUGINS", None)
+        # A trusted project's settings can change plugin selection after the
+        # global catalog check. The host enforces this for children and reloads too.
+        requirements = environment.get("MIMIR_REQUIRED_SESSION_PLUGINS")
+        environment["MIMIR_REQUIRED_SESSION_PLUGINS"] = (
+            f"{coding_components.TERMINAL},{requirements}"
+            if requirements
+            else coding_components.TERMINAL
+        )
         if self.bundle and not environment.get("MIMIR_CODING_AGENT_DIR"):
             from utils.paths import studio_root
             environment["MIMIR_CODING_AGENT_DIR"] = str(studio_root() / "coding" / "agent")
