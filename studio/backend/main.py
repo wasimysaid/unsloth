@@ -2351,6 +2351,8 @@ app.add_middleware(
         "X-Unsloth-Chat-Source",
         "X-Unsloth-Refusal",
         "X-Unsloth-File-Changed",
+        "X-Mimir-Access-Revoked",
+        "X-Mimir-Requires-Reopen",
         "x-typesafe-request-id",
         "X-Unsloth-Monitor-ID",
         "Retry-After",

@@ -46,6 +46,7 @@ def test_account_endpoint_uses_the_api_keys_account(account_client, name):
         "username": "unsloth" if name == "owner" else "alice",
         "role": "owner" if name == "owner" else "user",
         "via_api_key": True,
+        "coding_enabled": False,
     }
     assert current_account().is_owner
 
@@ -125,3 +126,18 @@ def test_model_access_does_not_probe_network_paths(account_client, monkeypatch):
     )
     assert response.status_code == 200
     assert response.json() == {"allowed": []}
+
+
+def test_code_eligibility_does_not_launch_mimir_or_depend_on_other_accounts(
+    account_client, monkeypatch
+):
+    from auth.authentication import create_access_token
+
+    client, _, _ = account_client
+    headers = {"Authorization": "Bearer " + create_access_token("unsloth")}
+    monkeypatch.delenv("UNSLOTH_MIMIR_EXECUTABLE", raising = False)
+    monkeypatch.setenv("PATH", "")
+    assert client.get("/api/auth/account", headers = headers).json()["coding_enabled"] is False
+    # Setup is checked only when opening Code, so a stale path can still show repair guidance.
+    monkeypatch.setenv("UNSLOTH_MIMIR_EXECUTABLE", "/missing/mimir")
+    assert client.get("/api/auth/account", headers = headers).json()["coding_enabled"] is True

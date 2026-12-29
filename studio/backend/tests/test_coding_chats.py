@@ -64,13 +64,10 @@ def chats_app(coding_app, monkeypatch):
     from routes import coding
 
     app, owner = coding_app
-    # Each account owns a runtime process; one double stands in for all of them.
     monkeypatch.setattr(coding, "runtime_for", lambda app: app.state.coding_runtime)
     app.state.coding_runtime = ListedChats()
-    storage.create_initial_user(
-        "alice", "isolated-test-password", "isolated-managed-secret-long-enough"
-    )
-    return app, owner, {"Authorization": "Bearer " + create_access_token("alice")}
+    key, _ = storage.create_api_key("unsloth", "owner key")
+    return app, owner, {"Authorization": "Bearer " + key}
 
 
 @pytest.mark.asyncio
@@ -245,20 +242,26 @@ async def test_seen_stamps_server_time_and_unread_round_trips(chats_app):
 
 
 @pytest.mark.asyncio
-async def test_each_account_sees_and_changes_only_its_own_meta(chats_app):
-    app, owner, managed = chats_app
-    async with client(app, owner) as owner_chats, client(app, managed) as managed_chats:
+async def test_adding_an_account_keeps_owner_history_private_and_available(chats_app):
+    app, owner, key = chats_app
+    async with client(app, owner) as chats:
         mine = {**DEFAULT, "title": "Owner name", "pinned": True, "unread": True}
-        await owner_chats.patch(
+        response = await chats.patch(
             meta("first"), json = {"title": "Owner name", "pinned": True, "unread": True}
         )
-        assert await listed_meta(managed_chats) == {"first": DEFAULT, "second": DEFAULT}
-        theirs = await managed_chats.patch(
-            meta("first"), json = {"title": "Managed name", "archived": True}
-        )
-        assert theirs.json() == {**DEFAULT, "title": "Managed name", "archived": True}
-        assert await listed_meta(owner_chats) == {"first": mine, "second": DEFAULT}
-        assert await listed_meta(managed_chats) == {"first": theirs.json(), "second": DEFAULT}
+        assert response.json() == mine
+    storage.create_initial_user(
+        "alice", "isolated-test-password", "isolated-managed-secret-long-enough"
+    )
+    alice = {"Authorization": "Bearer " + create_access_token("alice")}
+    for headers in key, alice:
+        async with client(app, headers) as refused:
+            assert (await refused.get(LIST)).status_code == 403
+            response = await refused.patch(meta("first"), json = {"archived": True})
+            assert response.status_code == 403
+            assert response.headers["X-Mimir-Access-Revoked"] == "true"
+    async with client(app, owner) as chats:
+        assert (await listed_meta(chats))["first"] == mine
 
 
 @pytest.mark.asyncio
@@ -291,7 +294,7 @@ async def test_concurrent_changes_on_one_account_all_land(chats_app, monkeypatch
 async def test_only_the_owner_reveals_an_existing_project_folder(chats_app, monkeypatch, tmp_path):
     from utils.paths import file_manager, path_utils
 
-    app, owner, managed = chats_app
+    app, owner, key = chats_app
     revealed = []
     monkeypatch.setattr(file_manager, "file_manager_kind", lambda: "files")
     monkeypatch.setattr(
@@ -299,10 +302,8 @@ async def test_only_the_owner_reveals_an_existing_project_folder(chats_app, monk
         "reveal_in_file_manager",
         lambda path, expect_dir = False: revealed.append((path, expect_dir)),
     )
-    async with client(app, owner) as owner_chats, client(app, managed) as managed_chats:
-        refused = await managed_chats.post(
-            "/api/coding/projects/reveal", json = {"path": str(tmp_path)}
-        )
+    async with client(app, owner) as owner_chats, client(app, key) as api_caller:
+        refused = await api_caller.post("/api/coding/projects/reveal", json = {"path": str(tmp_path)})
         assert refused.status_code == 403 and revealed == []
         opened = await owner_chats.post("/api/coding/projects/reveal", json = {"path": str(tmp_path)})
         assert opened.status_code == 200 and revealed == [(tmp_path, True)]
@@ -489,7 +490,7 @@ async def delete_chat(app, headers, runtime, body):
 
 @pytest.mark.asyncio
 async def test_deleting_a_chat_closes_it_and_deletes_its_history(chats_app):
-    app, owner, managed = chats_app
+    app, owner, key = chats_app
     async with client(app, owner) as chats:
         await chats.patch(meta("first"), json = {"pinned": True})
     runtime = DeletableChats()
@@ -501,10 +502,8 @@ async def test_deleting_a_chat_closes_it_and_deletes_its_history(chats_app):
         "close",
         "delete",
     ], "nothing but the delete changes the chat unless asked"
-    async with client(app, managed) as managed_chats:
-        assert [row["id"] for row in (await managed_chats.get(LIST)).json()["conversations"]] == [
-            "second"
-        ]
+    async with client(app, key) as api_caller:
+        assert (await api_caller.get(LIST)).status_code == 403
     runtime.gone = False
     async with client(app, owner) as chats:
         assert (await listed_meta(chats))[
@@ -520,16 +519,16 @@ async def test_deleting_a_chat_closes_it_and_deletes_its_history(chats_app):
 
 
 @pytest.mark.asyncio
-async def test_only_the_installation_owner_can_delete_a_chat_or_its_worktree(chats_app):
-    app, _, managed = chats_app
+async def test_api_keys_cannot_delete_a_chat_or_its_worktree(chats_app):
+    app, owner, key = chats_app
     for body in ({}, {"remove_worktree": True}, {"remove_worktree": True, "discard": True}):
-        runtime = DeletableChats(hosted = False)
-        response, listed = await delete_chat(app, managed, runtime, body)
-        assert (
-            response.status_code == 403
-            and response.json()["detail"] == "Only the installation owner can delete chats."
-        )
-        assert listed == ["first", "second"] and runtime.calls == [], "nothing reaches Mimir or Git"
+        runtime = app.state.coding_runtime = DeletableChats(hosted = False)
+        async with client(app, key) as refused:
+            response = await refused.request("DELETE", f"{LIST}/first", json = body)
+            assert response.status_code == 403
+        assert runtime.calls == [], "nothing reaches Mimir or Git"
+        async with client(app, owner) as chats:
+            assert list(await listed_meta(chats)) == ["first", "second"]
 
 
 @pytest.mark.asyncio

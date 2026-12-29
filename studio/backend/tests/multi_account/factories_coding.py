@@ -1,11 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-"""Coding authenticates Studio subjects but delegates one host's history to Mimir.
-
-The native protocol double below is only for HTTP authorization tests; native
-ownership, persistence and framing are verified by the coding integration tests.
-"""
+"""Only the signed-in installation owner may reach native Code."""
 
 import asyncio
 import io
@@ -17,12 +13,21 @@ from utils.account_context import current_account
 from .factory_base import Factory, seeder
 from .seed import SENTINEL
 
-CONVERSATION_ID = "shared-native-matrix-conversation"
-_SHARED_HISTORY_REASON = (
-    "Coding uses authenticated shared-host Mimir history, not Studio account-owned "
-    "resources. Owner and other active subjects intentionally access the same native "
-    "conversation; unauthenticated and deactivated subjects remain rejected."
-)
+CONVERSATION_ID = "matrix-conversation"
+
+
+def _conversation(body = None, *, success = 200, **kwargs):
+    # The owner exercises the same operation with and without managed accounts.
+    return Factory(
+        "coding-conversation",
+        body,
+        success = success,
+        owner = (success,),
+        right = (403,),
+        wrong = (403,),
+        reason = "Code requires the signed-in installation owner.",
+        **kwargs,
+    )
 
 
 @seeder("coding-conversation")
@@ -31,8 +36,7 @@ def seed_conversation(account) -> dict[str, str]:
     from utils.account_context import run_as
 
     # Finish the existing account's ordinary schema setup before taking the matrix
-    # snapshot; authentication may initialize it on first access. No Studio coding
-    # record/profile is created: the conversation ID belongs to the shared host.
+    # snapshot; authentication may initialize it on first access.
     assert run_as(account, studio_db.list_chat_threads) == []
     return {"conversation_id": CONVERSATION_ID}
 
@@ -43,6 +47,15 @@ class NativeCodingBoundary:
         self.subjects = []
         self.operations = []
         self.released = []
+
+    def assert_owner_response(self, key, response):
+        fragment = FACTORIES[key].fragment
+        if fragment:
+            assert fragment in response.text
+        operations = native_operations(key)
+        assert self.subjects == ["unsloth"] * len(operations)
+        assert self.operations == operations
+        assert self.released == (["matrix-view-1"] if operations == ["view"] else [])
 
     async def configure_local_serving(self, request):
         pass
@@ -137,43 +150,27 @@ FACTORIES = {
         deactivated = (403,),
         reason = "Only a live Coding runtime capability admits a connection request.",
     ),
-    "routes.coding:POST:/conversations/{conversation_id}/open": Factory(
-        "coding-conversation",
-        fragment = SENTINEL,
-        owner = (200,),
-        wrong = (200,),
-        reason = _SHARED_HISTORY_REASON,
-    ),
-    "routes.coding:GET:/conversations/{conversation_id}/events": Factory(
+    "routes.coding:POST:/conversations/{conversation_id}/open": _conversation(fragment = SENTINEL),
+    "routes.coding:GET:/conversations/{conversation_id}/events": _conversation(
         # SSE carries raw JSON text, unlike FastAPI's decoded Unicode JSON body.
-        "coding-conversation",
         fragment = json.dumps(SENTINEL)[1:-1],
-        owner = (200,),
-        wrong = (200,),
-        reason = _SHARED_HISTORY_REASON,
     ),
-    "routes.coding:POST:/conversations/{conversation_id}/public-entry": Factory(
-        "coding-conversation",
+    "routes.coding:POST:/conversations/{conversation_id}/public-entry": _conversation(
         {"cut": {"journal": "root", "leaf": None}, "entry_id": "matrix-entry"},
         fragment = SENTINEL,
-        owner = (200,),
-        wrong = (200,),
-        reason = _SHARED_HISTORY_REASON,
     ),
-    "routes.coding:DELETE:/conversations/{conversation_id}": Factory(
-        "coding-conversation",
+    "routes.coding:DELETE:/conversations/{conversation_id}": _conversation(
         {"remove_worktree": False, "discard": False},
-        owner = (200,),
-        right = (403,),
-        wrong = (403,),
-        reason = "Deleting shared history, or a worktree with its uncommitted work, is the "
-        "installation owner's call; every other account is refused before Mimir is reached.",
+    ),
+    "routes.coding:PATCH:/conversations/{conversation_id}/meta": _conversation(
+        {"title": "My chat"}, fragment = "My chat",
     ),
 }
 
 # The route table stays explicit: adding a new coding endpoint must still fail
 # the matrix completeness assertion until its authenticated actor cases exist.
 NATIVE_OPERATIONS = {
+    "routes.coding:PATCH:/conversations/{conversation_id}/meta": (),
     "routes.coding:POST:/conversations/{conversation_id}/open": "open",
     "routes.coding:GET:/conversations/{conversation_id}/events": "view",
     "routes.coding:POST:/conversations/{conversation_id}/public-entry": "public_entry",
@@ -324,32 +321,18 @@ for method, suffix, operation, body, params, success in (
 ):
     key = f"routes.coding:{method}:/conversations/{{conversation_id}}/{suffix}"
     assert key not in FACTORIES and key not in NATIVE_OPERATIONS
-    FACTORIES[key] = Factory(
-        "coding-conversation",
+    FACTORIES[key] = _conversation(
         body,
         success = success,
         fragment = None if suffix in _RESHAPED else SENTINEL,
-        owner = (success,),
-        wrong = (success,),
-        reason = _SHARED_HISTORY_REASON,
         extra_params = params,
     )
     NATIVE_OPERATIONS[key] = operation
 
-# The shared-native boundary witnesses a subject only through a single Mimir call.
-_NO_SINGLE_CALL = (
-    "It makes {}, so the shared-native boundary cannot witness its subject; {} covers it."
-)
-SKIPPED: dict[str, str] = {
-    "routes.coding:PATCH:/conversations/{conversation_id}/meta": _NO_SINGLE_CALL.format(
-        "no Mimir call and saves only the acting account's own list metadata",
-        "test_coding_chats.py::test_each_account_sees_and_changes_only_its_own_meta",
-    ),
-    **{
-        f"routes.coding:{method}:/models/{{model_id}}/{action}": _NO_SINGLE_CALL.format(
-            "no Mimir call and reaches Studio's shared model loader",
-            "test_coding.py::test_every_surface_requires_existing_studio_auth",
-        )
-        for method, action in (("GET", "state"), ("POST", "load"), ("POST", "unload"))
-    },
+SKIPPED = {
+    f"routes.coding:{method}:/models/{{model_id}}/{action}": (
+        "Uses the Studio model loader. Access is tested by "
+        "test_coding_access.py and model operations by test_coding_local_models.py."
+    )
+    for method, action in (("GET", "state"), ("POST", "load"), ("POST", "unload"))
 }

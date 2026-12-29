@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Studio's own per-account Coding chat metadata. Native history stays shared and unchanged."""
+"""Studio stores display metadata separately from Mimir's native chat history."""
 
 from __future__ import annotations
 

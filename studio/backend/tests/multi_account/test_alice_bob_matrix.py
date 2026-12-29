@@ -28,8 +28,8 @@ from .inventory import (
     render_inventory,
     walk_router,
 )
+from .seed import SENTINEL
 from .support import bearer
-from .factories_coding import native_operations
 
 ACTORS = ("owner", "right", "wrong", "unauthenticated", "deactivated")
 
@@ -87,11 +87,11 @@ def test_object_route_account_matrix(case, actor, request):
     accounts = request.getfixturevalue("accounts")
     auth_db = request.getfixturevalue("isolated_auth")
     factory = FACTORIES[case.key]
-    coding_boundary = (
-        request.getfixturevalue("coding_native_boundary")
-        if case.module == "routes.coding"
-        else None
-    )
+    if case.module == "routes.coding":
+        if actor == "owner":
+            boundary = request.getfixturevalue("coding_native_boundary")
+        else:
+            request.getfixturevalue("no_coding_runtime")
     initialize_workspaces(accounts)
     params = seed_resource(factory, accounts["alice"], actor)
     before = snapshot_resource(accounts["alice"])
@@ -123,7 +123,7 @@ def test_object_route_account_matrix(case, actor, request):
         response.status_code,
         response.text,
     )
-    if actor == "right":
+    if actor == "right" and case.module != "routes.coding":
         if factory.fragment:
             assert factory.fragment in response.text
     else:
@@ -132,24 +132,25 @@ def test_object_route_account_matrix(case, actor, request):
             assert factory.absent not in response.text, response.text
         if factory.name == "api-key":
             assert len(auth_db.list_api_keys("alice")) == 1
-    if coding_boundary is not None:
-        # Standard Studio authentication must bind the real subject before the
-        # shared-native boundary, and rejected identities must never reach it.
-        allowed = actor in ("owner", "right", "wrong") and factory.expected(actor)[0] < 400
-        operations = native_operations(case.key)
-        assert coding_boundary.subjects == ([username] * len(operations) if allowed else [])
-        assert coding_boundary.operations == (operations if allowed else [])
-        assert coding_boundary.released == (
-            ["matrix-view-1"] if allowed and operations == ["view"] else []
-        )
+    if case.module == "routes.coding":
+        if actor == "owner":
+            boundary.assert_owner_response(case.key, response)
+        else:
+            assert SENTINEL not in response.text
+            if actor in ("right", "wrong"):
+                assert response.headers["X-Mimir-Access-Revoked"] == "true"
+                assert response.headers["Cache-Control"] == "no-store"
 
 
 @pytest.mark.parametrize(
     "case", [case for case in OBJECT_ROUTES if case.key in FACTORIES], ids = lambda case: case.key
 )
-def test_owner_can_still_use_own_resource(case, accounts, request):
+def test_owner_can_still_use_own_resource(case, request):
     if case.module == "routes.coding":
-        request.getfixturevalue("coding_native_boundary")
+        accounts = request.getfixturevalue("single_owner_accounts")
+        boundary = request.getfixturevalue("coding_native_boundary")
+    else:
+        accounts = request.getfixturevalue("accounts")
     initialize_workspaces(accounts)
     factory = FACTORIES[case.key]
     params = seed_resource(factory, accounts["unsloth"])
@@ -167,6 +168,8 @@ def test_owner_can_still_use_own_resource(case, accounts, request):
             json = factory.body,
         )
     assert response.status_code in (factory.self_expected or (factory.success,)), response.text
+    if case.module == "routes.coding":
+        boundary.assert_owner_response(case.key, response)
 
 
 def test_first_database_use_in_each_account_initializes_its_schema(accounts):

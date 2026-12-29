@@ -29,17 +29,26 @@ from core.coding_terminals import served_url
 from core.coding_worktree import worktree_project
 from loggers import get_logger
 from models.model_load_config import ModelLoadConfig
-from utils.account_context import current_account_id
+from utils.account_context import current_account, current_account_id
 from utils.paths import studio_root
 
 logger = get_logger(__name__)
 
 
 async def _coding_credential(request: Request, credential = Depends(get_current_credential)):
+    if not current_account().is_signed_in_owner:
+        raise HTTPException(
+            403,
+            "Code requires the installation owner to sign in.",
+            headers = {"Cache-Control": "no-store", "X-Mimir-Access-Revoked": "true"},
+        )
     request.state.coding_subject, request.state.coding_credential_generation = credential
 
 
-router = APIRouter(dependencies = [Depends(_coding_credential)])
+# Only these four callbacks accept the private local-model lease. A lease
+# cannot be used to browse a project, join a session or change permissions.
+_local_models = APIRouter(dependencies = [Depends(get_current_credential)])
+_interactive = APIRouter(dependencies = [Depends(_coding_credential)])
 Generation = Annotated[int, Header(alias = "X-Mimir-Runtime-Generation", ge = 1, le = 9007199254740991)]
 
 
@@ -516,13 +525,13 @@ class LocalModelLoad(BaseModel):
     )
 
 
-@router.get("/model-inventory")
+@_interactive.get("/model-inventory")
 async def browser_model_inventory():
     from core.coding_local_models import model_inventory
     return JSONResponse(await model_inventory(), headers = {"Cache-Control": "no-store"})
 
 
-@router.get("/models/{model_id}/state")
+@_interactive.get("/models/{model_id}/state")
 async def browser_model_state(model_id: str, request: Request):
     from core.coding_local_models import local_model_state
     try:
@@ -531,7 +540,7 @@ async def browser_model_state(model_id: str, request: Request):
         raise _http_error(exc) from exc
 
 
-@router.post("/models/{model_id}/load")
+@_interactive.post("/models/{model_id}/load")
 async def browser_load_model(model_id: str, body: LocalModelLoad, request: Request):
     from core.coding_local_models import local_load_request
     from routes.inference import load_model
@@ -550,7 +559,7 @@ async def browser_load_model(model_id: str, body: LocalModelLoad, request: Reque
         raise _http_error(exc) from exc
 
 
-@router.post("/models/{model_id}/unload")
+@_interactive.post("/models/{model_id}/unload")
 async def browser_unload_model(
     model_id: str,
     request: Request,
@@ -571,7 +580,7 @@ async def browser_unload_model(
         raise _http_error(exc) from exc
 
 
-@router.get("/local-models/catalog")
+@_local_models.get("/local-models/catalog")
 async def local_models_catalog(request: Request):
     serving = _local_serving(request)
     from core.coding_local_models import local_catalog
@@ -585,7 +594,7 @@ async def local_models_catalog(request: Request):
         ) from None
 
 
-@router.post("/local-models/acquire")
+@_local_models.post("/local-models/acquire")
 async def acquire_local_model(body: LocalPreparation, request: Request):
     serving = _local_serving(request, body.incarnation)
     try:
@@ -594,12 +603,12 @@ async def acquire_local_model(body: LocalPreparation, request: Request):
         raise _http_error(exc) from exc
 
 
-@router.post("/local-models/inspect")
+@_local_models.post("/local-models/inspect")
 async def inspect_local_model(body: LocalOperationIdentity, request: Request):
     return _local_serving(request, body.incarnation).inspect(body.operation_id)
 
 
-@router.post("/local-models/release")
+@_local_models.post("/local-models/release")
 async def release_local_model(body: LocalOperationIdentity, request: Request):
     serving = _local_serving(request, body.incarnation)
     try:
@@ -687,7 +696,7 @@ def _browse(
         ) from exc
 
 
-@router.get("/runtime")
+@_interactive.get("/runtime")
 async def runtime_status(request: Request):
     try:
         return await runtime_for(request.app).inspect_status()
@@ -695,7 +704,7 @@ async def runtime_status(request: Request):
         raise _http_error(exc) from exc
 
 
-@router.post("/runtime/restart")
+@_interactive.post("/runtime/restart")
 async def restart_whole_runtime(body: RuntimeRestart, request: Request):
     try:
         return await (await _runtime(request)).restart()
@@ -703,7 +712,7 @@ async def restart_whole_runtime(body: RuntimeRestart, request: Request):
         raise _http_error(exc) from exc
 
 
-@router.get("/projects/browse")
+@_interactive.get("/projects/browse")
 async def browse_projects(
     path: str | None = Query(default = None, max_length = 32768),
     complete: bool = False,
@@ -758,13 +767,13 @@ def _local_checkouts(path: str):
     return sorted(checkouts, key = lambda item: (not item["current"], item["branch"] or item["cwd"]))
 
 
-@router.get("/projects/checkouts")
+@_interactive.get("/projects/checkouts")
 async def local_checkouts(path: str = Query(min_length = 1, max_length = 32768)):
     _project_text(path, 32768)
     return await asyncio.to_thread(_local_checkouts, path)
 
 
-@router.get("/projects/branches")
+@_interactive.get("/projects/branches")
 async def local_branches(path: str = Query(min_length = 1, max_length = 32768)):
     _project_text(path, 32768)
     try:
@@ -785,7 +794,7 @@ class RevealProject(BaseModel):
     path: str = Field(min_length = 1, max_length = 32768)
 
 
-@router.post("/projects/reveal")
+@_interactive.post("/projects/reveal")
 async def reveal_project(body: RevealProject):
     from hub.services.models.account_access import require_installation_owner
     from utils.paths.file_manager import file_manager_kind
@@ -806,7 +815,7 @@ async def reveal_project(body: RevealProject):
     return {"ok": True}
 
 
-@router.get("/catalog")
+@_interactive.get("/catalog")
 async def catalog(
     request: Request, cwd: str | None = Query(default = None, min_length = 1, max_length = 32768)
 ):
@@ -814,13 +823,13 @@ async def catalog(
     return await _command(request, "catalog", {"cwd": cwd or str(Path.home())})
 
 
-@router.get("/conversations/{conversation_id}/models")
+@_interactive.get("/conversations/{conversation_id}/models")
 async def conversation_models(conversation_id: str, request: Request):
     result = await _command(request, "models", {"conversation_id": conversation_id})
     return JSONResponse(result, headers = {"Cache-Control": "no-store"})
 
 
-@router.post("/conversations/{conversation_id}/models/refresh")
+@_interactive.post("/conversations/{conversation_id}/models/refresh")
 async def refresh_models(conversation_id: str, request: Request):
     result = await _command(request, "models.refresh", {"conversation_id": conversation_id})
     return JSONResponse(result, headers = {"Cache-Control": "no-store"})
@@ -849,7 +858,7 @@ def _project_text(
         raise HTTPException(422, "Choose a valid path or search within the selected project.")
 
 
-@router.get("/project/directory")
+@_interactive.get("/project/directory")
 async def project_directory(
     request: Request,
     project_path: str = Query(min_length = 1, max_length = 16384),
@@ -869,7 +878,7 @@ async def project_directory(
     )
 
 
-@router.get("/project/search")
+@_interactive.get("/project/search")
 async def project_search(
     request: Request,
     project_path: str = Query(min_length = 1, max_length = 16384),
@@ -889,7 +898,7 @@ async def project_search(
     )
 
 
-@router.get("/project/file")
+@_interactive.get("/project/file")
 async def project_file(
     request: Request,
     project_path: str = Query(min_length = 1, max_length = 16384),
@@ -917,7 +926,7 @@ async def project_file(
     )
 
 
-@router.get("/conversations")
+@_interactive.get("/conversations")
 async def conversations(
     request: Request, cursor: str | None = Query(default = None, max_length = 16384)
 ):
@@ -943,7 +952,7 @@ class ChatMetaChange(BaseModel):
     seen: Literal[True] = True
 
 
-@router.patch("/conversations/{conversation_id}/meta")
+@_interactive.patch("/conversations/{conversation_id}/meta")
 async def change_chat_meta(conversation_id: str, body: ChatMetaChange):
     if len(conversation_id) > 128 or any(
         unicodedata.category(char) == "Cc" for char in conversation_id
@@ -997,7 +1006,7 @@ def _count(value) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-@router.get("/conversations/{conversation_id}/git-summary")
+@_interactive.get("/conversations/{conversation_id}/git-summary")
 async def git_summary(
     request: Request,
     conversation_id: str = ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$"),
@@ -1057,7 +1066,7 @@ def _kept_chat(code: str, unreferenced_head) -> str:
     return "The worktree was removed. " + then
 
 
-@router.delete("/conversations/{conversation_id}")
+@_interactive.delete("/conversations/{conversation_id}")
 async def delete_conversation(
     request: Request,
     body: ChatDeletion,
@@ -1071,7 +1080,7 @@ async def delete_conversation(
     wait for the delete's answer; every refusal that can come first does."""
     from auth.policy import full_access_permitted
 
-    # History is shared across accounts, and removal can discard uncommitted work.
+    # Removing a worktree can discard uncommitted work.
     if not full_access_permitted():
         raise HTTPException(403, "Only the installation owner can delete chats.")
     unreferenced_head = None
@@ -1194,14 +1203,18 @@ class SummaryDefault(BaseModel):
 _SUMMARY_DEFAULT = "coding.summary-model"
 
 
-@router.get("/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True)
+@_interactive.get(
+    "/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True
+)
 def get_summary_default(response: Response):
     from storage.studio_db import get_app_setting
     response.headers["Cache-Control"] = "no-store"
     return SummaryDefault(target = get_app_setting(_SUMMARY_DEFAULT))
 
 
-@router.put("/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True)
+@_interactive.put(
+    "/summary-model", response_model = SummaryDefault, response_model_exclude_unset = True
+)
 async def set_summary_default(body: SummaryDefault, request: Request):
     from storage.studio_db import upsert_app_settings
 
@@ -1246,14 +1259,14 @@ def _project_folder(project: str) -> str:
     return os.path.realpath(project)
 
 
-@router.get("/command-allowlist")
+@_interactive.get("/command-allowlist")
 def command_allowlist(project: ProjectFolder, response: Response):
     project = _project_folder(project)
     response.headers["Cache-Control"] = "no-store"
     return {"project": project, "prefixes": allowlists().get(project, [])}
 
 
-@router.post("/command-allowlist")
+@_interactive.post("/command-allowlist")
 def always_allow_command(body: CommandAllowance):
     project = _project_folder(body.project)
     prefix = classify(body.command, project)["always_allow"]
@@ -1262,7 +1275,7 @@ def always_allow_command(body: CommandAllowance):
     return {"project": project, "prefixes": set_allowed(project, prefix, True)}
 
 
-@router.delete("/command-allowlist")
+@_interactive.delete("/command-allowlist")
 def stop_always_allowing(
     project: ProjectFolder, prefix: str = Query(min_length = 1, max_length = 1024)
 ):
@@ -1270,7 +1283,7 @@ def stop_always_allowing(
     return {"project": project, "prefixes": set_allowed(project, prefix, False)}
 
 
-@router.post("/conversations", status_code = 201)
+@_interactive.post("/conversations", status_code = 201)
 async def create_conversation(body: ProjectSelection, request: Request):
     cwd = body.cwd
     generation = None
@@ -1314,7 +1327,7 @@ async def create_conversation(body: ProjectSelection, request: Request):
         params["summary_model"] = target
     state = await _command(request, "create", params, generation = generation)
     if target is not None:
-        # Shared native history must not carry an account's private routing choice.
+        # Use the saved routing choice only for new chats.
         key = f"{_SUMMARY_DEFAULT}:{state['info']['id']}"
         await asyncio.to_thread(upsert_app_settings, {key: target}, read_back = False)
     if source:
@@ -1386,7 +1399,7 @@ def _attach_plan_handoff(event, handoff: coding_chats.PlanHandoff | None) -> Non
         plan["implemented_in"] = handoff["conversation_id"]
 
 
-@router.post("/conversations/{conversation_id}/open")
+@_interactive.post("/conversations/{conversation_id}/open")
 async def open_conversation(conversation_id: str, request: Request):
     from storage.studio_db import get_app_setting
 
@@ -1398,7 +1411,7 @@ async def open_conversation(conversation_id: str, request: Request):
     return _conversation_info(state["info"])
 
 
-@router.post("/conversations/{conversation_id}/configuration")
+@_interactive.post("/conversations/{conversation_id}/configuration")
 async def configure_model(
     conversation_id: str, body: ModelConfiguration, request: Request, generation: Generation
 ):
@@ -1413,22 +1426,22 @@ async def configure_model(
     )
 
 
-@router.get("/conversations/{conversation_id}/overlap")
+@_interactive.get("/conversations/{conversation_id}/overlap")
 async def project_overlap(conversation_id: str, request: Request):
     return await _command(request, "overlap", {"conversation_id": conversation_id})
 
 
-@router.get("/conversations/{conversation_id}/skills")
+@_interactive.get("/conversations/{conversation_id}/skills")
 async def conversation_skills(conversation_id: str, request: Request):
     return await _command(request, "skills", {"conversation_id": conversation_id})
 
 
-@router.get("/conversations/{conversation_id}/subagents")
+@_interactive.get("/conversations/{conversation_id}/subagents")
 async def conversation_subagents(conversation_id: str, request: Request):
     return await _command(request, "subagents", {"conversation_id": conversation_id})
 
 
-@router.get("/conversations/{conversation_id}/files")
+@_interactive.get("/conversations/{conversation_id}/files")
 async def conversation_files(
     conversation_id: str,
     request: Request,
@@ -1446,7 +1459,7 @@ async def conversation_files(
     )
 
 
-@router.post("/conversations/{conversation_id}/prompts", status_code = 202)
+@_interactive.post("/conversations/{conversation_id}/prompts", status_code = 202)
 async def submit_prompt(
     conversation_id: str, body: PromptSubmission, request: Request, generation: Generation
 ):
@@ -1464,7 +1477,7 @@ async def submit_prompt(
     )
 
 
-@router.post("/conversations/{conversation_id}/requests/{request_id}/withdraw")
+@_interactive.post("/conversations/{conversation_id}/requests/{request_id}/withdraw")
 async def withdraw_follow_up(
     conversation_id: str, request_id: str, request: Request, generation: Generation
 ):
@@ -1476,7 +1489,7 @@ async def withdraw_follow_up(
     )
 
 
-@router.post("/conversations/{conversation_id}/requests/{request_id}/cancel")
+@_interactive.post("/conversations/{conversation_id}/requests/{request_id}/cancel")
 async def cancel_request(
     conversation_id: str, request_id: str, request: Request, generation: Generation
 ):
@@ -1488,7 +1501,7 @@ async def cancel_request(
     )
 
 
-@router.post("/conversations/{conversation_id}/mode")
+@_interactive.post("/conversations/{conversation_id}/mode")
 async def select_mode(
     conversation_id: str, body: ModeSelection, request: Request, generation: Generation
 ):
@@ -1560,7 +1573,7 @@ async def _terminal_permissions(
     return {"conversation_id": conversation_id, **permissions.model_dump(exclude_none = True)}
 
 
-@router.get("/conversations/{conversation_id}/permissions")
+@_interactive.get("/conversations/{conversation_id}/permissions")
 async def permissions(
     conversation_id: str, request: Request, response: Response, generation: Generation
 ):
@@ -1568,7 +1581,7 @@ async def permissions(
     return await _terminal_permissions(request, conversation_id, generation, {})
 
 
-@router.put("/conversations/{conversation_id}/permissions")
+@_interactive.put("/conversations/{conversation_id}/permissions")
 async def set_permissions(
     conversation_id: str, body: PermissionsChange, request: Request, generation: Generation
 ):
@@ -1580,7 +1593,7 @@ async def set_permissions(
     )
 
 
-@router.post("/conversations/{conversation_id}/plan-actions")
+@_interactive.post("/conversations/{conversation_id}/plan-actions")
 async def decide_plan(
     conversation_id: str, body: PlanSelection, request: Request, generation: Generation
 ):
@@ -1592,7 +1605,7 @@ async def decide_plan(
     )
 
 
-@router.post("/conversations/{conversation_id}/goal")
+@_interactive.post("/conversations/{conversation_id}/goal")
 async def change_goal(
     conversation_id: str, body: GoalChange, request: Request, generation: Generation
 ):
@@ -1604,7 +1617,7 @@ async def change_goal(
     )
 
 
-@router.post("/conversations/{conversation_id}/user-requests/{user_request_id}/answers")
+@_interactive.post("/conversations/{conversation_id}/user-requests/{user_request_id}/answers")
 async def answer_user_request(
     conversation_id: str,
     user_request_id: str,
@@ -1624,12 +1637,12 @@ async def answer_user_request(
     )
 
 
-@router.get("/conversations/{conversation_id}/commands")
+@_interactive.get("/conversations/{conversation_id}/commands")
 async def discover_commands(conversation_id: str, request: Request):
     return await _command(request, "commands", {"conversation_id": conversation_id})
 
 
-@router.post("/conversations/{conversation_id}/commands")
+@_interactive.post("/conversations/{conversation_id}/commands")
 async def invoke_command(
     conversation_id: str, body: CommandInvocation, request: Request, generation: Generation
 ):
@@ -1665,7 +1678,7 @@ class CommitMessageRequest(BaseModel):
     comparison: Literal["task", "uncommitted"]
 
 
-@router.post("/conversations/{conversation_id}/commit-message")
+@_interactive.post("/conversations/{conversation_id}/commit-message")
 async def write_commit_message(conversation_id: str, body: CommitMessageRequest, request: Request):
     import functools
     import uuid
@@ -1717,7 +1730,7 @@ async def write_commit_message(conversation_id: str, body: CommitMessageRequest,
         watcher.cancel()
 
 
-@router.get("/conversations/{conversation_id}/commands/{operation_id}")
+@_interactive.get("/conversations/{conversation_id}/commands/{operation_id}")
 async def inspect_command_receipt(conversation_id: str, operation_id: str, request: Request):
     return await _command(
         request,
@@ -1726,7 +1739,7 @@ async def inspect_command_receipt(conversation_id: str, operation_id: str, reque
     )
 
 
-@router.post("/conversations/{conversation_id}/entries")
+@_interactive.post("/conversations/{conversation_id}/entries")
 async def read_entries(
     conversation_id: str, body: HistorySelection, request: Request, generation: Generation
 ):
@@ -1738,7 +1751,7 @@ async def read_entries(
     )
 
 
-@router.post("/conversations/{conversation_id}/public-entry")
+@_interactive.post("/conversations/{conversation_id}/public-entry")
 async def read_public_entry(
     conversation_id: str, body: PublicEntrySelection, request: Request, generation: Generation
 ):
@@ -1753,7 +1766,7 @@ ChildHandle = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern =
 AttemptNumber = Annotated[int, ApiPath(ge = 1, le = 4294967295)]
 
 
-@router.get("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}")
+@_interactive.get("/conversations/{conversation_id}/children/{handle}/attempts/{attempt}")
 async def child_detail(
     conversation_id: str, request: Request, handle: ChildHandle, attempt: AttemptNumber
 ):
@@ -1795,7 +1808,7 @@ async def _control_child(request: Request, method: str, params: dict, generation
     return result
 
 
-@router.post(
+@_interactive.post(
     "/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/messages",
     status_code = 202,
 )
@@ -1820,7 +1833,7 @@ async def message_child(
     )
 
 
-@router.post(
+@_interactive.post(
     "/conversations/{conversation_id}/children/{handle}/attempts/{attempt}/stop", status_code = 202
 )
 async def stop_child(
@@ -1845,7 +1858,7 @@ async def stop_child(
 NativeId = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00-\x1f\x7f]+$")]
 
 
-@router.get("/conversations/{conversation_id}/terminals")
+@_interactive.get("/conversations/{conversation_id}/terminals")
 async def background_terminals(
     conversation_id: NativeId, request: Request, response: Response, generation: Generation
 ):
@@ -1881,7 +1894,7 @@ async def background_terminals(
     }
 
 
-@router.post("/conversations/{conversation_id}/terminals/{launch_id}/stop")
+@_interactive.post("/conversations/{conversation_id}/terminals/{launch_id}/stop")
 async def stop_background_terminal(
     conversation_id: NativeId, launch_id: NativeId, request: Request, generation: Generation
 ):
@@ -2001,7 +2014,7 @@ def _disconnected(error: CodingRuntimeError) -> str:
     )
 
 
-@router.get("/conversations/{conversation_id}/events")
+@_interactive.get("/conversations/{conversation_id}/events")
 async def conversation_events(conversation_id: str, request: Request, generation: Generation):
     try:
         runtime = await _runtime(request)
@@ -2064,7 +2077,7 @@ async def conversation_events(conversation_id: str, request: Request, generation
     return NativeViewResponse(events(), runtime, subscription)
 
 
-@router.get("/summaries")
+@_interactive.get("/summaries")
 async def conversation_summaries(request: Request):
     """Every open conversation's status for the chat list, as `view` events: a `reset`
     with all of them, then each `summary` and `summary_closed` from the plugin."""
@@ -2103,3 +2116,8 @@ async def conversation_summaries(request: Request):
         media_type = "text/event-stream",
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+router = APIRouter()
+router.include_router(_interactive)
+router.include_router(_local_models)

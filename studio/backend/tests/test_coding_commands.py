@@ -357,7 +357,7 @@ async def test_permissions_go_through_the_terminal_plugins_permissions_command(
         denied = await client.put(
             path, json = {"terminal": "full"}, headers = {"Authorization": "Bearer " + key}
         )
-        assert denied.status_code == 400 and "API keys" in denied.json()["detail"]
+        assert denied.status_code == 403 and denied.headers["X-Mimir-Access-Revoked"] == "true"
         monkeypatch.setattr(policy, "full_access_permitted", lambda: False)
         denied = await client.put(path, json = {"terminal": "full", "edits": "ask"})
         assert denied.status_code == 400 and "owner" in denied.json()["detail"]

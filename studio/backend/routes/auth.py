@@ -413,13 +413,18 @@ def identity(nonce: str, request: Request) -> dict:
 
 @router.get("/account")
 async def authenticated_account(current_subject: str = Depends(get_current_subject)) -> dict:
+    import os
+    import shutil
     from utils.account_context import current_account
+
     account = current_account()
     return {
         "account_id": account.account_id,
         "username": account.username,
         "role": account.role,
         "via_api_key": account.via_api_key,
+        "coding_enabled": account.is_signed_in_owner
+        and bool(os.environ.get("UNSLOTH_MIMIR_EXECUTABLE") or shutil.which("mimir")),
     }
 
 
