@@ -202,8 +202,11 @@ class CodingRuntime:
             self._component_task = None
         return setup
 
+    def _terminal_runner_supported(self) -> bool:
+        return self._owner_session and sys.platform == "linux"
+
     def _terminal_runner_allowed(self) -> bool:
-        if not self._owner_session or sys.platform != "linux":
+        if not self._terminal_runner_supported():
             return False
         from auth.policy import installation_has_managed_accounts
         return not installation_has_managed_accounts()
@@ -228,7 +231,9 @@ class CodingRuntime:
         environment.pop("MIMIR_STUDIO_LOCAL_FD", None)
         for key in ("UNSLOTH_CODING_SANDBOX_PYTHON", "UNSLOTH_CODING_SANDBOX_RUNNER"):
             environment.pop(key, None)
-        if self._terminal_runner_allowed():
+        # Membership can change during a conversation. The helper checks it
+        # before any approval and again at launch, without restarting Mimir.
+        if self._terminal_runner_supported():
             environment["UNSLOTH_CODING_SANDBOX_PYTHON"] = sys.executable
             environment["UNSLOTH_CODING_SANDBOX_RUNNER"] = str(
                 Path(__file__).resolve().parents[1] / "coding_sandbox_terminal.py"
@@ -665,16 +670,35 @@ class CodingRuntime:
                 requires_reopen = True,
             )
         await self.start()
-        if (
-            method == "command"
-            and params
-            and params.get("name") in {"git-workspace", f"{coding_components.GIT}:git-workspace"}
-            and not self._git_enabled
-        ):
-            raise CodingRuntimeError(
-                "unsupported_command",
-                "Install a compatible Git workspace plugin to use Git in Code.",
-            )
+        if method == "command" and params:
+            name = params.get("name")
+            if (
+                name in {"git-workspace", f"{coding_components.GIT}:git-workspace"}
+                and not self._git_enabled
+            ):
+                raise CodingRuntimeError(
+                    "unsupported_command",
+                    "Install a compatible Git workspace plugin to use Git in Code.",
+                )
+            # The permissions endpoint and direct commands share this path.
+            # Membership can change during a session. Reads and edit settings
+            # stay available, but a hidden terminal policy must not be changed.
+            if name in {"permissions", f"{coding_components.TERMINAL}:permissions"} and params.get(
+                "tail"
+            ):
+                try:
+                    change = json.loads(params["tail"])
+                except (ValueError, RecursionError):
+                    change = None  # The plugin reports malformed commands.
+                if (
+                    isinstance(change, dict)
+                    and "terminal" in change
+                    and not self._terminal_runner_allowed()
+                ):
+                    raise CodingRuntimeError(
+                        "unsupported_command",
+                        "Terminal permissions are unavailable on this installation.",
+                    )
         if self._connection_origin and method in {
             "catalog",
             "models",

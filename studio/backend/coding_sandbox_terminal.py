@@ -17,9 +17,8 @@ sys.stdout = open(os.devnull, "w", encoding = "utf-8")
 from fastapi import HTTPException
 
 from auth.policy import installation_has_managed_accounts
-from core import coding_command_policy as command_policy
 from core.coding_worktree import worktree_repository
-from core.inference import os_sandbox, tools
+from core.inference import os_sandbox
 from state import tool_policy
 
 
@@ -40,14 +39,17 @@ def checkout(mode: str, path: str) -> str:
 
 
 def check(mode: str, command: str, cwd: str) -> int:
-    # The card tags such a command read-only, so a mode that may skip asking never asks.
-    if mode != "ask" and command_policy.reads_only_inside(command, cwd):
+    # Checkout eligibility still applies to every mode. Only Ask and Auto
+    # need the command classifier and its tool dependencies.
+    if mode in {"off", "full"}:
         return 0
-    # Off can skip even a risky command because a launch requires OS isolation and
-    # refuses a failed launch. New Chat can also run with software safeguards.
+    from core import coding_command_policy as command_policy
+
+    if mode == "auto" and command_policy.reads_only_inside(command, cwd):
+        return 0
     ask = tool_policy.needs_tool_confirmation(
-        confirm_tool_calls = mode != "off",
-        bypass_permissions = mode == "full",
+        confirm_tool_calls = True,
+        bypass_permissions = False,
         permission_mode = mode,
         name = "terminal",
         arguments = {"command": command},
@@ -87,6 +89,9 @@ def launch(
     command: list[str],
 ) -> int:
     """Run the shell argv Mimir appended, confined to the checkout unless Full access builds."""
+    from core.inference import tools
+
+    root = checkout(mode, root)
     cwd = os.getcwd()
     safe_env = tools._build_safe_env(root, private_temp_dir = "/tmp")
     if mode == "full" and session == "build":
@@ -159,7 +164,7 @@ def main() -> int:
         if operation == "exec" and len(rest) >= 3 and rest[0] in {"build", "plan"}:
             session, root, *command = rest
             env, writable = launch_request(sys.stdin.read())
-            return launch(mode, session, checkout(mode, root), env, writable, command)
+            return launch(mode, session, root, env, writable, command)
         if operation != "check" or rest:
             raise ValueError(
                 "Expected check, or exec with a session mode, a checkout and a command."
@@ -175,6 +180,7 @@ def main() -> int:
             raise ValueError('Expected a nonempty terminal "command".')
         cwd = checkout(mode, os.getcwd())
         if mode == "ask":
+            from core import coding_command_policy as command_policy
             try:
                 prefixes = command_policy.allowlists().get(cwd, [])
             except sqlite3.Error:

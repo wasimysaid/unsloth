@@ -22,7 +22,7 @@ Studio only checks Code setup when the signed-in owner opens Code. Chat does no 
 | --- | --- | --- |
 | Mimir CLI | 0.2.55 | Runs sessions and enforces host-required plugins |
 | `studio.frontend` | 0.2.2 | Connects Studio to Mimir through the headless runtime protocol |
-| `studio.sandbox-terminal` | 0.5.1 | Applies shell and file approval policy, even on hosts without terminal execution |
+| `studio.sandbox-terminal` | 0.5.2 | Applies shell and file approval policy, even on hosts without terminal execution |
 | `dev.mimir.git-workspace` | 0.4.0 | Provides optional Git comparisons and actions |
 
 For these pre-1.0 contracts Studio accepts stable patch updates within the listed minor versions. `mimir plugin list --json` reports the host version, compatibility, lifetime and enabled frontends. Each plugin must be enabled for `headless`. The frontend has runtime lifetime and the other two have session lifetime. A missing or incompatible Git plugin only removes dependent actions. Folder selection, files, ordinary edits and the independent checkout list remain available.
@@ -199,33 +199,31 @@ Mimir's native `shell` tool is the only shell. The `studio.sandbox-terminal` plu
 
 ### Runner variables
 
-`CodingRuntime._environment` sets two variables for the owner's interactive process on a single-owner Linux installation:
+Studio supplies the signed-in owner's Linux process with two paths.
 
-- `UNSLOTH_CODING_SANDBOX_PYTHON` is Studio's Python interpreter.
-- `UNSLOTH_CODING_SANDBOX_RUNNER` is the launcher's absolute path.
+- `UNSLOTH_CODING_SANDBOX_PYTHON` points to Studio's Python interpreter.
+- `UNSLOTH_CODING_SANDBOX_RUNNER` points to the launcher.
 
-Without the launcher, the command for editing file permissions remains available. The plugin refuses shell runs and changes to terminal mode. The launcher also checks the installation's account policy on each run.
+The launcher checks the installation's account policy before approval and again at execution. Adding a managed account makes terminal commands unavailable, including for the owner. Deactivated accounts still count. Removing the last managed account restores terminal controls in the current session. File approvals and conversation history remain available throughout.
 
 ### Check a command
 
-Before a run in Ask or Auto, the plugin runs `python -I <runner> <mode> check` in the project folder. Stdin is exactly `{"command": "<text>"}`. The launcher exits with one of three codes:
+Before a run in any mode, the plugin calls `python -I <runner> <mode> check` in the project folder. Stdin is exactly `{"command": "<text>"}`. The plugin interprets these exit codes.
 
-- 0 means run without asking.
-- 10 means ask.
-- 125 means refused. Stderr has one `Studio terminal: <reason>` line.
-
-In `ask`, the check returns 10 unless a stored prefix covers the command. Then the command gets the `auto` verdict, so it still asks whenever Auto would. In `auto` and `off`, a command the coding policy tags read-only inside the project runs without asking. Otherwise Studio's terminal risk check decides, and an absolute path outside the checkout asks. The policy (`core/coding_command_policy.py`) gives a command that names a credential file no read-only or runs-tests tag, so the tag and the check never disagree. `2>&1` and `1>&2` write no file and change neither the tag nor Always allow.
+- 0 allows a run through the plugin's check. Mimir can still require approval, for example in Plan.
+- 10 requests approval in Ask or Auto.
+- 125 refuses the run. The reason is on stderr. A missing launcher or failed check also stops the command before any approval prompt.
 
 ### Ask, Auto, Off and Full
 
-| Mode | Label | What happens before a run |
+| Mode | Label | What happens after the checkout and account checks |
 |---|---|---|
-| `ask` | Ask for approval | Check. Exit 0 runs. Any other result asks. |
-| `auto` | Approve for me | Check. Exit 0 runs and 10 asks. Any other result denies the run with `Studio could not check this command, so it did not run.` |
-| `off` | Run automatically | No check. The run starts in the sandbox. |
-| `full` | Full access | No check. In Build mode the run starts outside the sandbox. |
+| `ask` | Ask for approval | Ask for each command. A stored prefix uses the Auto decision. |
+| `auto` | Approve for me | Run read-only commands inside the project. Apply Studio's terminal risk check to other commands. |
+| `off` | Run automatically | Skip command classification. Use the sandbox. |
+| `full` | Full access | Skip command classification. Build can run outside the sandbox. Plan stays read-only. |
 
-`auto` is the plugin's default. An approval's reason reads `It runs in Studio's sandbox.` The plugin asks only in `ask` and `auto`, whose runs always start in the sandbox, and approving a command does not widen it: a write outside the project fails with `Read-only file system`, and `/tmp` is the sandbox's own. When the check printed something, the approval's reason and the denial both end with `Studio's check said:` and its first KiB, so a launcher refusal is visible before anyone approves. The plugin binds an admitted run to its tool call ID, its command and the mode. If the mode changes before the launch, Mimir refuses it with `Shell launch refused: Studio did not admit this exact command for this call, or its terminal permissions changed. Run it again.`
+`auto` is the default. The command policy in `core/coding_command_policy.py` leaves credential files out of the read-only and test classifications. Redirects such as `2>&1` and `1>&2` do not write files. Approving a command in Ask or Auto retains the sandbox boundaries. Its `/tmp` is private, and writes outside the project can still fail.
 
 ### Launch a command
 

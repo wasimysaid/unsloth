@@ -29,8 +29,10 @@ def test_sandbox_runner_is_scoped_to_the_interactive_owner(
     monkeypatch.setattr(policy, "installation_has_managed_accounts", lambda: managed_accounts)
     monkeypatch.setenv("UNSLOTH_CODING_SANDBOX_PYTHON", "/inherited/python")
     monkeypatch.setenv("UNSLOTH_CODING_SANDBOX_RUNNER", "/inherited/runner")
-    env = run_as(account, CodingRuntime)._environment()
-    if enabled and sys.platform == "linux":
+    runtime = run_as(account, CodingRuntime)
+    assert runtime._terminal_runner_allowed() == (enabled and sys.platform == "linux")
+    env = runtime._environment()
+    if account == OWNER and not account.via_api_key and sys.platform == "linux":
         assert env["UNSLOTH_CODING_SANDBOX_PYTHON"] == sys.executable
         assert Path(env["UNSLOTH_CODING_SANDBOX_RUNNER"]).samefile(
             Path(__file__).parents[1] / "coding_sandbox_terminal.py"
@@ -81,6 +83,50 @@ def helper(tmp_path, cwd, *args, stdin):
         text = True,
         timeout = 60,
     )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
+def test_owner_runner_follows_membership_without_restarting(monkeypatch, tmp_path):
+    from auth import policy, storage
+
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    monkeypatch.setattr(storage, "DB_PATH", tmp_path / "studio/auth/auth.db")
+    monkeypatch.setattr(policy, "_cached", None)
+    storage.create_initial_user("member", "fixture-password", "isolated-test-secret")
+    runtime = run_as(OWNER, CodingRuntime)
+    env = runtime._environment()
+    assert env["UNSLOTH_CODING_SANDBOX_PYTHON"] == sys.executable
+    assert not runtime._terminal_runner_allowed()
+    command = json.dumps({"command": "ls"})
+    for mode in ("ask", "auto", "off", "full"):
+        denied = helper(tmp_path, checkout, mode, "check", stdin = command)
+        assert denied.returncode == 125 and "single-owner" in denied.stderr
+
+    storage.delete_user("member")
+    assert runtime._terminal_runner_allowed()
+    assert (
+        runtime._environment()["UNSLOTH_CODING_SANDBOX_RUNNER"]
+        == env["UNSLOTH_CODING_SANDBOX_RUNNER"]
+    )
+    for mode in ("ask", "auto", "off", "full"):
+        result = helper(tmp_path, checkout, mode, "check", stdin = command)
+        assert result.returncode == (10 if mode == "ask" else 0), result.stderr
+
+    # Membership can change between the preflight and an approved launch.
+    storage.create_initial_user("member", "fixture-password", "isolated-test-secret")
+    assert not runtime._terminal_runner_allowed()
+    denied = helper(
+        tmp_path,
+        checkout,
+        "full",
+        "exec",
+        "build",
+        checkout,
+        "/bin/true",
+        stdin = json.dumps({"env": {}, "writable": []}),
+    )
+    assert denied.returncode == 125 and "single-owner" in denied.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
@@ -157,6 +203,7 @@ def test_sandboxed_launches_refuse_when_isolation_is_unavailable(
     monkeypatch, tmp_path, mode, session
 ):
     import coding_sandbox_terminal as terminal
+    from core.inference import tools
 
     sandbox = terminal.os_sandbox
     monkeypatch.setattr(
@@ -164,7 +211,8 @@ def test_sandboxed_launches_refuse_when_isolation_is_unavailable(
         "capability_snapshot",
         lambda **_: sandbox.SandboxCapability("none", False, "unavailable"),
     )
-    monkeypatch.setattr(terminal.tools, "_refresh_sandbox_memory_limit", lambda: None)
+    monkeypatch.setattr(terminal, "installation_has_managed_accounts", lambda: False)
+    monkeypatch.setattr(tools, "_refresh_sandbox_memory_limit", lambda: None)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(sandbox.SandboxUnavailableError, match = "OS_ISOLATION_UNAVAILABLE"):
         terminal.launch(mode, session, str(tmp_path), {}, (), ["/bin/sh", "-c", "touch marker"])
@@ -317,6 +365,7 @@ def _worktree(tmp_path):
 def _planned_launch(monkeypatch, tmp_path, session, root):
     """The sandbox plan the launcher builds for ``root``, without starting anything."""
     import coding_sandbox_terminal as terminal
+    from core.inference import tools
 
     plans = []
 
@@ -325,7 +374,8 @@ def _planned_launch(monkeypatch, tmp_path, session, root):
         raise terminal.os_sandbox.SandboxUnavailableError("planned only")
 
     monkeypatch.setattr(terminal.os_sandbox, "prepare_tool_launch", prepare)
-    monkeypatch.setattr(terminal.tools, "_refresh_sandbox_memory_limit", lambda: None)
+    monkeypatch.setattr(terminal, "installation_has_managed_accounts", lambda: False)
+    monkeypatch.setattr(tools, "_refresh_sandbox_memory_limit", lambda: None)
     monkeypatch.chdir(root)
     with pytest.raises(terminal.os_sandbox.SandboxUnavailableError):
         terminal.launch("auto", session, str(root), {}, ("/tmp/state",), ["/bin/true"])

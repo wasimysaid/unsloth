@@ -23,7 +23,7 @@ def test_edit_policy_is_required_for_every_session_even_with_other_host_requirem
     else:
         monkeypatch.delenv("MIMIR_REQUIRED_SESSION_PLUGINS", raising = False)
     runtime = CodingRuntime()
-    monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: False)
+    monkeypatch.setattr(runtime, "_terminal_runner_supported", lambda: False)
     environment = runtime._environment()
     assert environment["MIMIR_REQUIRED_SESSION_PLUGINS"].split(",") == [components.TERMINAL] + (
         [extra] if extra else []
@@ -203,6 +203,27 @@ async def test_setup_is_lazy_shared_and_cancellable_on_shutdown(monkeypatch):
     await slow.inspect_status()
     await asyncio.wait_for(slow.close(), 5)
     assert slow._component_task.cancelled()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["permissions", f"{components.TERMINAL}:permissions"])
+async def test_live_terminal_policy_keeps_history_and_edit_settings_available(monkeypatch, name):
+    runtime = CodingRuntime()
+    monkeypatch.setattr(runtime, "start", AsyncMock())
+    allowed = False
+    monkeypatch.setattr(runtime, "_terminal_runner_allowed", lambda: allowed)
+    send = AsyncMock()
+    monkeypatch.setattr(runtime, "_request", send)
+    change = {"name": name, "tail": '{"terminal":"full"}'}
+    with pytest.raises(CodingRuntimeError, match = "Terminal permissions"):
+        await runtime.command("command", change)
+    send.assert_not_awaited()
+    await runtime.command("command", {"name": name, "tail": ""})
+    await runtime.command("command", {"name": name, "tail": '{"edits":"ask"}'})
+    assert send.await_count == 2
+    allowed = True
+    await runtime.command("command", change)
+    assert send.await_count == 3
 
 
 @pytest.mark.asyncio

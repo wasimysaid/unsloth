@@ -21,6 +21,7 @@ const SHELL: &str = "shell";
 const PERMISSIONS: &str = "permissions";
 const EDIT_TOOLS: [&str; 2] = ["edit_file", "write_file"];
 const EDIT_REASON: &str = "Ask before edits is on.";
+const DENY_REASON: &str = "Studio did not allow this command to run.";
 const ASK_REASON: &str = "It runs in Studio's sandbox.";
 const UNREADABLE: &str =
     "This conversation's saved permissions could not be read, so the defaults are in use.";
@@ -46,8 +47,7 @@ impl Mode {
     }
 }
 
-/// What happens to a shell run, from the terminal mode and, in Ask and Auto,
-/// the runner's check: 0 runs and 10 asks. `None` means the check could not run.
+/// Only a successful check admits a run. A failed check cannot be approved.
 #[derive(Debug, PartialEq, Eq)]
 enum Verdict {
     Run,
@@ -57,9 +57,9 @@ enum Verdict {
 
 fn verdict(mode: Mode, check: Option<i32>) -> Verdict {
     match (mode, check) {
-        (Mode::Off | Mode::Full, _) | (Mode::Ask | Mode::Auto, Some(0)) => Verdict::Run,
-        (Mode::Ask, _) | (Mode::Auto, Some(10)) => Verdict::Ask,
-        (Mode::Auto, _) => Verdict::Deny,
+        (_, Some(0)) => Verdict::Run,
+        (Mode::Ask | Mode::Auto, Some(10)) => Verdict::Ask,
+        _ => Verdict::Deny,
     }
 }
 
@@ -514,9 +514,6 @@ impl Terminal {
         context: &CallContext,
         input: ai::ToolPreExecution,
     ) -> ai::ToolPreExecutionOutcome {
-        let Some(runner) = self.runner.as_ref() else {
-            return ai::ToolPreExecutionOutcome::Continue(input);
-        };
         let Some(command) = json::from_wire(input.input.clone())
             .ok()
             .and_then(ShellInput::run)
@@ -525,18 +522,20 @@ impl Terminal {
         };
         let mode = self.permissions.mode();
         let revision = self.permissions.terminal_revision.get();
-        let (check, said) = match mode {
-            Mode::Ask | Mode::Auto => runner.check(context, &command, mode).await,
-            Mode::Off | Mode::Full => (None, String::new()),
+        // Native Plan mode may ask even in Off or Full. Reject unavailable
+        // launches here, before any approval, but leave inspect/terminate alone.
+        let Some(runner) = &self.runner else {
+            return ai::ToolPreExecutionOutcome::Deny(ai::ToolPreExecutionDecision {
+                value: input,
+                reason: "Studio's terminal runner is unavailable.".into(),
+            });
         };
+        let (check, said) = runner.check(context, &command, mode).await;
         let verdict = verdict(mode, check);
         if verdict == Verdict::Deny {
             return ai::ToolPreExecutionOutcome::Deny(ai::ToolPreExecutionDecision {
                 value: input,
-                reason: with_check_output(
-                    "Studio could not check this command, so it did not run.",
-                    &said,
-                ),
+                reason: with_check_output(DENY_REASON, &said),
             });
         }
         if !self
@@ -763,10 +762,10 @@ mod tests {
     fn the_terminal_mode_and_the_check_decide_each_run() {
         use Verdict::{Ask, Deny, Run};
         for (mode, outcomes) in [
-            (Mode::Ask, [Run, Ask, Ask, Ask]),
+            (Mode::Ask, [Run, Ask, Deny, Deny]),
             (Mode::Auto, [Run, Ask, Deny, Deny]),
-            (Mode::Off, [Run, Run, Run, Run]),
-            (Mode::Full, [Run, Run, Run, Run]),
+            (Mode::Off, [Run, Deny, Deny, Deny]),
+            (Mode::Full, [Run, Deny, Deny, Deny]),
         ] {
             for (check, outcome) in [Some(0), Some(10), Some(125), None]
                 .into_iter()
@@ -785,8 +784,8 @@ mod tests {
     fn a_check_refusal_reaches_the_reason() {
         assert_eq!(with_check_output(ASK_REASON, ""), ASK_REASON);
         assert_eq!(
-            with_check_output(ASK_REASON, "Studio terminal: requires Linux."),
-            format!("{ASK_REASON} Studio's check said: Studio terminal: requires Linux.")
+            with_check_output(DENY_REASON, "Studio terminal: requires Linux."),
+            format!("{DENY_REASON} Studio's check said: Studio terminal: requires Linux.")
         );
     }
 
