@@ -203,7 +203,8 @@ def main() -> None:
             subprocess.run(
                 [
                     sys.executable,
-                    "plugins/studio-frontend/build.py",
+                    "plugins/build.py",
+                    "studio-frontend",
                     "--output",
                     str(args.plugin_package),
                 ],

@@ -49,7 +49,8 @@ def main() -> None:
             package = out / (name + "-package")
             command = [
                 sys.executable,
-                str(source / "build.py"),
+                str(source.parent / "build.py"),
+                source.name,
                 "--output",
                 str(package),
                 "--target-dir",

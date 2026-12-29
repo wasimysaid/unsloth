@@ -22,7 +22,7 @@ class MimirDevTests(unittest.TestCase):
         self.bundled = self.studio / "mimir"
         self.external = self.root / "mimir"
         for source in (self.bundled, self.external):
-            plugin = source / "plugins/studio-frontend/build.py"
+            plugin = source / "plugins/build.py"
             plugin.parent.mkdir(parents = True)
             plugin.touch()
         self.lock = self.studio / "mimir-runtime.lock.json"

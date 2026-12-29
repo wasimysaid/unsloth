@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-BUILDER = Path(__file__).resolve().parents[1] / "build.py"
+BUILDER = Path(__file__).resolve().parents[2] / "build.py"
 spec = importlib.util.spec_from_file_location("studio_frontend_build", BUILDER)
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
@@ -50,7 +50,14 @@ class CargoHomeRemapping(unittest.TestCase):
                 patch.object(builder.shutil, "which", return_value = None),
                 patch(
                     "sys.argv",
-                    [str(BUILDER), "--output", str(root / "package"), "--target-dir", str(target)],
+                    [
+                        str(BUILDER),
+                        "studio-frontend",
+                        "--output",
+                        str(root / "package"),
+                        "--target-dir",
+                        str(target),
+                    ],
                 ),
             ):
                 builder.main()

@@ -59,10 +59,7 @@ Run these commands from the Mimir workspace with the `wasm32-wasip2` target inst
 
 ```sh
 cargo test --locked --manifest-path plugins/git-workspace/Cargo.toml
-cargo build --locked --target wasm32-wasip2 --release --manifest-path plugins/git-workspace/Cargo.toml
-mkdir -p target/git-workspace-package
-cp plugins/git-workspace/mimir-plugin.toml target/git-workspace-package/
-cp plugins/git-workspace/target/wasm32-wasip2/release/mimir_git_workspace.wasm target/git-workspace-package/plugin.wasm
+python3 plugins/build.py git-workspace --output target/git-workspace-package
 mimir plugin install target/git-workspace-package
 ```
 

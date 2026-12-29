@@ -3,7 +3,7 @@
 # Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 # Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-"""Build and stage the locked production component, independently of host builds."""
+"""Build and stage a locked plugin component, independently of host builds."""
 
 from __future__ import annotations
 
@@ -16,10 +16,15 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import tomllib
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description = __doc__)
+    plugins = Path(__file__).resolve().parent
+    parser.add_argument(
+        "plugin", choices = sorted(path.parent.name for path in plugins.glob("*/mimir-plugin.toml"))
+    )
     parser.add_argument(
         "--output",
         type = Path,
@@ -32,11 +37,15 @@ def main() -> None:
         help = "Task-owned Cargo build cache; defaults to CARGO_TARGET_DIR or repo target.",
     )
     args = parser.parse_args()
-    source = Path(__file__).resolve().parent
+    source = plugins / args.plugin
+    manifest = tomllib.loads((source / "mimir-plugin.toml").read_text(encoding = "utf-8"))
+    crate = tomllib.loads((source / "Cargo.toml").read_text(encoding = "utf-8"))
+    if manifest["version"] != crate["package"]["version"]:
+        parser.error(f"{args.plugin} has different Cargo and plugin versions")
+    library = crate.get("lib", {}).get("name") or crate["package"]["name"].replace("-", "_")
     repo = source.parent.parent
     target = (
-        args.target_dir
-        or Path(os.environ.get("CARGO_TARGET_DIR", repo / "target/studio-frontend-build"))
+        args.target_dir or Path(os.environ.get("CARGO_TARGET_DIR", repo / "target/plugin-build"))
     ).resolve()
     output = args.output.resolve()
     env = dict(os.environ)
@@ -52,7 +61,7 @@ def main() -> None:
     env.pop("RUSTFLAGS", None)
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     env.setdefault("CARGO_BUILD_JOBS", "4")
-    tools = target / "studio-frontend-build-tools"
+    tools = target / "plugin-build-tools"
     tools.mkdir(parents = True, exist_ok = True)
     wrapper = tools / ("reproducible-rustc.exe" if os.name == "nt" else "reproducible-rustc")
     subprocess.run(
@@ -60,7 +69,7 @@ def main() -> None:
             env.get("RUSTC", "rustc"),
             "--edition=2024",
             "-O",
-            str(source / "reproducible-rustc.rs"),
+            str(plugins / "reproducible-rustc.rs"),
             "-o",
             str(wrapper),
         ],
@@ -87,7 +96,7 @@ def main() -> None:
         check = True,
         timeout = 900,
     )
-    artifact = target / "wasm32-wasip2/release/studio_frontend.wasm"
+    artifact = target / "wasm32-wasip2/release" / f"{library}.wasm"
     if shutil.which("wasm-tools"):
         subprocess.run(["wasm-tools", "validate", str(artifact)], check = True, timeout = 60)
     output.mkdir(parents = True, exist_ok = True)
@@ -107,7 +116,7 @@ def main() -> None:
         hashes[name] = hashlib.sha256(data).hexdigest()
     print(
         json.dumps(
-            {"plugin_id": "studio.frontend", "package": str(output), "artifacts": hashes},
+            {"plugin_id": manifest["id"], "package": str(output), "artifacts": hashes},
             sort_keys = True,
         )
     )

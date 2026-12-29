@@ -33,8 +33,8 @@ STUDIO = Path(__file__).resolve().parents[1]
 LOCK = STUDIO / "studio/mimir-runtime.lock.json"
 FRONTEND = STUDIO / "studio/frontend"
 STUDIO_PYTHON = Path.home() / ".unsloth/studio/unsloth_studio/bin/python"
-WATCHED = ("Cargo.toml", "Cargo.lock", "crates", "plugins/studio-frontend")
-WATCHED_SUFFIXES = {".rs", ".toml", ".wit", ".json", ".lock"}
+WATCHED = ("Cargo.toml", "Cargo.lock", "crates", "plugins")
+WATCHED_SUFFIXES = {".rs", ".toml", ".wit", ".json", ".lock", ".py"}
 
 
 class DevError(RuntimeError):
@@ -73,7 +73,7 @@ def build(mimir, release):
     # build.py keeps its own target dir: its reproducible-rustc wrapper would
     # otherwise invalidate every host artifact above.
     run(
-        [sys.executable, "plugins/studio-frontend/build.py", "--output", str(package)],
+        [sys.executable, "plugins/build.py", "studio-frontend", "--output", str(package)],
         mimir,
         env = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"},
     )
@@ -225,8 +225,8 @@ def main():
     args = parser.parse_args()
     mimir = args.mimir.resolve()
     try:
-        if not (mimir / "plugins/studio-frontend/build.py").exists():
-            raise DevError(f"{mimir} is not a Mimir checkout with plugins/studio-frontend")
+        if not (mimir / "plugins/build.py").exists():
+            raise DevError(f"{mimir} is not a Mimir checkout with plugins/build.py")
         if args.pin:
             return pin(mimir)
         binary, package = build(mimir, args.release)

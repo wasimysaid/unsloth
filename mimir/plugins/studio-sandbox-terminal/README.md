@@ -27,10 +27,7 @@ Run these commands from the Mimir workspace with the `wasm32-wasip2` target inst
 
 ```sh
 cargo test --locked --manifest-path plugins/studio-sandbox-terminal/Cargo.toml
-cargo build --locked --target wasm32-wasip2 --release --manifest-path plugins/studio-sandbox-terminal/Cargo.toml
-mkdir -p target/studio-sandbox-terminal-package
-cp plugins/studio-sandbox-terminal/mimir-plugin.toml target/studio-sandbox-terminal-package/
-cp plugins/studio-sandbox-terminal/target/wasm32-wasip2/release/mimir_studio_sandbox_terminal.wasm target/studio-sandbox-terminal-package/plugin.wasm
+python3 plugins/build.py studio-sandbox-terminal --output target/studio-sandbox-terminal-package
 mimir plugin install target/studio-sandbox-terminal-package
 ```
 
