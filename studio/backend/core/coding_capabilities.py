@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An embedding-host catalog for new Mimir conversations."""
 
+from __future__ import annotations
+
 import json
 import os
 import sys
