@@ -193,14 +193,13 @@ interface ConversationScope {
 }
 
 export function ChatSearchDialog({ scope }: { scope?: ConversationScope } = {}) {
-  const t = useT();
-  const dialogOpen = useChatSearchStore((s) => s.isOpen);
-  // A scoped catalog does not need the Studio search indexes or Hub inventory.
-  const isOpen = dialogOpen && !scope;
-  const setOpen = useChatSearchStore((s) => s.setOpen);
-  const close = useChatSearchStore((s) => s.close);
-  const opener = useChatSearchStore((s) => s.opener);
-  const navigate = useNavigate();
+  return scope ? <SearchDialog scope={scope} /> : <StudioSearchDialog />;
+}
+
+// Mount the Studio data sources only for Studio search. In particular,
+// useChatProjects refreshes on mount even when the dialog is closed.
+function useStudioCatalog() {
+  const isOpen = useChatSearchStore((s) => s.isOpen);
   const { items, loading } = useChatSearchIndex(isOpen);
   const { items: threads } = useChatSidebarItems({
     enabled: isOpen,
@@ -212,6 +211,39 @@ export function ChatSearchDialog({ scope }: { scope?: ConversationScope } = {}) 
     kind: "models",
     enabled: isOpen,
   });
+  return {
+    items, loading, threads, projects, projectsLoaded, sources,
+    cachedRows, localRows, downloadedReady,
+  };
+}
+
+function StudioSearchDialog() {
+  const catalog = useStudioCatalog();
+  return <SearchDialog catalog={catalog} />;
+}
+
+type StudioCatalog = ReturnType<typeof useStudioCatalog>;
+
+const EMPTY_CATALOG: StudioCatalog = {
+  items: [], loading: false, threads: [], projects: [], projectsLoaded: true,
+  sources: { files: [], fineTunes: [], ready: true },
+  cachedRows: [], localRows: [], downloadedReady: true,
+};
+
+function SearchDialog({ scope, catalog = EMPTY_CATALOG }: {
+  scope?: ConversationScope;
+  catalog?: StudioCatalog;
+}) {
+  const t = useT();
+  const isOpen = useChatSearchStore((s) => s.isOpen);
+  const setOpen = useChatSearchStore((s) => s.setOpen);
+  const close = useChatSearchStore((s) => s.close);
+  const opener = useChatSearchStore((s) => s.opener);
+  const navigate = useNavigate();
+  const {
+    items, loading, threads, projects, projectsLoaded, sources,
+    cachedRows, localRows, downloadedReady,
+  } = catalog;
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<ChatSearchTab>("all");
   // Pin the highlight to the first row until the user moves it; later-loading kinds can sort above it.
@@ -231,7 +263,7 @@ export function ChatSearchDialog({ scope }: { scope?: ConversationScope } = {}) 
   const pinnedProjectIds = usePinnedProjectsStore((s) => s.pinnedIds);
   const toggleProjectPin = usePinnedProjectsStore((s) => s.togglePin);
   const [compactList, setCompactList] = useState(() =>
-    isCompactChatSearchList(true, chatSearchIndexHasRows()),
+    scope ? scope.rows.length === 0 : isCompactChatSearchList(true, chatSearchIndexHasRows()),
   );
 
   // Availability can change while open, so it gates the selection keys too.
@@ -242,27 +274,27 @@ export function ChatSearchDialog({ scope }: { scope?: ConversationScope } = {}) 
     switchToImages: useShortcutAvailable("switchToImages", false),
     switchToVideo: useShortcutAvailable("switchToVideo", false),
   };
-  const otherRows =
-    Boolean(scope?.rows.length) ||
-    projects.length > 0 ||
-    sources.files.length > 0 ||
-    sources.fineTunes.length > 0 ||
-    cachedRows.length > 0 ||
-    localRows.length > 0 ||
-    Object.values(available).some(Boolean);
+  const otherRows = scope
+    ? scope.rows.length > 0
+    : projects.length > 0 ||
+      sources.files.length > 0 ||
+      sources.fineTunes.length > 0 ||
+      cachedRows.length > 0 ||
+      localRows.length > 0 ||
+      Object.values(available).some(Boolean);
 
   // Reset in render, not an effect: Radix mounts the portal as this render commits.
-  const [wasOpen, setWasOpen] = useState(dialogOpen);
-  if (dialogOpen !== wasOpen) {
-    setWasOpen(dialogOpen);
-    if (dialogOpen) {
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
       setQuery("");
       setTab("all");
       setMoved(false);
       setSelected("");
       setMenuKey(null);
       setCompactList(
-        isCompactChatSearchList(true, otherRows || chatSearchIndexHasRows()),
+        scope ? !otherRows : isCompactChatSearchList(true, otherRows || chatSearchIndexHasRows()),
       );
     }
   } else if (
@@ -544,7 +576,7 @@ export function ChatSearchDialog({ scope }: { scope?: ConversationScope } = {}) 
 
   return (
     <CommandDialog
-      open={dialogOpen}
+      open={isOpen}
       onOpenChange={setOpen}
       onCloseAutoFocus={(event) => {
         if (opener?.isConnected) {
