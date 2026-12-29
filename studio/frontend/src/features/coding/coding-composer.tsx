@@ -291,7 +291,9 @@ export function CodingComposer({
   const autoSent = useRef(false);
   useEffect(() => {
     if (!autoSend || autoSent.current || !connected) return;
-    const route = state?.native?.configuration;
+    // A native model change can arrive between rendering the new chat and
+    // this effect. Check the owner again before handing the draft to Send.
+    const route = run?.getSnapshot().native?.configuration;
     if (autoSendTarget && !route) return;
     if (autoSendTarget &&
       (route?.provider !== autoSendTarget.provider || route?.model !== autoSendTarget.model)) {
@@ -308,6 +310,7 @@ export function CodingComposer({
   }, [
     autoSend,
     autoSendTarget,
+    run,
     state?.native?.configuration,
     connected,
     sendBlocked,
@@ -489,7 +492,10 @@ export function CodingComposer({
   useEffect(() => {
     if (!run || !carriedGoal) return;
     onGoalCarried?.();
-    openGoalDraft(run, restoreObjective, carriedGoal);
+    const target = autoSendTarget?.provider && autoSendTarget.model
+      ? { provider: autoSendTarget.provider, model: autoSendTarget.model }
+      : undefined;
+    openGoalDraft(run, restoreObjective, carriedGoal, target);
   }, [run, carriedGoal]);
   const select = (index: number) => {
     if (menu?.kind === "mention" && mentions[index])

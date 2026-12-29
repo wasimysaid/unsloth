@@ -3,7 +3,7 @@
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
 //! Studio admission checks. Only the native controller selects or runs a model.
-use crate::protocol::{ConfigurationChange, Error, ExpectedRoute, PromptDelivery};
+use crate::protocol::{Command, ConfigurationChange, Error, ExpectedRoute, PromptDelivery};
 use mimir_plugin_sdk::raw::session_control as api;
 use serde::Serialize;
 
@@ -33,11 +33,25 @@ pub fn check_change(state: &api::ViewState, change: &ConfigurationChange) -> Res
     Ok(())
 }
 
-pub fn check_prompt(
-    state: &api::ViewState,
-    expected: Option<&ExpectedRoute>,
-    delivery: PromptDelivery,
-) -> Result<(), Error> {
+// Only decisions that launch work need model admission. Saving or stopping
+// must remain possible when a provider disappears.
+pub fn launch_route(command: &Command) -> Option<&ExpectedRoute> {
+    match command {
+        Command::DecidePlan {
+            decision: api::PlanDecision::Implement | api::PlanDecision::ImplementFresh,
+            expected_route,
+            ..
+        }
+        | Command::ChangeGoal {
+            change: api::GoalChange::Start(_) | api::GoalChange::Resume(_),
+            expected_route,
+            ..
+        } => expected_route.as_ref(),
+        _ => None,
+    }
+}
+
+pub fn check_route(state: &api::ViewState, expected: Option<&ExpectedRoute>) -> Result<(), Error> {
     let current = &state.configuration;
     if state.selection_unavailable.is_some()
         || expected.is_some_and(|route| {
@@ -50,6 +64,16 @@ pub fn check_prompt(
             "The selected model changed or is unavailable. Check the model before sending again.",
         ));
     }
+    Ok(())
+}
+
+pub fn check_prompt(
+    state: &api::ViewState,
+    expected: Option<&ExpectedRoute>,
+    delivery: PromptDelivery,
+) -> Result<(), Error> {
+    check_route(state, expected)?;
+    let current = &state.configuration;
     // A steer can be taken by the running turn or become the next request.
     if delivery == PromptDelivery::Steer
         && state.running_configuration.as_ref().is_some_and(|running| {
@@ -127,6 +151,54 @@ mod tests {
             "goal_controls":{"revision":"fixture-revision","actions":[]}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn only_launching_controls_require_the_reviewed_route() {
+        let mut view = state("c", "/project");
+        view.configuration.model = Some("Q4".into());
+        for (method, mut params, launches) in [
+            ("decide_plan", json!({"decision":"implement"}), true),
+            ("decide_plan", json!({"decision":"implement_fresh"}), true),
+            ("decide_plan", json!({"decision":"save_and_stop"}), false),
+            (
+                "change_goal",
+                json!({"action":"start","objective":"work"}),
+                true,
+            ),
+            ("change_goal", json!({"action":"resume"}), true),
+            (
+                "change_goal",
+                json!({"action":"edit","objective":"work"}),
+                false,
+            ),
+            ("change_goal", json!({"action":"pause"}), false),
+            ("change_goal", json!({"action":"clear"}), false),
+        ] {
+            params["conversation_id"] = json!("c");
+            params["revision"] = json!(format!("review_pending:{}", "a".repeat(64)));
+            if method == "decide_plan" {
+                params["plan_id"] = json!("plan");
+            }
+            params["expected_route"] = json!({"provider":"studio-local","model":"Q4"});
+            let decode = |params| {
+                crate::protocol::Request {
+                    id: 1,
+                    method: method.into(),
+                    params,
+                }
+                .command()
+            };
+            let command = decode(params.clone()).unwrap().1;
+            let expected = launch_route(&command);
+            assert_eq!(expected.is_some(), launches);
+            view.configuration.provider = Some("studio-local".into());
+            check_route(&view, expected).unwrap();
+            view.configuration.provider = Some("cloud".into());
+            assert_eq!(check_route(&view, expected).is_err(), launches);
+            params["expected_route"]["model"] = json!("");
+            assert!(decode(params).is_err());
+        }
     }
 
     #[test]

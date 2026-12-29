@@ -952,3 +952,25 @@ test("a local first message stays a draft if creation connects to a different ro
   assert.equal(runtime.text, "private draft");
   h.run.detach();
 });
+
+test("a fresh plan waits for explicit Send if the owner changed after rendering", async () => {
+  const runtime = { ...composerRuntime(), send: () => assert.fail("unexpected plan send") };
+  const h = await harness();
+  const draft = createInputDraft();
+  draft.syncText("Implement the following reviewed plan.\n\nKeep this local.");
+  const target = { provider: "studio-local", model: "Q4" };
+  const current = h.run.getSnapshot();
+  const rendered = {
+    ...current,
+    native: { ...current.native!, configuration: { ...current.native!.configuration, ...target } },
+  };
+  let consumed = 0;
+  loadComposer(runtime).CodingComposer({
+    conversationId: "conversation", run: h.run, state: rendered,
+    draft, canEdit: true, sendBlocked: null, inputRef: { current: null },
+    autoSend: true, autoSendTarget: target, onAutoSent: () => consumed++,
+  });
+  assert.equal(consumed, 1);
+  assert.match(runtime.text, /Keep this local/);
+  h.run.detach();
+});

@@ -98,6 +98,7 @@ pub enum Command {
     Open(String, api::SummaryDefault),
     State(String),
     DecidePlan {
+        expected_route: Option<ExpectedRoute>,
         conversation_id: String,
         plan_id: String,
         plan_fingerprint: String,
@@ -148,6 +149,7 @@ pub enum Command {
         request_id: String,
     },
     ChangeGoal {
+        expected_route: Option<ExpectedRoute>,
         conversation_id: String,
         revision: String,
         change: api::GoalChange,
@@ -274,6 +276,7 @@ struct Conversation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DecidePlan {
+    expected_route: Option<ExpectedRoute>,
     conversation_id: String,
     plan_id: String,
     revision: String,
@@ -364,6 +367,7 @@ struct Cancel {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ChangeGoal {
+    expected_route: Option<ExpectedRoute>,
     conversation_id: String,
     revision: String,
     action: api::GoalAction,
@@ -624,20 +628,25 @@ fn change_goal(params: Value) -> Result<Command, Error> {
         _ => return Err(Error::invalid()),
     };
     Ok(Command::ChangeGoal {
+        expected_route: checked_route(params.expected_route)?,
         conversation_id: params.conversation_id,
         revision: params.revision,
         change,
     })
 }
 
+fn checked_route(route: Option<ExpectedRoute>) -> Result<Option<ExpectedRoute>, Error> {
+    if let Some(route) = &route {
+        bounded(&route.provider, 1024)?;
+        bounded(&route.model, 1024)?;
+    }
+    Ok(route)
+}
+
 fn prompt(params: Value) -> Result<Command, Error> {
     let params: Prompt = decode(params)?;
     bounded(&params.conversation_id, MAX_ID)?;
     bounded(&params.submission_key, MAX_ID)?;
-    if let Some(route) = &params.expected_route {
-        bounded(&route.provider, 1024)?;
-        bounded(&route.model, 1024)?;
-    }
     bounded(&params.text, 64 * 1024)?;
     if params.text.trim().is_empty() {
         return Err(Error::invalid());
@@ -653,7 +662,7 @@ fn prompt(params: Value) -> Result<Command, Error> {
         submission_key: params.submission_key,
         overlap_confirmed: params.overlap_confirmed,
         delivery: params.delivery,
-        expected_route: params.expected_route,
+        expected_route: checked_route(params.expected_route)?,
         input: crate::inputs::native_input(
             params.text,
             params.skill_mentions,
@@ -702,6 +711,7 @@ fn decide_plan(params: Value) -> Result<Command, Error> {
         return Err(Error::invalid());
     }
     Ok(Command::DecidePlan {
+        expected_route: checked_route(params.expected_route)?,
         conversation_id: params.conversation_id,
         plan_id: params.plan_id,
         plan_fingerprint: fingerprint.to_string(),
@@ -1115,6 +1125,7 @@ mod tests {
         for decision in ["implement", "implement_fresh", "save_and_stop"] {
             let request: Request = serde_json::from_value(json!({"id":2,"method":"decide_plan","params":{"conversation_id":"c","plan_id":"native-id","revision":format!("review_pending:{}", "a".repeat(64)),"decision":decision}})).unwrap();
             let Command::DecidePlan {
+                expected_route: None,
                 conversation_id,
                 plan_id,
                 plan_status,
@@ -1178,6 +1189,7 @@ mod tests {
                 serde_json::from_value(json!({"id":1,"method":"change_goal","params":params}))
                     .unwrap();
             let Command::ChangeGoal {
+                expected_route: None,
                 conversation_id,
                 revision,
                 change,

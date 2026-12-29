@@ -679,7 +679,7 @@ test("another model implements only the current reviewed plan in a fresh Build c
       saved = { ...saved, ...change };
       return saved;
     },
-  }), { setInitialPermissions: async () => {} });
+  }), { setInitialPermissions: async () => {}, disabledProviders: () => [{ id: "disabled" }] });
   await session.openConversation("source");
   const source = handoffSource();
   const plan = {
@@ -694,9 +694,15 @@ test("another model implements only the current reviewed plan in a fresh Build c
   assert.equal(await session.implementPlanWithModel(source, plan, target), false);
   assert.equal(calls.length, 0);
   source.native!.plan = plan;
+  assert.equal(await session.implementPlanWithModel(source, plan, {
+    provider: "studio-connection-disabled", model: "builder",
+  }), false);
+  assert.match(session.getSnapshot().openingError ?? "", /disabled/);
+  assert.equal(calls.length, 0);
   assert.equal(await session.implementPlanWithModel(source, plan, target), true);
   assert.deepEqual(calls, [["/saved", { ...target, mode: "build" }, {
     conversation_id: "source", runtime_generation: 9, plan_id: plan.id, revision: plan.revision,
+    expected_route: { provider: "studio-local", model: "original" },
   }]]);
   assert.equal(session.getSnapshot().active?.id, "build-session");
   assert.equal(session.getSnapshot().draft.getSnapshot().text, "Implement the following reviewed plan.\n\nAdd a parser and test it.");
@@ -787,6 +793,7 @@ test("the current model can implement the plan in a fresh chat too, keeping its 
   assert.equal(await session.implementPlanWithModel(source, plan, current), true);
   assert.deepEqual(calls, [["/saved", { ...current, reasoning: "high", preserve_thinking: true, mode: "build" }, {
     conversation_id: "source", runtime_generation: 9, plan_id: plan.id, revision: plan.revision,
+    expected_route: { provider: "studio-local", model: "original" },
   }]]);
   assert.equal(session.getSnapshot().draft.getSnapshot().text, "Implement the following reviewed plan.\n\nAdd a parser.");
 });

@@ -3591,6 +3591,80 @@ test("starting or resuming a goal checks edit grants, but pausing needs no grant
   }
 });
 
+test("another tab switching the model during permission checks cannot redirect plan or goal work", async () => {
+  const plan = {
+    id: "p", name: "Parser", revision: "v1", path: "plan.md",
+    markdown: "Add a parser", status: "review_pending" as const,
+  };
+  for (const action of ["implement", "implement_fresh", "start", "resume"] as const) {
+    for (const change of ["provider", "model", "disabled", "unchanged"] as const) {
+      const expected = { provider: change === "disabled" ? "studio-connection-p" : "studio-local", model: "Q4" };
+      const disabled: { id: string }[] = [];
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => { release = resolve; });
+      const calls: unknown[] = [];
+      let checking = false;
+      const h = harness(undefined, undefined, () => disabled, async (id) => {
+        checking = true;
+        await waiting;
+        return { conversation_id: id, terminal: "auto", edits: "ask", allow_edits_until_goal_ends: false };
+      });
+      h.api.decidePlan = async (id, current, decision, route) => {
+        calls.push(route);
+        return { conversation_id: id, plan_id: current.id, decision, request_id: null };
+      };
+      h.api.changeGoal = async (id, _change, route) => {
+        calls.push(route);
+        return { conversation_id: id, request_id: null };
+      };
+      const snapshot = native();
+      Object.assign(snapshot.configuration, expected);
+      if (action === "start" || action === "resume")
+        snapshot.goal_controls = { revision: "r", actions: [{ action, admitted: true, reason: null }] };
+      else snapshot.plan = plan;
+      await h.start(snapshot);
+      const pending = action === "start" || action === "resume"
+        ? h.run.changeGoal({ action, revision: "r", ...(action === "start" && { objective: "work" }) })
+        : h.run.decidePlan(plan, action);
+      assert.equal(checking, true);
+      assert.deepEqual(calls, []);
+      if (change === "disabled") disabled.push({ id: "p" });
+      else if (change !== "unchanged") await h.event({
+        type: "state",
+        state: { ...snapshot, configuration: { ...snapshot.configuration, [change]: "cloud" } },
+      });
+      release();
+      await pending;
+      assert.deepEqual(calls, change === "unchanged" ? [expected] : [], action);
+      if (change !== "unchanged") {
+        const state = h.run.getSnapshot();
+        assert.match(state.planControlError || state.goalNotice || "", /model changed|disabled/i);
+        assert.equal(state.planControl, null);
+        assert.equal(state.goalChanging, null);
+      }
+      h.run.detach();
+    }
+  }
+});
+
+test("a goal carried from the landing cannot start on a replacement model", async () => {
+  const h = harness();
+  let called = false;
+  h.api.changeGoal = async () => { called = true; throw new Error("unexpected goal"); };
+  await h.start({
+    ...native(),
+    goal_controls: { revision: "r", actions: [{ action: "start", admitted: true, reason: null }] },
+  });
+  const result = await h.run.changeGoal(
+    { action: "start", revision: "r", objective: "work" },
+    { provider: "studio-local", model: "model" },
+  );
+  assert.equal(result, false);
+  assert.equal(called, false);
+  assert.match(h.run.getSnapshot().goalNotice ?? "", /model changed/i);
+  h.run.detach();
+});
+
 test("a reconnect while checking a plan cannot implement or leave its controls stuck", async () => {
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => { release = resolve; });

@@ -763,6 +763,12 @@ impl Runtime {
         let conversation = match &command {
             Command::Configure {
                 conversation_id, ..
+            }
+            | Command::DecidePlan {
+                conversation_id, ..
+            }
+            | Command::ChangeGoal {
+                conversation_id, ..
             } => Some(conversation_id),
             Command::Models(id) | Command::RefreshModels(id) => Some(id),
             Command::Catalog(_)
@@ -786,7 +792,49 @@ impl Runtime {
         Ok(async move {
             let result = async {
                 let session = attachment.as_ref().map(|(_, session)| session);
+                // Hold the same owner lock as configure through native admission.
+                // Waiting inline would prevent the pending configure from completing.
+                let _launch = if let Some(expected) = admission::launch_route(&command) {
+                    let guard = route.as_ref().unwrap().lock().await;
+                    let state = session.unwrap().state(context).await.map_err(native_error)?;
+                    admission::check_route(&state, Some(expected))?;
+                    Some(guard)
+                } else {
+                    None
+                };
                 Ok(match command {
+                    Command::ChangeGoal {
+                        conversation_id,
+                        revision,
+                        change,
+                        ..
+                    } => {
+                        let request_id = session.unwrap()
+                            .change_goal(context, revision, change)
+                            .await
+                            .map_err(native_error)?;
+                        json!({"conversation_id":conversation_id,"request_id":request_id})
+                    }
+                    Command::DecidePlan {
+                        conversation_id,
+                        plan_id,
+                        plan_fingerprint,
+                        plan_status,
+                        decision,
+                        ..
+                    } => {
+                        let request_id = session.unwrap()
+                            .decide_plan(
+                                context,
+                                plan_id.clone(),
+                                plan_fingerprint,
+                                plan_status,
+                                decision,
+                            )
+                            .await
+                            .map_err(native_error)?;
+                        json!({"conversation_id":conversation_id,"plan_id":plan_id,"decision":decision,"request_id":request_id})
+                    }
                     Command::Configure { configuration, .. } => {
                         let session = session.unwrap();
                         let _route = route.as_ref().unwrap().lock().await;
@@ -953,6 +1001,9 @@ impl Runtime {
             }
             command @ (Command::Prompt { .. } | Command::Overlap(_)) => {
                 admit(MAX_PENDING_COMMANDS).and_then(|()| self.admit_prompt(context, id, command))
+            }
+            command @ (Command::ChangeGoal { .. } | Command::DecidePlan { .. }) => {
+                admit(MAX_PENDING_COMMANDS + 16).and_then(|()| self.retain(context, id, command))
             }
             command @ (Command::Configure { .. }
             | Command::Models(_)
@@ -1452,38 +1503,6 @@ impl Runtime {
             Command::Subagents(id) => {
                 json!({"subagents": self.session(&id)?.subagents().map_err(native_error)?})
             }
-            Command::ChangeGoal {
-                conversation_id,
-                revision,
-                change,
-            } => {
-                let request_id = self
-                    .session(&conversation_id)?
-                    .change_goal(context, revision, change)
-                    .await
-                    .map_err(native_error)?;
-                json!({"conversation_id":conversation_id,"request_id":request_id})
-            }
-            Command::DecidePlan {
-                conversation_id,
-                plan_id,
-                plan_fingerprint,
-                plan_status,
-                decision,
-            } => {
-                let request_id = self
-                    .session(&conversation_id)?
-                    .decide_plan(
-                        context,
-                        plan_id.clone(),
-                        plan_fingerprint,
-                        plan_status,
-                        decision,
-                    )
-                    .await
-                    .map_err(native_error)?;
-                json!({"conversation_id":conversation_id,"plan_id":plan_id,"decision":decision,"request_id":request_id})
-            }
             Command::Answer {
                 conversation_id,
                 subscription,
@@ -1591,6 +1610,8 @@ impl Runtime {
             | Command::Files { .. }
             | Command::Close(_)
             | Command::Configure { .. }
+            | Command::ChangeGoal { .. }
+            | Command::DecidePlan { .. }
             | Command::Models(_)
             | Command::RefreshModels(_)
             | Command::Project(_)

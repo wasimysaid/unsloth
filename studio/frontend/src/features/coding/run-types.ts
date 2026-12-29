@@ -350,10 +350,12 @@ export interface RunApi {
     id: string,
     plan: NativePlan,
     decision: PlanDecision,
+    expectedRoute?: ExpectedRoute,
   ): Promise<PlanActionResult>;
   changeGoal?(
     id: string,
     change: GoalChange,
+    expectedRoute?: ExpectedRoute,
   ): Promise<{
     conversation_id: string;
     request_id: string | null;

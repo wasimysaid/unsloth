@@ -2,6 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import { useCodingAccess } from "@/features/auth/coding-access";
+import { useExternalProvidersStore } from "../chat/stores/external-providers-store";
 import { useChatPreferencesStore } from "../chat/stores/chat-preferences-store";
 import { changePermissions } from "./terminal-permissions";
 import { codingApi, codingRuntimeApi, createCodingRunApi } from "./api";
@@ -19,6 +20,7 @@ export function inspectFreshRuntime() {
 
 export const codingSession = createCodingSession(codingApi, {
   onOpened: inspectFreshRuntime,
+  disabledProviders: () => useExternalProvidersStore.getState().disabledProviders,
   startingMode: () => useChatPreferencesStore.getState().codingStartingMode,
   async setInitialPermissions(conversation, change) {
     if (!conversation.runtime_generation)

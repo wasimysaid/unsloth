@@ -28,6 +28,7 @@ import type { CodingImage, CodingInput, CodingInputExtras, FollowUpDelivery } fr
 import { type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection.ts";
 import { type PendingCommand, pendingCommandStore } from "./pending-command.ts";
 import {
+  type ExpectedRoute,
   type PendingImageStore,
   PendingImageStorageError,
   type PendingSubmission,
@@ -1114,6 +1115,22 @@ export function createCodingRun(
   ) =>
     JSON.stringify(existing.image_manifest ?? []) ===
     JSON.stringify(await imageManifest(images ?? []));
+  function routeUnavailable() {
+    return state.native?.selection_unavailable ||
+      studioConnectionBlockedReason(state.native?.configuration.provider, options.disabledProviders?.());
+  }
+  // Snapshot before permission I/O, then compare again before dispatch. The
+  // native owner checks the same pair even if its latest event is still in flight.
+  function launchRoute(expected?: ExpectedRoute): ExpectedRoute {
+    const current = state.native?.configuration;
+    if (expected && (expected.provider !== current?.provider || expected.model !== current.model))
+      throw new Error("The model changed. Review the current selection before continuing.");
+    const reason = routeUnavailable();
+    if (reason) throw new Error(reason);
+    if (!current?.provider || !current.model)
+      throw new Error("Choose a model before continuing.");
+    return { provider: current.provider, model: current.model };
+  }
   async function submit(
     input: CodingInput,
     key: string,
@@ -1144,8 +1161,7 @@ export function createCodingRun(
       const current = state.native?.configuration;
       if (route?.provider !== current?.provider || route?.model !== current?.model)
         return "The model changed before sending. Your message is still a draft.";
-      return state.native?.selection_unavailable ||
-        studioConnectionBlockedReason(current?.provider, options.disabledProviders?.());
+      return routeUnavailable();
     };
     const connectionBlocked = blockedRoute();
     if (connectionBlocked || !route?.provider || !route.model) {
@@ -1309,7 +1325,7 @@ export function createCodingRun(
   }
   async function planControl(
     control: PendingPlanControl,
-    operation: () => Promise<void>,
+    operation: (expectedRoute?: ExpectedRoute) => Promise<void>,
   ) {
     const disabled =
       control.kind === "mode"
@@ -1325,12 +1341,17 @@ export function createCodingRun(
       planControlReconciling: false,
       planControlError: null,
     });
-    if (checkPermissions && control.kind === "plan" && control.decision !== "save_and_stop") {
+    let expectedRoute: ExpectedRoute | undefined;
+    if (control.kind === "plan" && control.decision !== "save_and_stop") {
       const view = incarnation;
       try {
-        await checkPermissions();
-        if (view !== incarnation || state.connection !== "connected")
-          throw new Error("The chat reconnected. Review the current plan and try again.");
+        expectedRoute = launchRoute();
+        if (checkPermissions) {
+          await checkPermissions();
+          if (view !== incarnation || state.connection !== "connected")
+            throw new Error("The chat reconnected. Review the current plan and try again.");
+          launchRoute(expectedRoute);
+        }
       } catch (reason) {
         if (state.planControl === control)
           update({ planControl: null, planControlError: errorText(reason) });
@@ -1338,7 +1359,7 @@ export function createCodingRun(
       }
     }
     try {
-      await operation();
+      await operation(expectedRoute);
     } catch (reason) {
       if (current !== attachment) return;
       update({ planControlError: errorText(reason) });
@@ -1855,8 +1876,8 @@ export function createCodingRun(
       }
       await planControl(
         { kind: "plan", plan_id: plan.id, revision: plan.revision, decision },
-        async () => {
-          const result = await api.decidePlan(id, plan, decision);
+        async (expectedRoute) => {
+          const result = await api.decidePlan(id, plan, decision, expectedRoute);
           if (
             result.conversation_id !== id ||
             result.plan_id !== plan.id ||
@@ -1871,7 +1892,7 @@ export function createCodingRun(
     draftGoal(action: "start" | "edit" | null) {
       update({ goalDraft: action && { action }, goalNotice: null });
     },
-    async changeGoal(change: GoalChange) {
+    async changeGoal(change: GoalChange, reviewed?: ExpectedRoute) {
       const controls = state.native?.goal_controls;
       const admission = controls?.actions.find(
         (item) => item.action === change.action,
@@ -1914,9 +1935,15 @@ export function createCodingRun(
       }
       const current = incarnation;
       update({ goalChanging: change.action, goalNotice: null });
-      if (checkPermissions && change.action !== "pause" && change.action !== "clear") {
+      let expectedRoute: ExpectedRoute | undefined;
+      if (change.action !== "pause" && change.action !== "clear") {
         try {
-          await checkPermissions();
+          if (change.action === "start" || change.action === "resume")
+            expectedRoute = launchRoute(reviewed);
+          if (checkPermissions) {
+            await checkPermissions();
+            if (expectedRoute) launchRoute(expectedRoute);
+          }
         } catch (reason) {
           if (current === incarnation) update({ goalChanging: null, goalNotice: errorText(reason) });
           return false;
@@ -1924,7 +1951,7 @@ export function createCodingRun(
         if (current !== incarnation || state.connection !== "connected") return false;
       }
       try {
-        const result = await api.changeGoal(id, change);
+        const result = await api.changeGoal(id, change, expectedRoute);
         if (current !== incarnation) return false;
         if (
           result.conversation_id !== id ||

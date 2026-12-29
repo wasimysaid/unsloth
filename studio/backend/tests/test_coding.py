@@ -623,6 +623,7 @@ async def test_mode_and_plan_actions_keep_native_revision_and_admission(coding_a
             "plan_id": "exact-plan",
             "revision": "captured-revision",
             "decision": "implement_fresh",
+            "expected_route": {"provider": "local", "model": "builder"},
         }
         refused = await client.post(
             "/api/coding/conversations/exact-conversation/plan-actions", json = plan
@@ -632,6 +633,7 @@ async def test_mode_and_plan_actions_keep_native_revision_and_admission(coding_a
         for invalid in (
             {"plan_id": "exact-plan", "decision": "implement"},
             {**plan, "decision": "unknown"},
+            {**plan, "expected_route": {"provider": "local"}},
             {**plan, "mode": "build"},
         ):
             assert (
@@ -696,6 +698,8 @@ async def test_goal_commands_preserve_native_admission_identity_and_refusals(cod
             {"action": "clear"},
         ):
             body = {**revision, **body}
+            if body["action"] in ("start", "resume"):
+                body["expected_route"] = {"provider": "local", "model": "builder"}
             result = await client.post(
                 "/api/coding/conversations/exact-conversation/goal", json = body
             )
@@ -1729,7 +1733,9 @@ async def test_completion_filters_before_limiting_and_preserves_invalid_ancestor
 async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app):
     app, headers = coding_app
     calls = []
+    route = {"provider": "local", "model": "planner"}
     state = {
+        "configuration": route,
         "info": {"id": "source", "cwd": "/project"},
         "plan": {"id": "plan", "revision": "rev", "status": "review_pending"},
     }
@@ -1759,6 +1765,7 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
 
     app.state.coding_runtime = PlanRuntime()
     source = {
+        "expected_route": route,
         "conversation_id": "source",
         "runtime_generation": 7,
         "plan_id": "plan",
@@ -1769,6 +1776,11 @@ async def test_plan_handoff_creates_from_the_reviewed_native_revision(coding_app
     async with httpx.AsyncClient(
         transport = httpx.ASGITransport(app = app), base_url = "http://test", headers = headers
     ) as client:
+        state["configuration"] = {"provider": "cloud", "model": "planner"}
+        assert (await client.post("/api/coding/conversations", json = body)).status_code == 409
+        assert calls == [("state", {"conversation_id": "source"}, 7)]
+        calls.clear()
+        state["configuration"] = route
         response = await client.post("/api/coding/conversations", json = body)
         assert response.status_code == 201
         # The source's plan stops waiting: saved there, implemented in the fresh chat.

@@ -29,6 +29,7 @@ import {
   goalChangeFromDraft,
   goalDraftKey,
 } from "./goal";
+import type { ExpectedRoute } from "./pending-submission";
 import type { CodingRun, CodingRunState } from "./run-session";
 import { type Goal, composerDecision } from "./workspace-model";
 
@@ -47,7 +48,7 @@ const drafts = new WeakMap<
      * remounts the form within the same opening, which keeps what was typed. */
     opening: object | null;
     /** Start as soon as the chat can: the goal was already started on the landing. */
-    startWhenReady: boolean;
+    startWhenReady: { expectedRoute?: ExpectedRoute } | null;
   }
 >();
 
@@ -60,7 +61,7 @@ function draftOf(key: object) {
       restore: null,
       next: null,
       opening: null,
-      startWhenReady: false,
+      startWhenReady: null,
     };
     drafts.set(key, draft);
   }
@@ -73,11 +74,12 @@ export function openGoalDraft(
   run: CodingRun,
   restore: (text: string) => void,
   carried: { values: GoalDraftValues; start: boolean } | null = null,
+  expectedRoute?: ExpectedRoute,
 ) {
   const draft = draftOf(run);
   draft.restore = restore;
   draft.next = carried?.values ?? null;
-  draft.startWhenReady = carried?.start ?? false;
+  draft.startWhenReady = carried?.start ? { expectedRoute } : null;
   run.draftGoal("start");
 }
 
@@ -102,10 +104,11 @@ function submit(
   state: CodingRunState,
   action: "start" | "edit",
   values: GoalDraftValues,
+  expectedRoute?: ExpectedRoute,
 ) {
   const revision = state.native?.goal_controls?.revision;
   if (!revision || !values.objective.trim()) return;
-  void run.changeGoal(goalChangeFromDraft(action, revision, values));
+  void run.changeGoal(goalChangeFromDraft(action, revision, values), expectedRoute);
 }
 
 /** Where a draft is written: a chat, or the landing before its chat exists. */
@@ -123,7 +126,7 @@ interface DraftHost {
   notice: string | null;
   /** Back to the ordinary prompt; `restore` is text to put there. */
   leave: (restore: string | null) => void;
-  submit: (values: GoalDraftValues) => void;
+  submit: (values: GoalDraftValues, expectedRoute?: ExpectedRoute) => void;
 }
 
 function GoalDraft({
@@ -153,7 +156,7 @@ function GoalDraft({
           run.draftGoal(null);
           if (restore !== null) draftOf(run).restore?.(restore);
         },
-        submit: (values) => submit(run, state, action, values),
+        submit: (values, route) => submit(run, state, action, values, route),
       }}
       slots={slots}
       onReleaseFocus={onReleaseFocus}
@@ -251,7 +254,7 @@ function GoalDraftForm({
     [],
   );
   const leave = (restore: string | null) => {
-    draft.startWhenReady = false;
+    draft.startWhenReady = null;
     host.leave(restore);
   };
   const ready = !refusal && !busy && values.objective.trim() !== "";
@@ -259,8 +262,9 @@ function GoalDraftForm({
   start.current = host.submit;
   useEffect(() => {
     if (!ready || !draft.startWhenReady) return;
-    draft.startWhenReady = false;
-    start.current(draft.values);
+    const { expectedRoute } = draft.startWhenReady;
+    draft.startWhenReady = null;
+    start.current(draft.values, expectedRoute);
   }, [ready, draft]);
   const label = action === "start" ? "Start goal" : "Save goal";
   const keys = (

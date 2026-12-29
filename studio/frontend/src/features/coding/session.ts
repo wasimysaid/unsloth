@@ -10,7 +10,7 @@ import { handoffBlockedReason, handoffContextError } from "./model-handoff.ts";
 import { codingPlanDecisionReason, type CodingRunState } from "./run-session.ts";
 import { plainTitle } from "./plan-model.ts";
 import type { CodingMode, NativePlan } from "./plan-types.ts";
-import type { CodingConfigurationChange } from "./model-selection.ts";
+import { type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection.ts";
 import {
   MODEL_KEY,
   type Memory,
@@ -120,6 +120,7 @@ export function createCodingSession(
     onOpened?: (conversation: CodingConversation) => void;
     memory?: Memory | null;
     startingMode?: () => CodingMode;
+    disabledProviders?: () => readonly { id: string }[];
     setInitialPermissions?: (conversation: CodingConversation, change: PermissionChange) => Promise<string | void>;
   } = {},
 ) {
@@ -517,7 +518,17 @@ export function createCodingSession(
       if (plan.clipped || !plan.markdown.trim())
         return reject("The complete plan is unavailable for handoff.");
       if (!active.runtime_generation) return reject("Reopen this conversation before handing off its plan.");
-      planSource = { conversation_id: active.id, runtime_generation: active.runtime_generation, plan_id: plan.id, revision: plan.revision };
+      const { provider, model } = configuration;
+      const disabled = options.disabledProviders?.();
+      const unavailable = native.selection_unavailable ||
+        studioConnectionBlockedReason(provider, disabled) ||
+        studioConnectionBlockedReason(target.provider, disabled);
+      if (unavailable) return reject(unavailable);
+      if (!provider || !model) return reject("Choose a model before implementing this plan.");
+      planSource = {
+        conversation_id: active.id, runtime_generation: active.runtime_generation,
+        plan_id: plan.id, revision: plan.revision, expected_route: { provider, model },
+      };
       mode = "build";
       context = "Implement the following reviewed plan.\n\n" + plan.markdown;
     } else {

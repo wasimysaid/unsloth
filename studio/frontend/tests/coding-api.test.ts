@@ -129,6 +129,11 @@ test("mode and plan decisions are separate authenticated non-replayed commands w
       status: "review_pending",
     },
     "implement_fresh",
+    { provider: "local", model: "m" },
+  );
+  await c.api.createCodingRunApi(7).changeGoal!("conversation/id",
+    { action: "resume", revision: "r" },
+    { provider: "local", model: "m" },
   );
   assert.deepEqual(
     c.requests.map(({ path, init, options }) => ({
@@ -148,7 +153,13 @@ test("mode and plan decisions are separate authenticated non-replayed commands w
           plan_id: "plan-id",
           revision: "native-revision",
           decision: "implement_fresh",
+          expected_route: { provider: "local", model: "m" },
         },
+        options: { retryNetworkErrors: false },
+      },
+      {
+        path: "/api/coding/conversations/conversation%2Fid/goal",
+        body: { action: "resume", revision: "r", expected_route: { provider: "local", model: "m" } },
         options: { retryNetworkErrors: false },
       },
     ],

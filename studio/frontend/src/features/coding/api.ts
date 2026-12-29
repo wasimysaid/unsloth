@@ -368,13 +368,13 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
     throw new Error("Reopen this chat from the sidebar to continue.");
   const generationHeaders = { "X-Mimir-Runtime-Generation": String(openingGeneration) };
   return {
-  async changeGoal(id, change) {
+  async changeGoal(id, change, expectedRoute) {
     const response = await codingRequest(
       `/conversations/${encodeURIComponent(id)}/goal`,
       {
         method: "POST",
         headers: { ...generationHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify(change),
+        body: JSON.stringify({ ...change, expected_route: expectedRoute }),
       },
     );
     return await response.json();
@@ -437,7 +437,7 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
     );
     return await response.json();
   },
-  async decidePlan(id, plan, decision) {
+  async decidePlan(id, plan, decision, expectedRoute) {
     const response = await codingRequest(
       `/conversations/${encodeURIComponent(id)}/plan-actions`,
       {
@@ -447,6 +447,7 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
           plan_id: plan.id,
           revision: plan.revision,
           decision,
+          expected_route: expectedRoute,
         }),
       },
     );

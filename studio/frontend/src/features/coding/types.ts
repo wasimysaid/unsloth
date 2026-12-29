@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import type { ExpectedRoute } from "./pending-submission.ts";
 import type { CodingMode } from "./plan-types.ts";
 import type { CodingConfigurationChange } from "./model-selection.ts";
 
@@ -70,6 +71,7 @@ export interface CodingProjectDirectory {
 }
 
 export interface ReviewedPlanSource {
+  expected_route: ExpectedRoute;
   conversation_id: string;
   runtime_generation: number;
   plan_id: string;

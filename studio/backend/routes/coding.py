@@ -241,7 +241,16 @@ class InitialConfiguration(ModelConfiguration):
     mode: Literal["build", "plan"] | None = None
 
 
+class ExpectedRoute(BaseModel):
+    """Admission precondition only. The controller owns model selection."""
+
+    model_config = ConfigDict(extra = "forbid")
+    provider: str = Field(min_length = 1, max_length = 1024)
+    model: str = Field(min_length = 1, max_length = 1024)
+
+
 class ReviewedPlanSource(BaseModel):
+    expected_route: ExpectedRoute | None = None
     model_config = ConfigDict(extra = "forbid")
     conversation_id: str = Field(min_length = 1, max_length = 128)
     plan_id: str = Field(min_length = 1, max_length = 128)
@@ -293,14 +302,6 @@ class PromptImage(BaseModel):
     model_config = ConfigDict(extra = "forbid")
     mime_type: Literal["image/png", "image/jpeg", "image/webp", "image/gif"]
     data: str = Field(min_length = 1, max_length = ((MAX_IMAGE_BYTES + 2) // 3) * 4)
-
-
-class ExpectedRoute(BaseModel):
-    """Admission precondition only. The controller owns model selection."""
-
-    model_config = ConfigDict(extra = "forbid")
-    provider: str = Field(min_length = 1, max_length = 1024)
-    model: str = Field(min_length = 1, max_length = 1024)
 
 
 class PromptSubmission(BaseModel):
@@ -403,6 +404,7 @@ class PermissionsChange(BaseModel):
 
 
 class PlanSelection(BaseModel):
+    expected_route: ExpectedRoute | None = None
     model_config = ConfigDict(extra = "forbid")
     plan_id: str = Field(min_length = 1, max_length = 128)
     revision: str = Field(min_length = 1, max_length = 256)
@@ -427,6 +429,7 @@ class GoalGuidanceText(BaseModel):
 
 
 class GoalChange(BaseModel):
+    expected_route: ExpectedRoute | None = None
     model_config = ConfigDict(extra = "forbid")
     revision: str = Field(min_length = 1, max_length = 1024)
     action: Literal["start", "edit", "pause", "resume", "clear"]
@@ -1388,6 +1391,18 @@ async def create_conversation(body: ProjectSelection, request: Request):
         state = await _command(
             request, "state", {"conversation_id": source.conversation_id}, generation = generation
         )
+        # A fresh chat may deliberately use a different model. Check the
+        # reviewed source independently of the destination configuration.
+        if expected := source.expected_route:
+            current = state.get("configuration") or {}
+            if (
+                state.get("selection_unavailable")
+                or current.get("provider") != expected.provider
+                or current.get("model") != expected.model
+            ):
+                raise HTTPException(
+                    409, "The model changed. Review the plan before implementing it."
+                )
         plan = state.get("plan") or {}
         if (
             plan.get("id") != source.plan_id
@@ -1404,10 +1419,12 @@ async def create_conversation(body: ProjectSelection, request: Request):
         if (
             cwd != _conversation_info(state["info"])["cwd"]
             or not body.configuration
+            or not body.configuration.provider
+            or not body.configuration.model
             or body.configuration.mode != "build"
         ):
             raise HTTPException(
-                422, "Plan implementation requires Build mode in the source project."
+                422, "Plan implementation requires a model and Build mode in the source project."
             )
     if cwd is None:
         root = _chat_workspaces()
@@ -1696,7 +1713,7 @@ async def decide_plan(
     return await _command(
         request,
         "decide_plan",
-        {"conversation_id": conversation_id, **body.model_dump()},
+        {"conversation_id": conversation_id, **body.model_dump(exclude_none = True)},
         generation = generation,
     )
 
