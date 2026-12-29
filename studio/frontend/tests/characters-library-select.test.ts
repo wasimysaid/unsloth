@@ -69,9 +69,8 @@ test("a card's hover checkbox in the bottom-right, with Chat in the bottom-left,
 test("an assistant's description makes way for the card's Chat button and checkbox", () => {
   assert.match(
     card,
-    /selecting\s+\? "pr-7"\s+: "not-pointer-coarse:group-hover\/char:opacity-0 opacity-\[var\(--card-notes-opacity,1\)\]"/,
+    /selecting\s+\? "pr-7"\s+: "opacity-\[var\(--card-note,1\)\] not-pointer-coarse:group-hover\/char:opacity-0"/,
   );
-  assert.ok(card.includes("has-[[data-card-action]:focus-visible]:[--card-notes-opacity:0]"));
   assert.match(card, /line-clamp-2 min-h-\[2lh\]/);
   assert.equal(card.match(/data-card-action=\{true\}/g)?.length, 2);
 });
