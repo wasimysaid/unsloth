@@ -127,7 +127,7 @@ def assert_file_mentions(body: dict, selected: list[dict]) -> None:
     ), "Both selected typed references must reach native admission"
     encoded = body["text"].encode()
     end = 0
-    for mention, entry in zip(mentions, selected, strict = True):
+    for mention, entry in zip(mentions, selected):
         assert mention["path"] == entry["path"] and mention["kind"] == entry["kind"]
         assert mention["start"] >= end
         token = file_token(entry["path"], entry["kind"]).encode()
