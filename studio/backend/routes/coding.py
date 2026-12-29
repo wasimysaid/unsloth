@@ -21,7 +21,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path as ApiPath, 
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from auth.authentication import get_current_credential
+from auth import storage as auth_storage
+from auth.authentication import current_session_id, get_current_credential
 from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
 from core.coding_runtime import VIEW_BUFFER_BYTES, CodingRuntimeError, active_runtimes, runtime_for
@@ -50,6 +51,101 @@ async def _coding_credential(request: Request, credential = Depends(get_current_
 _local_models = APIRouter(dependencies = [Depends(get_current_credential)])
 _interactive = APIRouter(dependencies = [Depends(_coding_credential)])
 Generation = Annotated[int, Header(alias = "X-Mimir-Runtime-Generation", ge = 1, le = 9007199254740991)]
+
+
+_STREAM_LOGIN_INTERVAL = 3.0
+_stream_logins: dict[tuple, _StreamLogin] = {}
+
+
+def _still_signed_in(account, session_id):
+    # The opening credential was verified. Check revocation, not the access
+    # token's expiry: refresh preserves a browser's session and generation.
+    row = auth_storage.get_user_record(account.username, session_id)
+    return bool(
+        row
+        and row["is_active"]
+        and not row.get("session_revoked")
+        and row["account_id"] == account.account_id
+        and row["role"] == account.role
+        and auth_storage.credential_generation(row["jwt_secret"]) == account.credential_gen
+    )
+
+
+class _StreamLogin:
+    """One bounded off-loop read per signed-in device, independent of event rate."""
+
+    def __init__(self, account, session_id):
+        self.streams: set[anyio.CancelScope] = set()
+        self.task = asyncio.create_task(self.watch(account, session_id))
+
+    async def watch(self, account, session_id):
+        while True:
+            await asyncio.sleep(_STREAM_LOGIN_INTERVAL)
+            for attempt in range(2):
+                try:
+                    valid = await asyncio.wait_for(
+                        asyncio.to_thread(_still_signed_in, account, session_id), timeout = 1
+                    )
+                    break
+                except Exception:
+                    if attempt:
+                        logger.warning("Code could not verify an open stream's sign-in.")
+                        valid = False
+                    else:
+                        await asyncio.sleep(0.25)
+            if not valid:
+                for stream in self.streams:
+                    stream.cancel()
+                return
+
+
+class _SignedInStream(Response):
+    """Cancel the response even while idle, producing content or waiting on a slow client."""
+
+    def __init__(self, response):
+        self.response = response
+        self.account = current_account()
+        self.status_code = response.status_code
+        self.raw_headers = response.raw_headers
+        self.background = None
+
+    async def __call__(self, scope, receive, send):
+        session_id = await current_session_id(Request(scope))
+        key = (asyncio.get_running_loop(), self.account, self.account.credential_gen, session_id)
+        login = _stream_logins.get(key)
+        if login is None:
+            login = _stream_logins[key] = _StreamLogin(self.account, session_id)
+        started = finished = False
+
+        async def deliver(message):
+            nonlocal started, finished
+            await anyio.lowlevel.checkpoint_if_cancelled()
+            started = True
+            finished = not message.get("more_body", True)
+            await send(message)
+
+        with anyio.CancelScope() as stream:
+            login.streams.add(stream)
+            try:
+                if login.task.done():
+                    stream.cancel()
+                await self.response(scope, receive, deliver)
+            finally:
+                login.streams.remove(stream)
+                if not login.streams:
+                    del _stream_logins[key]
+                    login.task.cancel()
+                if isinstance(self.response, StreamingResponse):
+                    # A blocked send can leave the event generator suspended at yield.
+                    with anyio.CancelScope(shield = True):
+                        await self.response.body_iterator.aclose()
+
+        if stream.cancel_called and not finished:
+            with anyio.move_on_after(1):
+                if not started:
+                    await Response(status_code = 401)(scope, receive, send)
+                else:
+                    await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
 class NativeViewResponse(StreamingResponse):
@@ -1759,7 +1855,9 @@ async def read_public_entry(
         runtime = await _runtime(request)
     except CodingRuntimeError as exc:
         raise _http_error(exc) from exc
-    return NativeContentResponse(runtime, conversation_id, body.model_dump(), generation)
+    return _SignedInStream(
+        NativeContentResponse(runtime, conversation_id, body.model_dump(), generation)
+    )
 
 
 ChildHandle = Annotated[str, ApiPath(min_length = 1, max_length = 128, pattern = r"^[^\x00]+$")]
@@ -2074,7 +2172,7 @@ async def conversation_events(conversation_id: str, request: Request, generation
             _open_views.discard(view)
 
     # Disconnect releases only this view; the conversation keeps running.
-    return NativeViewResponse(events(), runtime, subscription)
+    return _SignedInStream(NativeViewResponse(events(), runtime, subscription))
 
 
 @_interactive.get("/summaries")
@@ -2111,10 +2209,12 @@ async def conversation_summaries(request: Request):
         finally:
             runtime.summaries.unwatch(queue)
 
-    return StreamingResponse(
-        events(),
-        media_type = "text/event-stream",
-        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    return _SignedInStream(
+        StreamingResponse(
+            events(),
+            media_type = "text/event-stream",
+            headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     )
 
 
