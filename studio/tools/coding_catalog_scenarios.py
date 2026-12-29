@@ -138,7 +138,7 @@ def run_catalog_scenarios(
         ), "Native configuration accepted a different identity"
         return accepted
 
-    def submit(text):
+    def submit(text, expected_model):
         composer.fill(text)
         expect(send).to_be_enabled(timeout = 60000)
         with page.expect_response(
@@ -148,7 +148,9 @@ def run_catalog_scenarios(
         result = response.value
         assert result.status == 202
         ack = result.json()
-        assert set(result.request.post_data_json) == {"submission_key", "text"}
+        body = result.request.post_data_json
+        assert set(body) == {"submission_key", "text", "expected_route"}
+        assert body["expected_route"] == {"provider": PICKER_PROVIDER_A, "model": expected_model}
         facts["requests"].append({"conversation_id": conversation, "request_id": ack["request_id"]})
         return ack["request_id"]
 
@@ -166,7 +168,7 @@ def run_catalog_scenarios(
         snapshot(page, name)
 
     # Pin a real request before changing inventory; retain it through a real tool.
-    first_request = submit("CATALOG_ACTIVE: execute the explicit fixture tool only")
+    first_request = submit("CATALOG_ACTIVE: execute the explicit fixture tool only", PICKER_MODEL)
     held = provider.request()
     assert_provider_selection(held, PICKER_API_A, "high")
     # The held provider call above is the running selection; the rendered status
@@ -254,7 +256,7 @@ def run_catalog_scenarios(
     continuation.text("CATALOG_FIRST_COMPLETE")
     expect(status).to_have_text("Completed", timeout = 60000)
     expect(transcript).to_contain_text("CATALOG_FIRST_COMPLETE", timeout = 60000)
-    next_request = submit("CATALOG_NEXT_REQUEST")
+    next_request = submit("CATALOG_NEXT_REQUEST", added_id)
     next_call = provider.request()
     assert_provider_selection(next_call, "refresh-wire-2", "high")
     next_call.text("CATALOG_NEXT_COMPLETE")
@@ -436,7 +438,7 @@ def run_catalog_scenarios(
     provider.assert_no_request()
     close_picker()
     page.set_viewport_size({"width": 1440, "height": 1000})
-    final_request = submit("CATALOG_RETRY_COMPLETE")
+    final_request = submit("CATALOG_RETRY_COMPLETE", added_id)
     retry_call = provider.request()
     assert_provider_selection(retry_call, "refresh-wire-2", "high")
     retry_call.text("CATALOG_RETRY_COMPLETE")

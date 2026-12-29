@@ -15,6 +15,7 @@ import type {
   SessionUsage,
 } from "./command-types.ts";
 import type { ToolOutputProfile } from "./file-changes.ts";
+import type { ExpectedRoute } from "./pending-submission.ts";
 import type { CodingInput, FollowUpDelivery } from "./input.ts";
 import type {
   CodingConfiguration,
@@ -397,6 +398,7 @@ export interface RunApi {
     text: string,
     extras?: Omit<CodingInput, "text">,
     overlapConfirmed?: boolean,
+    expectedRoute?: ExpectedRoute,
   ): Promise<{
     conversation_id: string;
     request_id: string;

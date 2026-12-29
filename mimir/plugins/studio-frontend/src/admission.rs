@@ -2,10 +2,67 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Admission only warns.
-use crate::protocol::Error;
+//! Studio admission checks. Only the native controller selects or runs a model.
+use crate::protocol::{ConfigurationChange, Error, ExpectedRoute, PromptDelivery};
 use mimir_plugin_sdk::raw::session_control as api;
 use serde::Serialize;
+
+/// Configuration is mutable until native start. Once pinned, the running
+/// request is independent of the picker, but a queued successor is not.
+pub fn check_change(state: &api::ViewState, change: &ConfigurationChange) -> Result<(), Error> {
+    let current = &state.configuration;
+    // Provider-only changes can select that provider's default model.
+    let changes_route = change.provider.as_ref().is_some_and(|provider| {
+        Some(provider) != current.provider.as_ref() || change.model.is_none()
+    }) || change
+        .model
+        .as_ref()
+        .is_some_and(|model| Some(model) != current.model.as_ref());
+    if changes_route
+        && ((state.active_request.is_some() && state.running_configuration.is_none())
+            || state
+                .requests
+                .iter()
+                .any(|request| request.status == api::RequestStatus::Queued))
+    {
+        return Err(Error::new(
+            "busy",
+            "Wait for the queued message to start or withdraw it before changing models.",
+        ));
+    }
+    Ok(())
+}
+
+pub fn check_prompt(
+    state: &api::ViewState,
+    expected: Option<&ExpectedRoute>,
+    delivery: PromptDelivery,
+) -> Result<(), Error> {
+    let current = &state.configuration;
+    if state.selection_unavailable.is_some()
+        || expected.is_some_and(|route| {
+            current.provider.as_ref() != Some(&route.provider)
+                || current.model.as_ref() != Some(&route.model)
+        })
+    {
+        return Err(Error::new(
+            "invalid",
+            "The selected model changed or is unavailable. Check the model before sending again.",
+        ));
+    }
+    // A steer can be taken by the running turn or become the next request.
+    if delivery == PromptDelivery::Steer
+        && state.running_configuration.as_ref().is_some_and(|running| {
+            running.provider != current.provider || running.model != current.model
+        })
+    {
+        return Err(Error::new(
+            "busy",
+            "The running model differs from the selected model. Queue this message instead.",
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Overlap {
@@ -70,6 +127,87 @@ mod tests {
             "goal_controls":{"revision":"fixture-revision","actions":[]}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn only_a_pinned_turn_without_queued_work_allows_switching() {
+        let mut view = state("c", "/project");
+        view.configuration.provider = Some("studio-local".into());
+        view.configuration.model = Some("Q4".into());
+        let change = ConfigurationChange {
+            provider: Some("connected".into()),
+            model: Some("Q4".into()),
+            ..Default::default()
+        };
+        assert!(check_change(&view, &change).is_ok());
+        view.active_request = Some("running".into());
+        assert_eq!(check_change(&view, &change).unwrap_err().code, "busy");
+        view.running_configuration = Some(view.configuration.clone());
+        assert!(check_change(&view, &change).is_ok());
+        view.requests.push(api::RequestInfo {
+            id: "next".into(),
+            status: api::RequestStatus::Queued,
+            submission_key: Some("k".into()),
+        });
+        assert_eq!(check_change(&view, &change).unwrap_err().code, "busy");
+        assert!(
+            check_change(
+                &view,
+                &ConfigurationChange {
+                    model: Some("Q8".into()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            check_change(
+                &view,
+                &ConfigurationChange {
+                    provider: Some("studio-local".into()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            check_change(
+                &view,
+                &ConfigurationChange {
+                    reasoning: Some("high".into()),
+                    ..Default::default()
+                }
+            )
+            .is_ok()
+        );
+        view.requests[0].status = api::RequestStatus::Cancelled;
+        assert!(check_change(&view, &change).is_ok());
+    }
+
+    #[test]
+    fn stale_route_or_misdirected_steer_is_refused() {
+        let mut view = state("c", "/project");
+        let expected = ExpectedRoute {
+            provider: "studio-local".into(),
+            model: "Q4".into(),
+        };
+        view.configuration.provider = Some("connected".into());
+        view.configuration.model = Some("Q4".into());
+        for delivery in [
+            PromptDelivery::Start,
+            PromptDelivery::Queue,
+            PromptDelivery::Steer,
+        ] {
+            assert!(check_prompt(&view, Some(&expected), delivery).is_err());
+        }
+        view.running_configuration = Some(view.configuration.clone());
+        view.configuration.provider = Some("studio-local".into());
+        assert!(check_prompt(&view, Some(&expected), PromptDelivery::Queue).is_ok());
+        assert!(check_prompt(&view, Some(&expected), PromptDelivery::Steer).is_err());
+        view.running_configuration = Some(view.configuration.clone());
+        assert!(check_prompt(&view, Some(&expected), PromptDelivery::Steer).is_ok());
+        view.selection_unavailable = Some("Model unavailable".into());
+        assert!(check_prompt(&view, Some(&expected), PromptDelivery::Queue).is_err());
     }
 
     #[test]

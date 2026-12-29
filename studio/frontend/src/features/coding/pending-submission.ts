@@ -10,7 +10,11 @@ export interface ImageManifestEntry {
   length: number;
   sha256: string;
 }
+export type ExpectedRoute = { provider: string; model: string };
+
 export interface PendingSubmission extends CodingInput {
+  /** Kept with the delivery key across a lost acknowledgement and reload. */
+  expected_route?: ExpectedRoute;
   key: string;
   /** Present when the original image bytes live in the image store, not here. */
   image_manifest?: ImageManifestEntry[];
@@ -140,6 +144,11 @@ export function pendingSubmissionStore(
         !value.key ||
         typeof value.text !== "string" ||
         !value.text.trim() ||
+        (value.expected_route !== undefined &&
+          (typeof value.expected_route?.provider !== "string" ||
+            !value.expected_route.provider ||
+            typeof value.expected_route.model !== "string" ||
+            !value.expected_route.model)) ||
         (value.delivery !== undefined && value.delivery !== "queue" && value.delivery !== "steer") ||
         (value.skill_mentions !== undefined &&
           !Array.isArray(value.skill_mentions)) ||
@@ -156,6 +165,14 @@ export function pendingSubmissionStore(
       return {
         key: value.key,
         text: value.text,
+        ...(value.expected_route
+          ? {
+              expected_route: {
+                provider: value.expected_route.provider,
+                model: value.expected_route.model,
+              },
+            }
+          : {}),
         ...(value.delivery ? { delivery: value.delivery } : {}),
         ...(value.skill_mentions !== undefined
           ? { skill_mentions: value.skill_mentions }
@@ -173,7 +190,11 @@ export function pendingSubmissionStore(
     },
     async save(pending: PendingSubmission) {
       const bytes = pending.images;
-      const record = { key: pending.key, ...pendingInput(pending) };
+      const record = {
+        key: pending.key,
+        expected_route: pending.expected_route,
+        ...pendingInput(pending),
+      };
       let manifest: ImageManifestEntry[] | undefined;
       if (bytes?.length) {
         manifest = await imageManifest(bytes);

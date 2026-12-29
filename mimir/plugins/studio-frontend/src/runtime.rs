@@ -3,7 +3,7 @@
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
 use crate::{
-    admission::Overlap,
+    admission::{self, Overlap},
     control, projection,
     protocol::{self, Command, ConfigurationChange, Error, Mode, Request},
     public_entry::{ContentOwner, PublicEntries},
@@ -352,6 +352,8 @@ fn summary_event(event: Value) -> Value {
     json!({"subscription":"summaries","event":event})
 }
 struct Owner {
+    /// Shared by all Studio tabs, including reopens of the same native owner.
+    route: Rc<futures::lock::Mutex<()>>,
     content: Rc<ContentOwner>,
     session: Rc<api::Session>,
     retention: Retention,
@@ -771,6 +773,9 @@ impl Runtime {
             _ => unreachable!("only independent native waits are retained here"),
         };
         let connections = self.connections.clone();
+        let route = conversation
+            .map(|id| self.owner(id).map(|owner| owner.route.clone()))
+            .transpose()?;
         let attachment = conversation
             .map(|conversation| {
                 let session = self.session(conversation)?.clone();
@@ -782,13 +787,20 @@ impl Runtime {
             let result = async {
                 let session = attachment.as_ref().map(|(_, session)| session);
                 Ok(match command {
-                    Command::Configure { configuration, .. } => json!(
-                        session
-                            .unwrap()
-                            .configure(context, configuration.into())
-                            .await
-                            .map_err(native_error)?
-                    ),
+                    Command::Configure { configuration, .. } => {
+                        let session = session.unwrap();
+                        let _route = route.as_ref().unwrap().lock().await;
+                        if configuration.provider.is_some() || configuration.model.is_some() {
+                            let state = session.state(context).await.map_err(native_error)?;
+                            admission::check_change(&state, &configuration)?;
+                        }
+                        json!(
+                            session
+                                .configure(context, configuration.into())
+                                .await
+                                .map_err(native_error)?
+                        )
+                    }
                     Command::Models(_) => json!(
                         session
                             .unwrap()
@@ -1025,9 +1037,15 @@ impl Runtime {
                         .filter(|_| !replacing)
                         .map(|owner| owner.content.clone())
                         .unwrap_or_else(|| Rc::new(ContentOwner::new(conversation.clone())));
+                    let route = self
+                        .sessions
+                        .get(&conversation)
+                        .map(|owner| owner.route.clone())
+                        .unwrap_or_default();
                     self.sessions.insert(
                         conversation.clone(),
                         Owner {
+                            route,
                             content,
                             session,
                             retention: Retention::default(),
@@ -1312,6 +1330,7 @@ impl Runtime {
         };
         self.interrupt(&conversation);
         let session = self.session(&conversation)?.clone();
+        let route = self.owner(&conversation)?.route.clone();
         let peers: Vec<_> = self
             .sessions
             .iter()
@@ -1322,9 +1341,17 @@ impl Runtime {
         Ok(async move {
             let result = async {
                 // Keeps overlap checks and keyed admission ordered without blocking views or cancellation.
+                let _route = route.lock().await;
                 let _admission = admission.lock().await;
+                // A retry can recover a receipt even after the picker moved on.
+                if let Command::Prompt { submission_key, .. } = &command
+                    && let Some(request_id) = session.submitted_request(context, submission_key.clone())
+                        .await.map_err(native_error)?
+                {
+                    return Ok(json!({"conversation_id":conversation,"submission_key":submission_key,"request_id":request_id}));
+                }
+                let target = session.state(context).await.map_err(native_error)?;
                 let overlap = async {
-                    let target = session.state(context).await.map_err(native_error)?;
                     let mut overlap = Overlap::new(&target);
                     for peer in peers {
                         let Some(peer) = peer.upgrade() else { continue; };
@@ -1339,9 +1366,9 @@ impl Runtime {
                 };
                 match command {
                     Command::Overlap(_) => Ok(json!(overlap.await?)),
-                    Command::Prompt { submission_key, input, delivery, overlap_confirmed, .. } => {
-                        if !overlap_confirmed && session.submitted_request(context, submission_key.clone())
-                            .await.map_err(native_error)?.is_none() {
+                    Command::Prompt { submission_key, input, delivery, overlap_confirmed, expected_route, .. } => {
+                        admission::check_prompt(&target, expected_route.as_ref(), delivery)?;
+                        if !overlap_confirmed {
                             overlap.await?.check()?;
                         }
                         let key = Some(submission_key.clone());

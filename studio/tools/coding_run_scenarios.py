@@ -75,7 +75,9 @@ def run_scenarios(
         response = waiting.value
         assert response.status == 202, f"Prompt admission failed ({response.status})"
         body = response.request.post_data_json
-        assert set(body) == {"submission_key", "text"} and body["text"] == text
+        assert set(body) == {"submission_key", "text", "expected_route"} and body["text"] == text
+        assert set(body["expected_route"]) == {"provider", "model"}
+        assert all(body["expected_route"].values())
         ack = response.json()
         identifier = ack["request_id"]
         assert (

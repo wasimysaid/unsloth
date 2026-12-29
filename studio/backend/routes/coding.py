@@ -190,7 +190,16 @@ class PromptImage(BaseModel):
     data: str = Field(min_length = 1, max_length = ((MAX_IMAGE_BYTES + 2) // 3) * 4)
 
 
+class ExpectedRoute(BaseModel):
+    """Admission precondition only. The controller owns model selection."""
+
+    model_config = ConfigDict(extra = "forbid")
+    provider: str = Field(min_length = 1, max_length = 1024)
+    model: str = Field(min_length = 1, max_length = 1024)
+
+
 class PromptSubmission(BaseModel):
+    expected_route: ExpectedRoute | None = None
     model_config = ConfigDict(extra = "forbid")
     submission_key: str = Field(min_length = 1, max_length = 128)
     delivery: Literal["start", "queue", "steer"] = "start"

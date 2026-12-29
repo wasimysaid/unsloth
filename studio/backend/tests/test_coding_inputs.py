@@ -104,6 +104,7 @@ async def test_rich_input_crosses_transport_without_rewriting_exact_key_ranges_o
     app.state.coding_runtime = Runtime()
     payload = {
         "submission_key": "same-key",
+        "expected_route": {"provider": "studio-local", "model": "exact-Q8"},
         "text": "😀 @plugin:alpha:review inspect",
         "skill_mentions": [
             {
@@ -147,6 +148,9 @@ async def test_rich_input_crosses_transport_without_rewriting_exact_key_ranges_o
     "extra",
     [
         {"delivery": "unsupported"},
+        {"expected_route": {"provider": "studio-local"}},
+        {"expected_route": {"provider": "studio-local", "model": "", "reasoning": "high"}},
+        {"expected_route": {"provider": "studio-local", "model": "exact-Q8", "base_url": "x"}},
         {"images": [{"mime_type": "image/svg+xml", "data": PNG}]},
         {"images": [{"mime_type": "image/png", "data": "https://host/image.png"}]},
         {

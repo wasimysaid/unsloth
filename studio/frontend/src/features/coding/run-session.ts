@@ -1148,10 +1148,14 @@ export function createCodingRun(
         studioConnectionBlockedReason(current?.provider, options.disabledProviders?.());
     };
     const connectionBlocked = blockedRoute();
-    if (connectionBlocked) {
-      update({ error: connectionBlocked, rejectedSubmission: input });
+    if (connectionBlocked || !route?.provider || !route.model) {
+      update({
+        error: connectionBlocked || "Choose a model before sending.",
+        ...(state.uncertainSubmission ? {} : { rejectedSubmission: input }),
+      });
       return false;
     }
+    const expectedRoute = { provider: route.provider, model: route.model };
     // Image persistence is asynchronous: hold the send gate meanwhile, and
     // deliver only through the same view lifetime that admitted this send.
     const lifetime = { attachment, incarnation };
@@ -1189,7 +1193,19 @@ export function createCodingRun(
         throw new Error(
           "Studio is still checking an earlier message. Wait for it before sending another.",
         );
-      await pendingStore.save({ key, ...input }); // Complete input durable BEFORE HTTP.
+      const original = state.uncertainSubmission ?? existing;
+      if (
+        original &&
+        (original.expected_route?.provider !== expectedRoute.provider ||
+          original.expected_route.model !== expectedRoute.model)
+      ) {
+        update({
+          submitting: false,
+          error: "The original model could not be confirmed. Check the conversation and restore its model before retrying.",
+        });
+        return false;
+      }
+      await pendingStore.save({ key, ...input, expected_route: expectedRoute }); // Complete input durable BEFORE HTTP.
     } catch (reason) {
       // The shipped composer clears its text before onNew. Keep this known-unsent
       // draft separately from uncertain delivery and native transcript rows.
@@ -1239,13 +1255,13 @@ export function createCodingRun(
     update({
       submitting: true,
       error: null,
-      uncertainSubmission: { key, ...input },
+      uncertainSubmission: { key, ...input, expected_route: expectedRoute },
       rejectedSubmission: null,
       acceptedSubmissionKey: undefined,
     });
     try {
       const { text, ...extras } = input;
-      const result = await api.submit(id, key, text, extras, overlapConfirmed);
+      const result = await api.submit(id, key, text, extras, overlapConfirmed, expectedRoute);
       if (
         result.conversation_id !== id ||
         result.submission_key !== key ||

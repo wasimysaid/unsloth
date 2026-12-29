@@ -199,7 +199,7 @@ def run_picker_scenarios(page, context, base, provider, first, report, scenario,
         "Upstream picker retains native identities, API search, keyboard effort, default reset and narrow layout",
     )
 
-    def submit(text):
+    def submit(text, expected_provider):
         composer.fill(text)
         expect(send).to_be_enabled(timeout = 60000)
         with page.expect_response(
@@ -212,10 +212,8 @@ def run_picker_scenarios(page, context, base, provider, first, report, scenario,
         response = waiting.value
         assert response.status == 202, f"Native prompt admission failed ({response.status})"
         body = response.request.post_data_json
-        assert set(body) == {
-            "submission_key",
-            "text",
-        }, "Model configuration was snapshotted into a prompt"
+        assert set(body) == {"submission_key", "text", "expected_route"}
+        assert body["expected_route"] == {"provider": expected_provider, "model": PICKER_MODEL}
         ack = response.json()
         assert (
             ack["conversation_id"] == conversation
@@ -235,7 +233,9 @@ def run_picker_scenarios(page, context, base, provider, first, report, scenario,
         expect(status).to_have_text("Completed", timeout = 60000)
         expect(page.get_by_test_id("coding-transcript")).to_contain_text(marker, timeout = 60000)
 
-    first_request = submit("ACCEPTANCE_PICKER_ACTIVE: execute only the explicit fixture tool")
+    first_request = submit(
+        "ACCEPTANCE_PICKER_ACTIVE: execute only the explicit fixture tool", PICKER_PROVIDER_A
+    )
     request = provider.request()
     assert_provider_selection(request, PICKER_API_A, "high")
     expect(status).to_contain_text(re.compile("running", re.I), timeout = 60000)
@@ -282,7 +282,9 @@ def run_picker_scenarios(page, context, base, provider, first, report, scenario,
     )
     continuation.text("PICKER_FIRST_COMPLETE")
     settled("PICKER_FIRST_COMPLETE")
-    second_request = submit("ACCEPTANCE_PICKER_NEXT: respond to the fixture only")
+    second_request = submit(
+        "ACCEPTANCE_PICKER_NEXT: respond to the fixture only", PICKER_PROVIDER_B
+    )
     request = provider.request()
     assert_provider_selection(request, PICKER_API_B, "minimal")
     facts["provider_calls"].append(
@@ -294,7 +296,7 @@ def run_picker_scenarios(page, context, base, provider, first, report, scenario,
     snapshot(page, "picker-next-boundary-complete")
     scenario(
         "A4-picker-running-versus-next",
-        "Held real native provider call remains A/high while the rendered picker changes the native next configuration (configure reply and trigger) to B/minimal; real shell continuation retains A/high; next admitted request uses B wire model/minimal; prompts contain no model snapshot",
+        "Held real native provider call remains A/high while the rendered picker changes the native next configuration (configure reply and trigger) to B/minimal; real shell continuation retains A/high; next admitted request uses B wire model/minimal; prompts carry only the expected route as a model precondition",
     )
     evidence["status"] = "passed"
     report["limitations"].append(

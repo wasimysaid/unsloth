@@ -486,10 +486,13 @@ test("effective skills and rich prompt inputs use authenticated exact-ID transpo
     "same-key",
     "@plugin:alpha:review",
     extras,
+    false,
+    { provider: "studio-local", model: "exact-Q4" },
   );
   assert.deepEqual(JSON.parse(String(c.requests[1].init?.body)), {
     submission_key: "same-key",
     text: "@plugin:alpha:review",
+    expected_route: { provider: "studio-local", model: "exact-Q4" },
     ...extras,
   });
   assert.deepEqual(c.requests[1].options, { retryNetworkErrors: false });

@@ -91,8 +91,8 @@ All `/api/coding` routes use established Studio auth, including IDs and fetch SS
 - `GET /conversations/{id}/overlap` reads native canonical-folder overlap against
   other retained, busy owners; it never opens an owner or changes project identity.
 - `POST /conversations/{id}/prompts` accepts `{submission_key,text}` plus optional
-  `skill_mentions`, `subagent_mentions`, `file_mentions`, `images` and
-  `overlap_confirmed`, and returns native
+  `skill_mentions`, `subagent_mentions`, `file_mentions`, `images`,
+  `overlap_confirmed`, and `expected_route`. It returns native
   conversation/submission/request identities. Confirmation defaults to false;
   the host refuses newly overlapping work before native admission with a structured
   `overlap_required` warning. Transport retries are disabled.
@@ -820,8 +820,19 @@ exist. Switching models sends only the identity patch and lets Mimir reset effor
 to its native default; there is no per-model remembered effort.
 
 `POST /conversations/{id}/configuration` accepts only `{provider?,model?,reasoning?}`.
-It is separate from prompts, which still carry only submission key/text. Native
-ordered state exposes next `configuration` and separate `running_configuration`.
+Studio sends `expected_route: {provider, model}` with the prompt and keeps it
+with the delivery key for retries. This is a precondition. Only configuration
+selects a model. A stale tab cannot use a different model for a new prompt.
+A duplicate key recovers its native receipt without running again.
+
+Native ordered state exposes next `configuration` and separate `running_configuration`.
+The Studio frontend plugin serializes admission and model selection across tabs
+of the same conversation. It refuses to switch models while a message is queued
+or starting. Once the running turn has its model and no other message waits,
+the picker can select the next one. Steering requires the running and selected
+models to match, since a steer can also become a follow-up. The guard covers
+the Studio plugin. Trusted third-party controllers with direct session control
+manage their own admission policy.
 The browser never rewrites active work or installs a potentially stale HTTP reply
 as newer view state. Definite native refusal retains the selection; an uncertain
 configuration response is not retried and requires authoritative reconstruction

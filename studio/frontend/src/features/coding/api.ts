@@ -507,7 +507,7 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
       { method: "POST", headers: { ...generationHeaders } },
     );
   },
-  async submit(id, submissionKey, text, extras, overlapConfirmed = false) {
+  async submit(id, submissionKey, text, extras, overlapConfirmed = false, expectedRoute) {
     const response = await codingRequest(
       `/conversations/${encodeURIComponent(id)}/prompts`,
       {
@@ -517,6 +517,7 @@ export function createCodingRunApi(openingGeneration: number): RunApi {
           submission_key: submissionKey,
           text,
           ...extras,
+          expected_route: expectedRoute,
           ...(overlapConfirmed ? { overlap_confirmed: true } : {}),
         }),
       },

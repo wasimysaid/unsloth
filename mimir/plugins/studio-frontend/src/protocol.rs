@@ -135,6 +135,7 @@ pub enum Command {
         conversation_id: String,
         submission_key: String,
         input: mimir_plugin_sdk::raw::input::Input,
+        expected_route: Option<ExpectedRoute>,
         delivery: PromptDelivery,
         overlap_confirmed: bool,
     },
@@ -329,7 +330,15 @@ pub enum PromptDelivery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ExpectedRoute {
+    pub provider: String,
+    pub model: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Prompt {
+    expected_route: Option<ExpectedRoute>,
     #[serde(default)]
     delivery: PromptDelivery,
     conversation_id: String,
@@ -625,6 +634,10 @@ fn prompt(params: Value) -> Result<Command, Error> {
     let params: Prompt = decode(params)?;
     bounded(&params.conversation_id, MAX_ID)?;
     bounded(&params.submission_key, MAX_ID)?;
+    if let Some(route) = &params.expected_route {
+        bounded(&route.provider, 1024)?;
+        bounded(&route.model, 1024)?;
+    }
     bounded(&params.text, 64 * 1024)?;
     if params.text.trim().is_empty() {
         return Err(Error::invalid());
@@ -640,6 +653,7 @@ fn prompt(params: Value) -> Result<Command, Error> {
         submission_key: params.submission_key,
         overlap_confirmed: params.overlap_confirmed,
         delivery: params.delivery,
+        expected_route: params.expected_route,
         input: crate::inputs::native_input(
             params.text,
             params.skill_mentions,
@@ -1330,6 +1344,28 @@ mod tests {
         }
     }
     #[test]
+    fn prompt_route_accepts_only_an_exact_provider_model_pair() {
+        let request = |route: Value| {
+            prompt(json!({
+                "conversation_id":"c","submission_key":"k","text":"draft","expected_route":route
+            }))
+        };
+        assert!(
+            matches!(request(json!({"provider":"studio-local","model":"exact-Q4"})),
+            Ok(Command::Prompt { expected_route: Some(route), .. })
+            if route.provider == "studio-local" && route.model == "exact-Q4")
+        );
+        for invalid in [
+            json!({"model":"m"}),
+            json!({"provider":"p","model":""}),
+            json!({"provider":"p","model":"x".repeat(1025)}),
+            json!({"provider":"p","model":"m","reasoning":"high"}),
+        ] {
+            assert!(request(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn prompt_delivery_reuses_keyed_rich_admission() {
         for (wire, expected) in [
             ("start", PromptDelivery::Start),
@@ -1446,7 +1482,9 @@ mod tests {
                 input,
                 overlap_confirmed,
                 delivery,
+                expected_route,
             } => {
+                assert!(expected_route.is_none());
                 assert!(matches!(delivery, PromptDelivery::Start));
                 assert!(!overlap_confirmed);
                 assert_eq!(conversation_id, expected);

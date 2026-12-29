@@ -2040,6 +2040,7 @@ test("delivery identity is durable before HTTP and survives reload without autom
     assert.deepEqual(JSON.parse(record), {
       version: 2,
       conversation_id: "conversation",
+      expected_route: { provider: "external", model: "model" },
       key,
       text,
     });
@@ -2052,6 +2053,7 @@ test("delivery identity is durable before HTTP and survives reload without autom
     storage: () => h.storage,
   });
   assert.deepEqual(reopened.getSnapshot().uncertainSubmission, {
+    expected_route: { provider: "external", model: "model" },
     key: "key",
     text: "Run only once",
   });
@@ -2921,6 +2923,7 @@ test("stale-generation rejection of same-key retry requires reopen without erasi
   assert.equal(h.run.getSnapshot().connection, "disconnected");
   assert.equal(h.run.getSnapshot().reopenRequired, true);
   assert.deepEqual(h.run.getSnapshot().uncertainSubmission, {
+    expected_route: { provider: "external", model: "model" },
     key: "key",
     text: "Original work",
   });
@@ -3186,6 +3189,7 @@ test("rich overlap confirmation and uncertain retry retain one exact input snaps
   h.setSubmitError(new Error("lost acknowledgement"));
   await h.run.continueOverlap();
   assert.deepEqual(h.run.getSnapshot().uncertainSubmission, {
+    expected_route: { provider: "external", model: "model" },
     key: "key",
     ...input,
   });
@@ -3677,4 +3681,29 @@ test("a local image stays unsent when the route changes during its durable write
   assert.equal(h.storage.getItem(storageName), null);
   assert.deepEqual(h.run.getSnapshot().rejectedSubmission, input);
   h.run.detach();
+});
+
+test("a lost acknowledgement keeps its expected local route across reload and explicit retry", async () => {
+  const local = native();
+  local.configuration.provider = "studio-local";
+  const first = harness();
+  await first.start(local);
+  let submittedRoute: Parameters<RunApi["submit"]>[5];
+  first.api.submit = async (_id, _key, _text, _extras, _confirmed, route) => {
+    submittedRoute = route;
+    throw new Error("lost reply");
+  };
+  await first.run.send("private draft");
+  assert.deepEqual(submittedRoute, { provider: "studio-local", model: "model" });
+  first.run.detach();
+
+  const reopened = harness(first.storage);
+  await reopened.start(native());
+  assert.equal(await reopened.run.retrySubmission(), false);
+  assert.deepEqual(reopened.submissions, []);
+  assert.equal(reopened.run.getSnapshot().uncertainSubmission?.expected_route?.provider, "studio-local");
+  await reopened.event({ type: "state", state: local });
+  assert.equal(await reopened.run.retrySubmission(), true);
+  assert.deepEqual(reopened.submissions, [{ id: "conversation", key: "key", text: "private draft" }]);
+  reopened.run.detach();
 });
