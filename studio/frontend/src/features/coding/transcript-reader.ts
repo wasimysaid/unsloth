@@ -318,7 +318,12 @@ export function createTranscriptReader(
     attributes: true,
     attributeFilter: ["open"],
   });
-  const sizes = new ResizeObserver(schedule);
+  // Folds and arrivals resize after animation callbacks. Pin the live tail
+  // before paint, but keep reading-anchor work batched with other mutations.
+  const sizes = new ResizeObserver(() => {
+    if (following) restore();
+    else schedule();
+  });
   sizes.observe(content);
   sizes.observe(viewport);
   capture();

@@ -162,6 +162,7 @@ test("a thumb released at the live bottom resumes following without taking focus
   let rows: Box[] = [];
   const listeners = new Map<string, (event: unknown) => void>();
   const frames: FrameRequestCallback[] = [];
+  let resize!: () => void;
   class Box {
     isConnected = true;
     clientHeight = 500;
@@ -234,6 +235,9 @@ test("a thumb released at the live bottom resumes following without taking focus
       disconnect() {}
     },
     ResizeObserver: class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
       observe() {}
       disconnect() {}
     },
@@ -289,6 +293,23 @@ test("a thumb released at the live bottom resumes following without taking focus
     viewport.scrollHeight = 3200;
     for (const frame of frames.splice(0)) frame(0);
     assert.equal(viewport.scrollTop, 2700, "the next reply chunk is followed");
+
+    // A tool row starts growing while reasoning folds. ResizeObserver runs
+    // after animation callbacks, so deferring to the next frame loses a paint.
+    viewport.scrollHeight += 11;
+    resize();
+    assert.equal(
+      viewport.scrollHeight - viewport.scrollTop,
+      viewport.clientHeight,
+      "follow the resize before paint",
+    );
+    send("pointerdown");
+    viewport.scrollTop -= 12;
+    send("scroll");
+    const readingTop = viewport.scrollTop;
+    viewport.scrollHeight += 11;
+    resize();
+    assert.equal(viewport.scrollTop, readingTop, "leave a reader scrolling up alone");
     assert.equal(documentState.activeElement, composer);
   } finally {
     reader?.dispose();
