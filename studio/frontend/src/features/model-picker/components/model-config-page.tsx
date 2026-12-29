@@ -3289,6 +3289,7 @@ function ModelConfigEditor({
     loadedNpuContextFit: npuContextFit,
     maxContextLength: loadedMaxContextLength,
     activePresetSource,
+    freeMemoryStale,
   } = useResidentEditorRuntime();
   const isActiveModel = loadedConfig != null;
   const pleTable = target.meta.isStrataPle;
@@ -4967,11 +4968,11 @@ function ModelConfigEditor({
             gpuCapacityGb={memoryGpuCapacityGb}
             totalCapacityGb={memoryTotalCapacityGb}
             systemRamCapacityGb={inferenceGpu.systemRamTotalGb}
-            freeGpuCapacityGb={memoryFreeGpuCapacityGb}
-            freeGpuCapacityKnown={memoryFreeGpuCapacityKnown}
+            freeGpuCapacityGb={freeMemoryStale ? 0 : memoryFreeGpuCapacityGb}
+            freeGpuCapacityKnown={!freeMemoryStale && memoryFreeGpuCapacityKnown}
             freeGpuReserveDeficitGb={memoryFreeGpuReserveDeficitGb}
-            usableSystemRamGb={memoryUsableSystemRamGb}
-            usableSystemRamKnown={inferenceGpu.systemRamAvailableKnown}
+            usableSystemRamGb={freeMemoryStale ? 0 : memoryUsableSystemRamGb}
+            usableSystemRamKnown={!freeMemoryStale && inferenceGpu.systemRamAvailableKnown}
             systemRamReserveDeficitGb={memorySystemRamReserveDeficitGb}
             isUnifiedMemory={isAppleUnifiedMemory}
             singleMemoryPool={singleMemoryPool}

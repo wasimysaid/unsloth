@@ -132,7 +132,12 @@ function mount(inventoryVersion = 0, local: LocalStub = { models: [], residency:
         ComposerModelPickerContext: { Provider: "provider" },
       },
       "@/components/ui/button": { Button: "button" },
-      "@/hooks/use-system": { fetchSystemInfo: async (options: unknown) => { memoryReads.push(options); } },
+      "@/hooks/use-system": {
+        fetchSystemInfo: async (options: unknown) => {
+          memoryReads.push(options);
+          return { memory_refreshed: true };
+        },
+      },
       "./inline-feedback": { InlineFeedback: "feedback" },
       "lucide-react": { RefreshCw: "icon", CircleAlert: "alert-icon", X: "x-icon" },
       "./run-settings-state": {
@@ -596,13 +601,17 @@ test("Run settings checks free memory after an unload without polling a hidden p
   assert.deepEqual(view.memoryReads, [], "the resident estimate already reads memory");
   local.residency.state = "unloaded";
   update(); update();
+  assert.equal(view.render(props).source.resident?.freeMemoryStale, true);
   assert.deepEqual(view.memoryReads, [{ refreshMemory: true }]);
+  await tick();
+  assert.equal(view.render(props).source.resident?.freeMemoryStale, false);
   view.setSettings(false); update();
   local.residency.state = "loaded"; update();
   local.residency.state = "unloaded"; update();
   assert.equal(view.memoryReads.length, 1);
   view.setSettings(true); update();
   assert.equal(view.memoryReads.length, 2);
+  assert.equal(view.render(props).source.resident?.freeMemoryStale, true);
   cleanup();
 });
 const localMeta = { source: "hub" as const, isLora: false, isDownloaded: true, ggufVariant: "Q8" };

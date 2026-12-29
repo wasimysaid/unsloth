@@ -247,11 +247,22 @@ export function CodingModelSelector({
     local.residency.state === "loaded";
   // The resident estimate probes free memory while loaded. After Eject the
   // shared GPU cache can still count that model against the next load.
-  const estimatingUnloaded = settingsOpen && Boolean(localChoice) &&
-    local.residency.state === "unloaded" && !localLoading && !local.unloading;
+  const estimatingUnloaded =
+    settingsOpen && Boolean(localChoice) && local.residency.state === "unloaded" &&
+    !localLoading && !local.unloading;
+  const [memoryRefreshed, setMemoryRefreshed] = useState(false);
   useEffect(() => {
-    if (estimatingUnloaded) void fetchSystemInfo({ refreshMemory: true });
+    if (!estimatingUnloaded) {
+      setMemoryRefreshed(false);
+      return;
+    }
+    let active = true;
+    void fetchSystemInfo({ refreshMemory: true }).then((info) => {
+      if (active && info?.memory_refreshed) setMemoryRefreshed(true);
+    });
+    return () => { active = false; };
   }, [estimatingUnloaded]);
+  const freeMemoryStale = estimatingUnloaded && !memoryRefreshed;
   // Session configuration can survive an unload; the picker follows residency.
   const pickerSelected =
     configuration?.provider === "studio-local" && !localLoaded && !localLoading
@@ -512,8 +523,9 @@ export function CodingModelSelector({
     () => ({
       status: local.status,
       loading: local.residency.state === "loading",
+      freeMemoryStale,
     }),
-    [local.status, local.residency.state],
+    [local.status, local.residency.state, freeMemoryStale],
   );
   const source: ComposerModelPickerSource = {
     feedback,

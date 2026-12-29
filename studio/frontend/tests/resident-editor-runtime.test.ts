@@ -174,9 +174,16 @@ test("Coding loading disables resident estimates independently of Chat loading",
   assert.equal(runtime.residentEstimateSettings, null);
 });
 
+test("a memory refresh invalidates the available bytes without locking model controls", () => {
+  const runtime = renderSnapshot({ status: null, loading: false, freeMemoryStale: true });
+  assert.equal(runtime.freeMemoryStale, true);
+  assert.equal(runtime.modelLoading, false);
+});
+
 test("New Chat keeps its existing runtime when no resident source is supplied", () => {
   conflictingChat();
   const runtime = renderSnapshot();
+  assert.equal(runtime.freeMemoryStale, false);
   assert.deepEqual(runtime.loadedPlacement, chat.loadedPlacement);
   assert.equal(runtime.defaultChatTemplate, "chat template");
   assert.equal(runtime.maxContextLength, 8192);

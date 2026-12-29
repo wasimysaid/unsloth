@@ -16,6 +16,7 @@ import { selectResidentEstimateSettings } from "./resident-memory-request";
 export interface ResidentEditorSnapshot {
   status: InferenceStatusResponse | null;
   loading: boolean;
+  freeMemoryStale?: boolean;
 }
 
 export const ResidentEditorContext = createContext<
@@ -177,6 +178,7 @@ export function useResidentEditorRuntime() {
       residentEditorRuntime(snapshot ?? { status: null, loading: false });
     return {
       ...runtime,
+      freeMemoryStale: snapshot?.freeMemoryStale ?? false,
       residentEstimateSettings: selectResidentEstimateSettings(runtime),
     };
   }, [chat, snapshot]);
