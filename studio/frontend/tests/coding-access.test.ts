@@ -100,6 +100,40 @@ test("the shell checks only the account and discards stale grants at session bou
   }
 });
 
+test("warm setup is rechecked promptly and a cold start backs off until unmounted", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let checks = 0;
+  const maintenance = createRuntimeMaintenance({
+    readStatus: async () => {
+      checks++;
+      return { state: "not_started", generation: 1, cleanup: null, setup: { state: "checking" } };
+    },
+    restart: async () => { throw new Error("inspection must never restart Code"); },
+  });
+  const stop = maintenance.poll({ ready: false });
+  t.mock.timers.tick(250);
+  await settled();
+  assert.equal(checks, 1);
+  t.mock.timers.tick(400);
+  await settled();
+  assert.equal(checks, 2);
+  t.mock.timers.tick(500);
+  await settled();
+  assert.equal(checks, 2, "slow installers do not need rapid polling");
+  stop();
+  const mounted = maintenance.poll({ ready: true });
+  t.mock.timers.tick(2999);
+  await settled();
+  assert.equal(checks, 2);
+  t.mock.timers.tick(1);
+  await settled();
+  assert.equal(checks, 3);
+  mounted();
+  t.mock.timers.tick(6000);
+  await settled();
+  assert.equal(checks, 3);
+});
+
 test("only explicit setup readiness admits the workspace and leaving closes it", async () => {
   let setup: CodingRuntimeStatus["setup"];
   let phase: CodingRuntimeStatus["state"] = "not_started";

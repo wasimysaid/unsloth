@@ -46,8 +46,7 @@ export function CodingEntry() {
   const checking = checkingSetup(status);
   useEffect(() => {
     if (!ready && !checking) return;
-    const timer = setInterval(() => void maintenance.refresh(), 3000);
-    return () => clearInterval(timer);
+    return maintenance.poll({ ready });
   }, [ready, checking]);
 
   const pending = !status && !statusError;

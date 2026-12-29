@@ -79,6 +79,18 @@ export function createRuntimeMaintenance(api: CodingRuntimeApi) {
   }
   return {
     getSnapshot: () => state,
+    poll({ ready }: { ready: boolean }) {
+      // A warm start can finish just after the initial status response.
+      // A first install can take minutes. Keep normal polling at three seconds.
+      let delay = ready ? 3000 : 200;
+      const tick = () => {
+        delay = Math.min(delay * 2, 3000);
+        timer = setTimeout(tick, delay);
+        void refresh();
+      };
+      let timer = setTimeout(tick, delay);
+      return () => clearTimeout(timer);
+    },
     getGitGeneration() {
       const { status, restarting, restartUncertainty } = state;
       if (restarting || restartUncertainty || status?.setup?.state !== "ready")
