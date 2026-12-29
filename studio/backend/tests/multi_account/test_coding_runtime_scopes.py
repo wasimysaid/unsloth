@@ -14,12 +14,13 @@ from utils.account_context import arun_as, as_api_caller, current_account_id, ru
 @pytest.mark.asyncio
 async def test_live_connections_follow_the_account_and_auth_method(accounts, monkeypatch):
     app = FastAPI()
-    alice = replace(accounts["alice"], credential_gen = "first")
-    bob = replace(accounts["bob"], credential_gen = "second")
-    runtime = run_as(alice, runtime_for, app)
-    assert runtime is not run_as(as_api_caller(alice), runtime_for, app)
-    assert runtime is not run_as(bob, runtime_for, app)
-    assert runtime is run_as(alice, runtime_for, app)
+    owner = replace(accounts["unsloth"], credential_gen = "first")
+    runtime = run_as(owner, runtime_for, app)
+    for other in (accounts["alice"], accounts["bob"], as_api_caller(owner)):
+        with pytest.raises(CodingRuntimeError) as denied:
+            run_as(other, runtime_for, app)
+        assert denied.value.code == "denied"
+    assert runtime is run_as(owner, runtime_for, app)
     runtime.process = SimpleNamespace(returncode = None)
     runtime._request = AsyncMock(return_value = {})
     runtime._connection_origin = "http://127.0.0.1:8902"
@@ -30,14 +31,14 @@ async def test_live_connections_follow_the_account_and_auth_method(accounts, mon
             {"name": current_account_id(), "token": token},
         ],
     )
-    await arun_as(alice, runtime._sync_connections(0))
+    await arun_as(owner, runtime._sync_connections(0))
     first = runtime._request.call_args.args[1]["providers"][0]
-    assert first["name"] == alice.account_id
-    assert connection_account_for(app, first["token"]) is alice
-    await arun_as(alice, runtime._sync_connections(0))
+    assert first["name"] == owner.account_id
+    assert connection_account_for(app, first["token"]) is owner
+    await arun_as(owner, runtime._sync_connections(0))
     assert runtime._request.await_count == 1
 
-    renewed = replace(alice, credential_gen = "reset")
+    renewed = replace(owner, credential_gen = "reset")
     await arun_as(renewed, runtime._sync_connections(0))
     second = runtime._request.call_args.args[1]["providers"][0]
     assert connection_account_for(app, first["token"]) is None
@@ -48,7 +49,7 @@ async def test_live_connections_follow_the_account_and_auth_method(accounts, mon
 
 @pytest.mark.asyncio
 async def test_unconfirmed_sync_is_retried_even_if_connection_was_removed(accounts, monkeypatch):
-    account = replace(accounts["alice"], credential_gen = "generation")
+    account = replace(accounts["unsloth"], credential_gen = "generation")
     runtime = run_as(account, runtime_for, FastAPI())
     snapshots = iter(([{"name": "ephemeral"}], []))
     monkeypatch.setattr(coding_connections, "provider_snapshot", lambda *_: next(snapshots))
@@ -64,7 +65,7 @@ async def test_unconfirmed_sync_is_retried_even_if_connection_was_removed(accoun
 async def test_subscription_registration_respects_installed_plugin_format_support(
     accounts, monkeypatch, supports_responses
 ):
-    account = replace(accounts["alice"], credential_gen = "first")
+    account = replace(accounts["unsloth"], credential_gen = "first")
     runtime = run_as(account, runtime_for, FastAPI())
     rows = [{"id": "ordinary"}, {"id": "subscription", "api_format": "responses"}]
     monkeypatch.setattr(coding_connections, "provider_snapshot", lambda *_: rows)
@@ -119,7 +120,6 @@ async def test_managed_login_changes_cannot_grant_host_runtime_access(accounts, 
             await client.get("/api/coding/conversations/saved/overlap", headers = current)
         ).status_code == 403
     assert not hasattr(app.state, "coding_runtime")
-    assert not getattr(app.state, "coding_account_runtimes", {})
 
 
 @pytest.mark.asyncio

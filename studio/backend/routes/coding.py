@@ -25,7 +25,7 @@ from auth import storage as auth_storage
 from auth.authentication import current_session_id, get_current_credential
 from core import coding_chats
 from core.coding_command_policy import allowlists, classify, set_allowed
-from core.coding_runtime import VIEW_BUFFER_BYTES, CodingRuntimeError, active_runtimes, runtime_for
+from core.coding_runtime import VIEW_BUFFER_BYTES, CodingRuntimeError, runtime_for
 from core.coding_terminals import served_url
 from core.coding_worktree import worktree_project
 from loggers import get_logger
@@ -598,12 +598,18 @@ class LocalPreparation(LocalOperationIdentity):
     api_model: str = Field(min_length = 1, max_length = 32768)
 
 
-def _local_serving(request: Request, incarnation: str | None = None):
+def _local_serving(
+    request: Request,
+    incarnation: str | None = None,
+    *,
+    cleanup: bool = False,
+):
     import secrets
 
     header = request.headers.get("authorization", "")
     token = header[7:] if header.lower().startswith("bearer ") else ""
-    for runtime in active_runtimes(request.app):
+    runtime = getattr(request.app.state, "coding_runtime", None)
+    if runtime is not None and (cleanup or not getattr(runtime, "_closing", False)):
         serving = runtime.local_serving
         if (
             serving is not None
@@ -704,12 +710,12 @@ async def acquire_local_model(body: LocalPreparation, request: Request):
 
 @_local_models.post("/local-models/inspect")
 async def inspect_local_model(body: LocalOperationIdentity, request: Request):
-    return _local_serving(request, body.incarnation).inspect(body.operation_id)
+    return _local_serving(request, body.incarnation, cleanup = True).inspect(body.operation_id)
 
 
 @_local_models.post("/local-models/release")
 async def release_local_model(body: LocalOperationIdentity, request: Request):
-    serving = _local_serving(request, body.incarnation)
+    serving = _local_serving(request, body.incarnation, cleanup = True)
     try:
         return await serving.release(body.operation_id)
     except CodingRuntimeError as exc:

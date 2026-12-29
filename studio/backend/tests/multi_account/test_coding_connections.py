@@ -315,66 +315,27 @@ def test_disconnect_stops_a_waiting_upstream_before_any_headers(accounts):
     asyncio.run(check())
 
 
-def test_account_deactivation_and_deletion_close_only_its_hosted_runtimes(accounts):
+def test_managed_account_changes_leave_owner_work_alone(accounts):
     from routes import accounts as account_routes
     from state import active_generations
     from .support import bearer
 
-    alice, bob = accounts["alice"], accounts["bob"]
     app = FastAPI()
     app.include_router(account_routes.router, prefix = "/accounts")
-    alice_ui = run_as(alice, coding_runtime.runtime_for, app)
-    alice_api = run_as(as_api_caller(alice), coding_runtime.runtime_for, app)
-    bob_ui = run_as(bob, coding_runtime.runtime_for, app)
+    owner = run_as(_login(accounts["unsloth"]), coding_runtime.runtime_for, app)
+    epoch = owner.observation_epoch
     with TestClient(app) as client:
         headers = bearer("unsloth")
-        response = client.patch(
-            f"/accounts/{alice.account_id}", headers = headers, json = {"is_active": False}
-        )
-        assert response.status_code == 200, response.text
-        assert alice_ui.status()["state"] == alice_api.status()["state"] == "stopped"
-        assert list(coding_runtime.active_runtimes(app)) == [bob_ui]
-        assert active_generations.fenced(alice.account_id)
-
-        response = client.patch(
-            f"/accounts/{alice.account_id}", headers = headers, json = {"is_active": True}
-        )
-        assert response.status_code == 200, response.text
-        reopened = run_as(alice, coding_runtime.runtime_for, app)
-        assert reopened is not alice_ui
-        response = client.delete(f"/accounts/{alice.account_id}", headers = headers)
-        assert response.status_code == 204, response.text
-        assert reopened.status()["state"] == "stopped"
-        assert list(coding_runtime.active_runtimes(app)) == [bob_ui]
-
-
-def test_unconfirmed_coding_drain_preserves_disabled_account_for_retry(accounts, monkeypatch):
-    from routes import accounts as account_routes
-    from state import active_generations
-    from .support import bearer
-
-    alice = accounts["alice"]
-    app = FastAPI()
-    app.include_router(account_routes.router, prefix = "/accounts")
-    runtime = run_as(alice, coding_runtime.runtime_for, app)
-    attempts = []
-
-    async def close():
-        assert storage.get_user_record("alice")["is_active"] == 0
-        assert active_generations.fenced(alice.account_id)
-        attempts.append(None)
-        runtime._cleanup_failed = len(attempts) < 3
-
-    monkeypatch.setattr(runtime, "close", close)
-    with TestClient(app) as client:
-        headers = bearer("unsloth")
+        alice = accounts["alice"]
         url = f"/accounts/{alice.account_id}"
-        assert client.delete(url, headers = headers).status_code == 409
-        assert storage.get_user_record("alice")["account_id"] == alice.account_id
-        assert client.patch(url, headers = headers, json = {"is_active": True}).status_code == 409
+        for enabled in (False, True):
+            response = client.patch(url, headers = headers, json = {"is_active": enabled})
+            assert response.status_code == 200, response.text
+            assert active_generations.fenced(alice.account_id) is not enabled
+            assert app.state.coding_runtime is owner and not owner._closing
         assert client.delete(url, headers = headers).status_code == 204
-        assert storage.get_user_record("alice") is None
-        assert not list(coding_runtime.active_runtimes(app))
+        assert app.state.coding_runtime is owner and not owner._closing
+        assert owner.observation_epoch == epoch
 
 
 def test_chatgpt_settings_selection_tracks_plan_and_login_without_sharing_oauth(accounts):

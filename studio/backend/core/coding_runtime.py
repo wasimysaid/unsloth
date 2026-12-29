@@ -1289,66 +1289,34 @@ def runtime_for(app) -> CodingRuntime:
     account = current_account()
     if active_generations.fenced(account.account_id):
         raise CodingRuntimeError("denied", "This Studio account is disabled.")
-    if account.account_id == OWNER_ACCOUNT_ID and not account.via_api_key:
-        runtime = getattr(app.state, "coding_runtime", None)
-        if runtime is None:
-            runtime = app.state.coding_runtime = CodingRuntime()
-        return runtime
-    runtimes = getattr(app.state, "coding_account_runtimes", None)
-    if runtimes is None:
-        runtimes = app.state.coding_account_runtimes = {}
-    scope = (account.account_id, account.via_api_key)
-    if scope not in runtimes:
-        runtimes[scope] = CodingRuntime()
-    return runtimes[scope]
-
-
-def active_runtimes(app):
-    primary = getattr(app.state, "coding_runtime", None)
-    if primary is not None:
-        yield primary
-    yield from getattr(app.state, "coding_account_runtimes", {}).values()
+    if account.account_id != OWNER_ACCOUNT_ID or account.via_api_key:
+        raise CodingRuntimeError("denied", "Code requires the installation owner's session.")
+    runtime = getattr(app.state, "coding_runtime", None)
+    if runtime is None:
+        runtime = app.state.coding_runtime = CodingRuntime()
+    return runtime
 
 
 def connection_account_for(app, bearer: str) -> AccountContext | None:
-    if not bearer or not bearer.isascii():
+    runtime = getattr(app.state, "coding_runtime", None)
+    if not runtime or not bearer or not bearer.isascii():
         return None
-    for runtime in active_runtimes(app):
-        if (
-            runtime._connection_token
-            and secrets.compare_digest(bearer, runtime._connection_token)
-            and runtime.process is not None
-            and runtime.process.returncode is None
-            and not runtime._failure
-            and not runtime._closing
-            and not active_generations.fenced(runtime._account_id)
-        ):
-            return runtime._connection_account
+    if (
+        runtime._connection_token
+        and secrets.compare_digest(bearer, runtime._connection_token)
+        and runtime._connection_account is not None
+        and runtime._connection_account.is_signed_in_owner
+        and runtime.process is not None
+        and runtime.process.returncode is None
+        and not runtime._failure
+        and not runtime._closing
+        and not active_generations.fenced(runtime._account_id)
+    ):
+        return runtime._connection_account
     return None
 
 
-async def close_account_coding_runtimes(app, account_id: str) -> None:
-    # Account retirement already fenced new admissions. Keep an unconfirmed
-    # supervisor reachable so an unsuccessful cleanup cannot masquerade as success.
-    runtimes = getattr(app.state, "coding_account_runtimes", {})
-    owned = [(scope, runtime) for scope, runtime in runtimes.items() if scope[0] == account_id]
-    outcomes = await asyncio.gather(
-        *(runtime.close() for _, runtime in owned), return_exceptions = True
-    )
-    unconfirmed = False
-    for (scope, runtime), outcome in zip(owned, outcomes, strict = True):
-        if isinstance(outcome, BaseException) or runtime._cleanup_failed:
-            unconfirmed = True
-        else:
-            runtimes.pop(scope, None)
-    if unconfirmed:
-        raise CodingRuntimeError(
-            "cleanup_failed",
-            "Coding could not confirm that this account’s work stopped. Check the Studio host before restarting it.",
-        )
-
-
 async def close_coding_runtime(app) -> None:
-    async with asyncio.TaskGroup() as tasks:
-        for runtime in active_runtimes(app):
-            tasks.create_task(runtime.close())
+    runtime = getattr(app.state, "coding_runtime", None)
+    if runtime is not None:
+        await runtime.close()
