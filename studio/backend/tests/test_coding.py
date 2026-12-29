@@ -425,7 +425,8 @@ async def test_sse_observation_epoch_preserves_native_envelopes_across_views_and
                 if line.startswith("data: ")
             ]
         )
-    for envelopes, (epoch, items) in zip(observed, originals, strict = True):
+    assert len(observed) == len(originals)
+    for envelopes, (epoch, items) in zip(observed, originals):
         assert envelopes == [{**item, "observation_epoch": epoch} for item in items]
         assert all(
             "observation_epoch" not in item for item in items

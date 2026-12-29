@@ -9,6 +9,7 @@ import asyncio
 import time
 from types import SimpleNamespace
 
+import anyio
 import httpx
 import pytest
 from fastapi import HTTPException
@@ -75,7 +76,7 @@ async def test_authenticated_acquisition_survives_idle_and_only_confirmed_drain_
         monkeypatch.setattr(settings, "get_auto_unload_idle_seconds", ttl)
         task = asyncio.create_task(kw.idle_unload_loop(0.001))
         try:
-            async with asyncio.timeout(5):
+            with anyio.fail_after(5):
                 while len(ticks) < 4:
                     await asyncio.sleep(0.001)
         finally:

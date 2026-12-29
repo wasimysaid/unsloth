@@ -31,7 +31,7 @@ class InteractionDriverTests(unittest.TestCase):
         text = 'é 😀 @"notes/é report.txt" @notes/ Inspect.'
         encoded = text.encode()
         mentions = []
-        for item, token in zip(selected, ('@"notes/é report.txt"', "@notes/"), strict = True):
+        for item, token in zip(selected, ('@"notes/é report.txt"', "@notes/")):
             start = encoded.index(token.encode())
             mentions.append({**item, "start": start, "end": start + len(token.encode())})
         return {"text": text, "file_mentions": mentions}, selected

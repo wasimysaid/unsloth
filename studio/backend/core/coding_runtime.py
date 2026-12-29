@@ -800,7 +800,7 @@ class CodingRuntime:
         written = False
         drained = False
         try:
-            async with asyncio.timeout(COMMAND_TIMEOUT):
+            with anyio.fail_after(COMMAND_TIMEOUT):
                 async with self._write_lock:
                     if (self._maintaining or self._closing) and not maintenance:
                         raise CodingRuntimeError(
@@ -1029,13 +1029,13 @@ class CodingRuntime:
             if process.returncode is None:
                 try:
                     await asyncio.wait_for(process.wait(), timeout = DRAIN_TIMEOUT)
-                except TimeoutError:
+                except asyncio.TimeoutError:
                     forced = True
                     with contextlib.suppress(ProcessLookupError):
                         process.terminate()
                     try:
                         await asyncio.wait_for(process.wait(), timeout = TERMINATE_TIMEOUT)
-                    except TimeoutError:
+                    except asyncio.TimeoutError:
                         with contextlib.suppress(ProcessLookupError):
                             process.kill()
                         await process.wait()

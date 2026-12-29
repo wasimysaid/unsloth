@@ -3,6 +3,7 @@ import asyncio
 import json
 import socket
 
+import anyio
 import pytest
 
 from auth import storage as auth_storage
@@ -85,7 +86,7 @@ async def test_saved_http_tool_round_trip_and_revocation(tmp_path):
         server = uvicorn.Server(uvicorn.Config(remote.http_app(), log_level = "warning"))
         serving = asyncio.create_task(server.serve(sockets = [listener]))
         try:
-            async with asyncio.timeout(30):
+            with anyio.fail_after(30):
                 while not server.started:
                     if serving.done():
                         await serving

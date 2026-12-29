@@ -2015,7 +2015,7 @@ async def background_terminals(
     urls = await asyncio.gather(*(url(row) for row in terminals))
     return {
         "conversation_id": conversation_id,
-        "terminals": [{**row, "url": served} for row, served in zip(terminals, urls, strict = True)],
+        "terminals": [{**row, "url": served} for row, served in zip(terminals, urls)],
     }
 
 
@@ -2163,7 +2163,7 @@ async def conversation_events(conversation_id: str, request: Request, generation
             while not await request.is_disconnected():
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout = 10)
-                except TimeoutError:
+                except asyncio.TimeoutError:
                     yield ": keepalive\n\n"
                     continue
                 if isinstance(item, CodingRuntimeError):
@@ -2218,7 +2218,7 @@ async def conversation_summaries(request: Request):
             while not await request.is_disconnected():
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout = 10)
-                except TimeoutError:
+                except asyncio.TimeoutError:
                     yield ": keepalive\n\n"
                     continue
                 if isinstance(item, CodingRuntimeError):
