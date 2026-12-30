@@ -1,0 +1,51 @@
+name: Check desktop install
+on:
+  push:
+    branches: ['check/desktop-install']
+permissions:
+  contents: read
+  actions: read
+env:
+  OLD: '52745054916'
+  NEW: '52759405842'
+  GH_TOKEN: ${{ github.token }}
+  PYTHONUTF8: '1'
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, artifact: desktop-release-macos-aarch64 }
+          - { os: ubuntu-24.04, artifact: desktop-release-linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Unsloth from this branch
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then pwsh -NoProfile -File ./install.ps1 --local --no-torch
+          else bash install.sh --local --no-torch; fi 2>&1 | tail -n 60
+          ls ~/.unsloth/studio
+      - name: Download both signed apps
+        shell: bash
+        run: |
+          gh run download "$OLD" -R "$GITHUB_REPOSITORY" -n "${{ matrix.artifact }}" -D old
+          gh run download "$NEW" -R "$GITHUB_REPOSITORY" -n "${{ matrix.artifact }}" -D new
+      - name: Install and use the first app, then update it
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=~/.unsloth/studio/unsloth_studio/bin/python; [ -x "$py" ] || py=~/.unsloth/studio/unsloth_studio/Scripts/python.exe
+          bash check/open_app.sh old; "$py" check/desktop_install.py first
+          bash check/close_app.sh
+          bash check/open_app.sh new; "$py" check/desktop_install.py updated
+      - name: Logs
+        if: failure()
+        shell: bash
+        run: |
+          tail -n 60 app.log || true
+          for d in ~/.unsloth ~/Library/Logs/ai.unsloth.studio "${LOCALAPPDATA:-/none}/ai.unsloth.studio" ~/.local/share/ai.unsloth.studio; do
+            [ -d "$d" ] && find "$d" -name "*.log" -size +0 | head -8 | while read -r f; do echo "== $f"; tail -n 40 "$f"; done
+          done; true
