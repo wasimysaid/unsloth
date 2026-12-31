@@ -88,7 +88,7 @@ const file = (
   status: GitFile["status"],
   additions: number | null,
   deletions: number | null,
-): GitFile => ({ path, status, additions, deletions });
+): GitFile => ({ path, status, additions, deletions, version: "fixture" });
 const listing: GitChanges = {
   files: [
     file("hub/workers/download.py", "modified", 96, 22),
@@ -338,7 +338,7 @@ export const filesSections: SmokeSection[] = [
     render: () => (
       <Changes
         can={{ commit: true, amend: true, push: true, pull_request: true }}
-        steps={[button("Write the message from the diff")]}
+        steps={[click('input[type="checkbox"]'), button("Write the message from the diff")]}
       />
     ),
   },

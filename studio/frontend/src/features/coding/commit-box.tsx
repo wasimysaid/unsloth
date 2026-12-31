@@ -12,7 +12,9 @@ import { ChevronDown, LoaderCircle, RefreshCw, Square } from "lucide-react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import {
   type CommitAction,
+  type PublishRetry,
   availableCommitActions,
+  publishCommit,
   runCommitAction,
 } from "./commit-actions";
 import type {
@@ -21,6 +23,7 @@ import type {
   GitWorkspaceClient,
   WrittenMessage,
 } from "./git-workspace-api";
+import type { CommitSelection } from "./git-workspace-client";
 import { IconButton } from "./ui";
 
 /** Asks the conversation's model for a message describing the current diff. */
@@ -65,6 +68,7 @@ export function CommitMenu({
 /** A composer-like box: summary, description, write-from-diff, and the commit split button. */
 export function CommitBox({
   api,
+  selection,
   can,
   first,
   writeFromDiff,
@@ -72,6 +76,7 @@ export function CommitBox({
   onDone,
 }: {
   api: GitWorkspaceClient;
+  selection: CommitSelection | null;
   can: GitCapabilities | null;
   /** The action another surface picked; it leads and the summary takes focus. */
   first: CommitAction["id"] | null;
@@ -83,6 +88,7 @@ export function CommitBox({
   const [body, setBody] = useState("");
   const [written, setWritten] = useState(false);
   const [writing, setWriting] = useState<AbortController | null>(null);
+  const [retry, setRetry] = useState<PublishRetry | null>(null);
   const [running, setRunning] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -97,10 +103,17 @@ export function CommitBox({
   }, [first]);
   const actions = availableCommitActions(can);
   const picked = actions.find((action) => action.id === first);
-  const [primary, ...more] = picked
-    ? [picked, ...actions.filter((action) => action !== picked)]
-    : actions;
-  if (!primary) return null;
+  // An amend always needs an explicit menu click, even on a clean checkout.
+  const primary =
+    picked?.id === "amend"
+      ? undefined
+      : (picked ?? actions.find((action) => action.id !== "amend"));
+  const more = actions.filter((action) => action !== primary);
+  if (!actions.length && !outcome && !retry && !running && !title) return null;
+  const ready = Boolean(
+    selection && (Object.keys(selection.paths).length || !can?.commit),
+  );
+  const canSubmit = !running && Boolean(retry || (ready && primary));
   const mod = isMacPlatform() ? "⌘" : "Ctrl+";
 
   async function write() {
@@ -142,9 +155,13 @@ export function CommitBox({
     }
   }
 
-  async function run(action: CommitAction) {
-    if (running) return;
-    const message = { title: title.trim(), body: body.trim() };
+  async function run(action = retry?.action ?? primary) {
+    if (running || !action || (!retry && !ready)) return;
+    writing?.abort();
+    const message = retry?.message ?? {
+      title: title.trim(),
+      body: body.trim(),
+    };
     if (!message.title) {
       titleInput.current?.focus();
       setOutcome({ ok: false, text: "Add a summary line first." });
@@ -153,13 +170,26 @@ export function CommitBox({
     setRunning(true);
     setOutcome(null);
     try {
-      const result = await runCommitAction(action, api, message);
+      let result: Awaited<ReturnType<typeof runCommitAction>>;
+      if (retry) result = await publishCommit(api, retry);
+      else if (selection)
+        result = await runCommitAction(action, api, message, selection);
+      else return;
+      setRetry(result.retry ?? null);
       if (result.ok) {
         setTitle("");
         setBody("");
         setWritten(false);
         setOutcome({ ok: true, text: action.done, url: result.url });
-      } else setOutcome({ ok: false, text: result.message });
+      } else {
+        const prefix =
+          result.retry?.step === "push"
+            ? "Committed locally. "
+            : result.retry
+              ? "Committed and pushed. "
+              : "";
+        setOutcome({ ok: false, text: prefix + result.message });
+      }
     } catch (reason) {
       setOutcome({
         ok: false,
@@ -179,7 +209,7 @@ export function CommitBox({
         className="flex flex-col gap-1 rounded-[18px] border border-coding-border bg-card pt-3 pr-2 pb-2 pl-3.5 shadow-(--composer-shadow) dark:border-transparent"
         onSubmit={(event) => {
           event.preventDefault();
-          void run(primary);
+          void run();
         }}
         onKeyDown={(event) => {
           if (
@@ -188,7 +218,7 @@ export function CommitBox({
             !event.nativeEvent.isComposing
           ) {
             event.preventDefault();
-            void run(primary);
+            void run();
           }
         }}
       >
@@ -196,9 +226,11 @@ export function CommitBox({
           ref={titleInput}
           aria-label="Commit summary"
           placeholder="Summary"
+          readOnly={running || Boolean(retry)}
           value={title}
           maxLength={200}
           onChange={(event) => {
+            writing?.abort();
             setTitle(event.target.value);
             setWritten(false);
           }}
@@ -208,8 +240,10 @@ export function CommitBox({
           aria-label="Commit description"
           placeholder="Description"
           rows={2}
+          readOnly={running || Boolean(retry)}
           value={body}
           onChange={(event) => {
+            writing?.abort();
             setBody(event.target.value);
             setWritten(false);
           }}
@@ -241,7 +275,21 @@ export function CommitBox({
           </p>
         )}
         <div className="flex items-center gap-1.5 pt-1">
-          {writeFromDiff && (
+          {retry && !running && (
+            <button
+              type="button"
+              className="text-ui-12 underline"
+              onClick={() => {
+                setRetry(null);
+                setOutcome(null);
+                setTitle("");
+                setBody("");
+              }}
+            >
+              Dismiss retry
+            </button>
+          )}
+          {writeFromDiff && !retry && !running && (
             <IconButton
               label={
                 writing
@@ -272,15 +320,22 @@ export function CommitBox({
           <div className="flex shrink-0 rounded-full bg-action font-heading text-background">
             <button
               type="submit"
+              disabled={!canSubmit}
               className="flex h-8 items-center gap-2 rounded-full pr-2 pl-3.5 text-ui-13 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {running && <LoaderCircle className="size-3.5 animate-spin" />}
-              {primary.label}
-              <kbd className="grid h-5 place-items-center rounded-md bg-[rgb(255_255_255_/_calc(0.16*var(--contrast-wash-gain,1)))] px-1.25 font-mono text-ui-10p5 dark:bg-[rgb(0_0_0_/_calc(0.10*var(--contrast-wash-gain,1)))]">
-                {mod}⏎
-              </kbd>
+              {retry
+                ? retry.step === "push"
+                  ? "Retry push"
+                  : "Retry open PR"
+                : (primary?.label ?? "Commit")}
+              {canSubmit && (
+                <kbd className="grid h-5 place-items-center rounded-md bg-[rgb(255_255_255_/_calc(0.16*var(--contrast-wash-gain,1)))] px-1.25 font-mono text-ui-10p5 dark:bg-[rgb(0_0_0_/_calc(0.10*var(--contrast-wash-gain,1)))]">
+                  {mod}⏎
+                </kbd>
+              )}
             </button>
-            {more.length > 0 && (
+            {!retry && more.length > 0 && (
               <CommitMenu
                 actions={more}
                 side="top"
@@ -288,10 +343,11 @@ export function CommitBox({
               >
                 <button
                   type="button"
+                  disabled={!ready || running}
                   aria-label="More ways to commit"
                   className="grid h-8 w-7.5 place-items-center rounded-r-full border-l border-white/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-black/14"
                 >
-                  <ChevronDown className="size-3.5" aria-hidden />
+                  <ChevronDown className="size-3.5" aria-hidden={true} />
                 </button>
               </CommitMenu>
             )}

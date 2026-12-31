@@ -170,6 +170,7 @@ export function CodingWorkspace({
       return;
     }
     let current = true;
+    setCan(null);
     async function inspect() {
       if (!git || !(await git.available()) || !current) return;
       const info = await git.inspect();

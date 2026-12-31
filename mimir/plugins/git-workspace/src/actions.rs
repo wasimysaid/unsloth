@@ -1,23 +1,44 @@
 use crate::{Git, GitOutput, workspace};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Revision {
+    branch: String,
+    head: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    branch: String,
+    head: Option<String>,
+    paths: BTreeMap<String, String>,
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Capabilities {},
     Commit {
+        selection: Selection,
         title: String,
         #[serde(default)]
         body: String,
     },
     Amend {
+        selection: Selection,
         title: String,
         #[serde(default)]
         body: String,
     },
-    Push {},
+    Push {
+        expected: Option<Revision>,
+    },
     PullRequest {
+        expected: Option<Revision>,
         title: String,
         #[serde(default)]
         body: String,
@@ -59,10 +80,22 @@ impl From<String> for Failure {
 pub async fn dispatch(git: Git<'_>, cwd: &str, action: Action) -> Value {
     let outcome = match action {
         Action::Capabilities {} => capabilities(git, cwd).await,
-        Action::Commit { title, body } => commit(git, cwd, &title, &body, false).await,
-        Action::Amend { title, body } => commit(git, cwd, &title, &body, true).await,
-        Action::Push {} => push(git, cwd).await,
-        Action::PullRequest { title, body } => pull_request(git, cwd, &title, &body).await,
+        Action::Commit {
+            title,
+            body,
+            selection,
+        } => commit(git, cwd, &selection, &title, &body, false).await,
+        Action::Amend {
+            title,
+            body,
+            selection,
+        } => commit(git, cwd, &selection, &title, &body, true).await,
+        Action::Push { expected } => push(git, cwd, expected).await,
+        Action::PullRequest {
+            title,
+            body,
+            expected,
+        } => pull_request(git, cwd, &title, &body, expected).await,
         Action::Remove { id, discard } => remove(git, cwd, &id, discard).await,
     };
     match outcome {
@@ -342,9 +375,49 @@ async fn committable(git: Git<'_>, cwd: &str, status: &Status) -> Result<bool, F
     Ok(status.changed || workspace::rev(git, cwd, "MERGE_HEAD").await?.is_some())
 }
 
+// Compare exact staged blob IDs and modes. A path with an intermediate
+// staged version must never silently become a whole-file commit.
+async fn staged(
+    git: Git<'_>,
+    root: &str,
+    env: &[(&str, &str)],
+    paths: &[&str],
+) -> Result<BTreeMap<String, String>, Failure> {
+    let mut args = vec![
+        "diff",
+        "--cached",
+        "--raw",
+        "--no-renames",
+        "--no-abbrev",
+        "-z",
+        "--",
+    ];
+    args.extend_from_slice(paths);
+    let out = git.git(root, &[], &args, 512 * 1024, env).await?;
+    if out.code != 0 || out.truncated {
+        return Err(Failure::git(
+            "commit_failed",
+            "Git could not check staged files",
+            &out,
+        ));
+    }
+    let text = std::str::from_utf8(&out.stdout)
+        .map_err(|_| Failure::new("commit_failed", "Git paths must be UTF-8."))?;
+    let mut fields = text.split_terminator('\0');
+    let mut records = BTreeMap::new();
+    while let Some(entry) = fields.next() {
+        let path = fields
+            .next()
+            .ok_or_else(|| Failure::new("commit_failed", "Incomplete Git index record."))?;
+        records.insert(path.to_owned(), entry.to_owned());
+    }
+    Ok(records)
+}
+
 async fn commit(
     git: Git<'_>,
     cwd: &str,
+    selection: &Selection,
     title: &str,
     body: &str,
     amend: bool,
@@ -372,7 +445,30 @@ async fn commit(
             "There are no changes to commit.",
         ));
     }
-    // Let Git resolve the identity before replacing any partial staging.
+    let workspace = workspace::inspect(git, cwd).await?;
+    let cwd = workspace.checkout.as_str();
+    let stale = || {
+        Failure::new(
+            "stale_selection",
+            "The checkout or selected files changed. Refresh and review the changes again.",
+        )
+    };
+    if selection.branch != branch
+        || workspace.head != selection.head
+        || workspace.branch.as_ref() != Some(&branch)
+    {
+        return Err(stale());
+    }
+    let paths: Vec<_> = selection.paths.keys().map(String::as_str).collect();
+    let unchanged = || {
+        selection
+            .paths
+            .iter()
+            .all(|(path, version)| crate::diff::file_version(cwd, path).as_ref() == Some(version))
+    };
+    if !unchanged() {
+        return Err(stale());
+    }
     let ident = git.act(cwd, &["var", "GIT_COMMITTER_IDENT"], 0).await?;
     if ident.code != 0 {
         return Err(Failure::new(
@@ -380,13 +476,68 @@ async fn commit(
             "Git could not identify the committer. Check user.name and user.email for this repository.",
         ));
     }
-    let add = git.act(cwd, &["add", "--all"], 8192).await?;
-    if add.code != 0 {
+    let merging = workspace::rev(git, cwd, "MERGE_HEAD").await?.is_some()
+        || workspace::rev(git, cwd, "CHERRY_PICK_HEAD")
+            .await?
+            .is_some();
+    if paths.is_empty() && !amend && !merging {
+        return Err(Failure::new(
+            "empty_selection",
+            "Select the files to commit.",
+        ));
+    }
+
+    // Only the temporary index is visible to add, commit and their hooks.
+    // Git uses the checkout's actual config, object store and branch.
+    let scratch = crate::review::Review::open(git, &workspace).await?;
+    let index = scratch.temporary_index();
+    let env = [("GIT_INDEX_FILE", index.as_str())];
+    let base = selection.head.as_deref().unwrap_or("--empty");
+    let read = git.git(cwd, &[], &["read-tree", base], 8192, &env).await?;
+    if read.code != 0 {
         return Err(Failure::git(
             "commit_failed",
-            "Git could not stage the changes",
-            &add,
+            "Git could not prepare the commit",
+            &read,
         ));
+    }
+    if !paths.is_empty() {
+        let mut add = vec!["add", "--all", "--"];
+        add.extend_from_slice(&paths);
+        let out = git.git(cwd, &[], &add, 8192, &env).await?;
+        if out.code != 0 {
+            return Err(Failure::git(
+                "commit_failed",
+                "Git could not stage the selected files",
+                &out,
+            ));
+        }
+    }
+    let prepared = staged(git, cwd, &env, &[]).await?;
+    if !prepared.keys().eq(selection.paths.keys()) || !unchanged() {
+        return Err(stale());
+    }
+    let original = staged(git, cwd, &[], if merging { &[] } else { &paths }).await?;
+    if (merging && original != prepared)
+        || (!paths.is_empty()
+            && original
+                .iter()
+                .any(|(path, entry)| prepared.get(path) != Some(entry)))
+    {
+        return Err(Failure::new(
+            "partial_staging",
+            "The selection differs from staged changes. Finish partial staging or the merge in Git first.",
+        ));
+    }
+    let current = workspace::inspect(git, cwd).await?;
+    if current.head != selection.head || current.branch != workspace.branch {
+        return Err(stale());
+    }
+    let mut entries = vec!["ls-files", "--stage", "-z", "--"];
+    entries.extend_from_slice(&paths);
+    let before = git.act(cwd, &entries, 512 * 1024).await?;
+    if before.code != 0 || before.truncated {
+        return Err(stale());
     }
     let mut args = vec!["commit", "--quiet", "-m", title];
     if !body.trim().is_empty() {
@@ -395,11 +546,24 @@ async fn commit(
     if amend {
         args.push("--amend");
     }
-    let out = git.act(cwd, &args, 16 * 1024).await?;
+    let out = git.git(cwd, &[], &args, 16 * 1024, &env).await?;
     if out.code != 0 {
         return Err(Failure::git("commit_failed", "Git could not commit", &out));
     }
     let head = workspace::rev(git, cwd, "HEAD").await?;
+    if !paths.is_empty() {
+        // Refresh only committed entries. Never reset someone else's staging.
+        let mut reset = vec!["reset", "--quiet", "HEAD", "--"];
+        reset.extend_from_slice(&paths);
+        if !matches!(git.act(cwd, &entries, 512 * 1024).await, Ok(out) if out.code == 0 && !out.truncated && out.stdout == before.stdout)
+            || !matches!(git.act(cwd, &reset, 8192).await, Ok(out) if out.code == 0)
+        {
+            return Err(Failure::new(
+                "committed_index_error",
+                "Committed, but Git could not refresh the index. Check git status before continuing.",
+            ));
+        }
+    }
     Ok(json!({"branch": branch, "head": head}))
 }
 
@@ -413,7 +577,7 @@ fn check_title(title: &str) -> Result<(), Failure> {
 }
 
 /// Pushes the branch to the same name on its remote, never forcing.
-async fn push(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
+async fn push(git: Git<'_>, cwd: &str, expected: Option<Revision>) -> Result<Value, Failure> {
     let status = status(git, cwd).await?;
     let branch = match status.branch {
         Some(branch) if status.has_commit => branch,
@@ -430,6 +594,7 @@ async fn push(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
             ));
         }
     };
+    verify_revision(git, cwd, expected.as_ref()).await?;
     let remote = push_remote(git, cwd, &branch)
         .await?
         .ok_or_else(|| Failure::new("no_remote", "This repository has no remote to push to."))?;
@@ -441,6 +606,7 @@ async fn push(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
     {
         args.push("--set-upstream");
     }
+    // Git needs the branch name (not a raw object ID) to set its upstream.
     args.extend(["--", &remote, &refspec]);
     let out = git.act(cwd, &args, 64 * 1024).await?;
     if out.code != 0 {
@@ -467,7 +633,33 @@ async fn push(git: Git<'_>, cwd: &str) -> Result<Value, Failure> {
     Ok(json!({"branch": branch, "remote": remote}))
 }
 
-async fn pull_request(git: Git<'_>, cwd: &str, title: &str, body: &str) -> Result<Value, Failure> {
+async fn verify_revision(
+    git: Git<'_>,
+    cwd: &str,
+    expected: Option<&Revision>,
+) -> Result<(), Failure> {
+    if let Some(revision) = expected {
+        let current = workspace::inspect(git, cwd).await?;
+        if current.head.as_ref() != Some(&revision.head)
+            || current.branch.as_ref() != Some(&revision.branch)
+        {
+            return Err(Failure::new(
+                "stale_revision",
+                "The branch or commit changed. Review it before publishing.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn pull_request(
+    git: Git<'_>,
+    cwd: &str,
+    title: &str,
+    body: &str,
+    expected: Option<Revision>,
+) -> Result<Value, Failure> {
+    verify_revision(git, cwd, expected.as_ref()).await?;
     check_title(title)?;
     let status = status(git, cwd).await?;
     let branch = status.branch.ok_or_else(|| {

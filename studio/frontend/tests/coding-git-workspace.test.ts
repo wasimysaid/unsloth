@@ -8,7 +8,7 @@ import { createGitWorkspaceClient } from "../src/features/coding/git-workspace-c
 test("the branch control and panel share an in-flight comparison and a later refresh reads Git again", async () => {
   let calls = 0;
   const client = createGitWorkspaceClient("source", {
-    async command(id, name, tail, operation_id) {
+    async command(id, name, tail, operationId) {
       calls++;
       assert.equal(name, "dev.mimir.git-workspace:git-workspace");
       assert.deepEqual(JSON.parse(tail), {
@@ -18,7 +18,7 @@ test("the branch control and panel share an in-flight comparison and a later ref
       });
       return {
         conversation_id: id,
-        operation_id,
+        operation_id: operationId,
         outcome: "display",
         text: JSON.stringify({
           files: [],
@@ -48,7 +48,7 @@ test("a comparison's changed files include every page Git lists", async () => {
     deletions: 0,
   });
   const client = createGitWorkspaceClient("source", {
-    async command(id, _name, tail, operation_id) {
+    async command(id, _name, tail, operationId) {
       const { offset } = JSON.parse(tail);
       offsets.push(offset);
       const page =
@@ -57,7 +57,7 @@ test("a comparison's changed files include every page Git lists", async () => {
           : { files: [file("c.ts")], next_offset: null };
       return {
         conversation_id: id,
-        operation_id,
+        operation_id: operationId,
         outcome: "display",
         text: JSON.stringify({
           ...page,
@@ -79,7 +79,7 @@ test("a comparison's changed files include every page Git lists", async () => {
 
 test("a clipped patch is rejected and its rename and untracked selectors reach Git", async () => {
   const client = createGitWorkspaceClient("source", {
-    async command(id, _name, tail, operation_id) {
+    async command(id, _name, tail, operationId) {
       assert.deepEqual(JSON.parse(tail), {
         op: "patch",
         comparison: "task",
@@ -89,7 +89,7 @@ test("a clipped patch is rejected and its rename and untracked selectors reach G
       });
       return {
         conversation_id: id,
-        operation_id,
+        operation_id: operationId,
         outcome: "display",
         text: "{}",
         clipped: true,
@@ -110,10 +110,10 @@ test("a clipped patch is rejected and its rename and untracked selectors reach G
 
 test("an unrelated worktree result cannot navigate the active conversation", async () => {
   const client = createGitWorkspaceClient("source", {
-    async command(id, _name, _tail, operation_id) {
+    async command(id, _name, _tail, operationId) {
       return {
         conversation_id: id,
-        operation_id,
+        operation_id: operationId,
         outcome: "display",
         text: JSON.stringify({
           checkout: "/somewhere",
@@ -134,17 +134,60 @@ test("an unrelated worktree result cannot navigate the active conversation", asy
 });
 
 test("git is available under the short or the qualified command name", async () => {
-  for (const name of ["git-workspace", "dev.mimir.git-workspace:git-workspace"]) {
+  for (const name of [
+    "git-workspace",
+    "dev.mimir.git-workspace:git-workspace",
+  ]) {
     const client = createGitWorkspaceClient("source", {
       async commands(id) {
         return {
           conversation_id: id,
           commands: [
-            { name, aliases: [], description: "", argument: null, availability: "any" },
+            {
+              name,
+              aliases: [],
+              description: "",
+              argument: null,
+              availability: "any",
+            },
           ],
         };
       },
     });
     assert.equal(await client.available(), true);
   }
+});
+
+test("review refuses a mixed checkout and sends only the selected Git paths", async () => {
+  const requests: unknown[] = [];
+  const client = createGitWorkspaceClient("source", {
+    async command(id, _name, tail, operationId) {
+      const request = JSON.parse(tail);
+      requests.push(request);
+      return {
+        conversation_id: id,
+        operation_id: operationId,
+        outcome: "display",
+        text: JSON.stringify(
+          request.op === "changes"
+            ? {
+                files: [{ path: String(request.offset), status: "modified" }],
+                total: 2,
+                base: request.offset ? "new" : "old",
+                next_offset: request.offset ? null : 1,
+              }
+            : { ok: true },
+        ),
+      };
+    },
+  });
+  await assert.rejects(client.changes("uncommitted"), /checkout changed/);
+  const selection = { branch: "main", head: "abc", paths: { one: "version" } };
+  await client.commit({ title: "Test", body: "", selection });
+  assert.deepEqual(requests.at(-1), {
+    op: "commit",
+    title: "Test",
+    body: "",
+    selection,
+  });
 });

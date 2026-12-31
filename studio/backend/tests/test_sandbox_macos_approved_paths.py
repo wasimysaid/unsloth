@@ -321,3 +321,22 @@ def test_live_a_write_grant_allows_only_that_file(tmp_path):
     assert blocked.returncode != 0
     with open(sibling) as handle:
         assert handle.read() == "ORIGINAL"
+
+
+def test_code_plan_allows_shell_state_writes_and_denies_checkout_writes(tmp_path):
+    from core.inference import sandbox_macos
+    workdir = tmp_path / "project"
+    scratch = tmp_path / "temp"
+    workdir.mkdir()
+    scratch.mkdir()
+    profile = sandbox_macos.build_profile(
+        workdir = str(workdir), private_tmp = str(scratch), runtime_paths = (),
+        read_only_workdir = True, share_model_storage = False,
+    )
+    writes = [line for line in profile.splitlines() if line.startswith("(allow file-write* ")]
+    assert any(f'(subpath "{scratch}")' in line for line in writes)
+    assert all(f'(subpath "{workdir}")' not in line for line in writes)
+    assert any(
+        line.startswith("(deny file-write* ") and f'(subpath "{workdir}")' in line
+        for line in profile.splitlines()
+    )

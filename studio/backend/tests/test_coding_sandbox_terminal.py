@@ -30,9 +30,10 @@ def test_sandbox_runner_is_scoped_to_the_interactive_owner(
     monkeypatch.setenv("UNSLOTH_CODING_SANDBOX_PYTHON", "/inherited/python")
     monkeypatch.setenv("UNSLOTH_CODING_SANDBOX_RUNNER", "/inherited/runner")
     runtime = run_as(account, CodingRuntime)
-    assert runtime._terminal_runner_allowed() == (enabled and sys.platform == "linux")
+    supported = sys.platform in {"linux", "win32", "darwin"}
+    assert runtime._terminal_runner_allowed() == (enabled and supported)
     env = runtime._environment()
-    if account == OWNER and not account.via_api_key and sys.platform == "linux":
+    if account == OWNER and not account.via_api_key and supported:
         assert env["UNSLOTH_CODING_SANDBOX_PYTHON"] == sys.executable
         assert Path(env["UNSLOTH_CODING_SANDBOX_RUNNER"]).samefile(
             Path(__file__).parents[1] / "coding_sandbox_terminal.py"
@@ -501,3 +502,76 @@ def test_git_works_in_a_sandboxed_linked_worktree_as_in_its_repository(tmp_path)
                 ["git", "branch"], cwd = repo, capture_output = True, text = True
             ).stdout
         )
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+@pytest.mark.parametrize("session", ["plan", "build"])
+def test_desktop_runner_requires_native_isolation(monkeypatch, tmp_path, platform, session):
+    import coding_sandbox_terminal as terminal
+    from core.inference import tools
+
+    root = tmp_path / "project"
+    subdir = root / "src"
+    subdir.mkdir(parents = True)
+    monkeypatch.chdir(subdir)
+    monkeypatch.setattr(terminal, "checkout", lambda mode, path: path)
+    monkeypatch.setattr(tools, "_refresh_sandbox_memory_limit", lambda: None)
+    monkeypatch.setattr(tools, "_build_safe_env", lambda *args, **kwargs: {"HOME": str(root)})
+    monkeypatch.setattr(tools, "_git_identity_env", lambda *args: {})
+    monkeypatch.setattr(terminal.sys, "platform", platform)
+    plans = []
+
+    def refuse(plan):
+        plans.append(plan)
+        raise terminal.os_sandbox.SandboxUnavailableError("native isolation unavailable")
+
+    monkeypatch.setattr(terminal.os_sandbox, "prepare_tool_launch", refuse)
+    shell = ["powershell.exe", "-Command", "pwd"] if platform == "win32" else ["/bin/zsh", "-c", "pwd"]
+    with pytest.raises(terminal.os_sandbox.SandboxUnavailableError):
+        terminal.launch("full" if session == "plan" else "auto", session, str(root), {"X": "1"}, (), shell)
+    plan, = plans
+    assert plan.requested_mode == "required" and not plan.host_fallback
+    assert plan.read_only_workdir == (session == "plan")
+    assert not plan.share_model_storage
+    assert plan.start_directory == str(subdir.resolve())
+    if platform == "win32":
+        assert plan.argv == tuple(shell) and plan.env["X"] == "1"
+    else:
+        assert plan.argv == ("/usr/bin/env", "X=1", *shell)
+
+
+@pytest.mark.skipif(sys.platform not in {"darwin", "win32"}, reason = "requires Seatbelt or MXC")
+def test_desktop_shell_can_read_in_plan_and_write_in_build(tmp_path):
+    from core.inference import os_sandbox
+
+    root = tmp_path / "project"
+    subdir = root / "src"
+    subdir.mkdir(parents = True)
+    source = subdir / "draft"
+    source.write_text("original")
+    if sys.platform == "win32":
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        argv = [
+            str(shell), "-NoProfile", "-Command",
+            "$ErrorActionPreference='Stop'; Get-Content draft; Set-Content draft revised",
+        ]
+    else:
+        argv = ["/bin/zsh", "-c", "cat draft && printf revised > draft"]
+    capability = os_sandbox.capability_snapshot(
+        execution_kind = "terminal", selected_executable = argv[0]
+    )
+    if not capability.available:
+        pytest.skip(capability.reason)
+
+    def launch(session):
+        return helper(
+            tmp_path, subdir, "auto", "exec", session, root, *argv,
+            stdin = json.dumps({"env": {}, "writable": []}),
+        )
+
+    planned = launch("plan")
+    assert planned.stdout.strip() == "original", planned.stderr
+    assert planned.returncode != 0 and source.read_text() == "original"
+    built = launch("build")
+    assert built.returncode == 0, built.stderr
+    assert source.read_text().strip() == "revised"

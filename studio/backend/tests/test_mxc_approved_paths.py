@@ -362,3 +362,14 @@ def test_native_an_approved_card_reads_writes_and_deletes_on_the_host(
         command, session_id = "live-approved", host_access_approved = approve("terminal", command)
     )
     assert "SALES-ROW" in out
+
+
+def test_code_plan_keeps_checkout_read_only_and_preserves_cwd(tmp_path, as_windows):
+    plan = _plan(tmp_path, write = [_folder(tmp_path, "shell-state")])
+    subdir = Path(plan.workdir) / "src"
+    subdir.mkdir()
+    plan = replace(plan, read_only_workdir = True, start_directory = str(subdir), share_model_storage = False)
+    request = mxc_policy.build_launch_request(plan)
+    assert os.path.realpath(plan.workdir) in _filesystem(request)["readonlyPaths"]
+    assert _filesystem(request)["readwritePaths"] == list(plan.approved_write_paths)
+    assert request["config"]["process"]["cwd"] == os.path.realpath(subdir)

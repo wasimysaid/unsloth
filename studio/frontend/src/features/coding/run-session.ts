@@ -24,7 +24,7 @@ import { applyTextDelta, type TextDelta } from "./live-rows.ts";
 import { createViewNotifications } from "./view-notifications.ts";
 import { codingRowSize } from "./file-changes.ts";
 import { promptResumesGoal } from "./workspace-model.ts";
-import type { CodingImage, CodingInput, CodingInputExtras, FollowUpDelivery } from "./input.ts";
+import type { CodingImage, CodingInput, CodingInputDraft, CodingInputExtras, FollowUpDelivery } from "./input.ts";
 import { type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection.ts";
 import { type PendingCommand, pendingCommandStore } from "./pending-command.ts";
 import {
@@ -255,8 +255,29 @@ export function createCodingRun(
   let configurationEpoch = 0;
   let abort: AbortController | null = null;
   const notifications = createViewNotifications();
+  const draftOwner = Symbol();
+  let composer: CodingInputDraft | undefined;
+  let detached = false;
+  function keepUnsent() {
+    if (!composer) return;
+    if (detached && (state.rejectedSubmission || state.overlapWarning)) {
+      let input = state.rejectedSubmission;
+      if (state.overlapWarning) {
+        const { key: _key, route: _route, overlap: _overlap, ...prompt } = state.overlapWarning;
+        input = prompt;
+      }
+      state = { ...state, rejectedSubmission: null, overlapWarning: null };
+      if (input) composer.recover(input);
+    }
+    composer.holdInput(
+      draftOwner,
+      Boolean(state.submitting || state.overlapWarning || state.rejectedSubmission),
+    );
+  }
   const update = (patch: Partial<CodingRunState>, deferred = false) => {
     state = { ...state, ...patch };
+    if ("submitting" in patch || "rejectedSubmission" in patch || "overlapWarning" in patch)
+      keepUnsent();
     notifications.notify(deferred);
   };
   const terminal = createTerminalPermissions(id, api, (terminalPermissions) => {
@@ -1052,6 +1073,7 @@ export function createCodingRun(
     }); // Retain saved rows, model identity, errors and pending delivery keys.
   }
   function connect() {
+    detached = false;
     if (runtimeLost) return; // Only a deliberately reopened owner gets a new run.
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -1336,6 +1358,12 @@ export function createCodingRun(
       update({ submitting: false });
     }
   }
+  const projectBusy = "Another chat is working in this project. Wait for it to finish or stop it, then try again.";
+  async function checkLaunchOverlap() {
+    const overlap = await api.checkOverlap(id);
+    if (overlap.conversations.length)
+      throw new Error(projectBusy);
+  }
   async function planControl(
     control: PendingPlanControl,
     operation: (expectedRoute?: ExpectedRoute) => Promise<void>,
@@ -1359,12 +1387,11 @@ export function createCodingRun(
       const view = incarnation;
       try {
         expectedRoute = launchRoute();
-        if (checkPermissions) {
-          await checkPermissions();
-          if (view !== incarnation || state.connection !== "connected")
-            throw new Error("The chat reconnected. Review the current plan and try again.");
-          launchRoute(expectedRoute);
-        }
+        await checkLaunchOverlap();
+        if (view === incarnation) await checkPermissions?.();
+        if (view !== incarnation || state.connection !== "connected")
+          throw new Error("The chat reconnected. Review the current plan and try again.");
+        launchRoute(expectedRoute);
       } catch (reason) {
         if (state.planControl === control)
           update({ planControl: null, planControlError: errorText(reason) });
@@ -1375,6 +1402,10 @@ export function createCodingRun(
       await operation(expectedRoute);
     } catch (reason) {
       if (current !== attachment) return;
+      if (reason instanceof CodingOverlapError) {
+        update({ planControl: null, planControlError: projectBusy });
+        return;
+      }
       update({ planControlError: errorText(reason) });
       if (needsReopen(reason)) {
         requireRuntimeReopen();
@@ -1800,7 +1831,16 @@ export function createCodingRun(
         update({ configuring: false });
       }
     },
+    bindDraft(draft: CodingInputDraft) {
+      composer = draft;
+      // Goal guidance and local commands can also await preflight before
+      // entering the ordinary submitting state.
+      draft.holdInput(draftOwner, true);
+      return keepUnsent;
+    },
     detach() {
+      detached = true;
+      keepUnsent();
       clearModeWait();
       ++attachment;
       ++incarnation;
@@ -1951,8 +1991,12 @@ export function createCodingRun(
       let expectedRoute: ExpectedRoute | undefined;
       if (change.action !== "pause" && change.action !== "clear") {
         try {
-          if (change.action === "start" || change.action === "resume")
+          if (change.action === "start" || change.action === "resume") {
             expectedRoute = launchRoute(reviewed);
+            await checkLaunchOverlap();
+            if (current !== incarnation) return false;
+            launchRoute(expectedRoute);
+          }
           if (checkPermissions) {
             await checkPermissions();
             if (expectedRoute) launchRoute(expectedRoute);
@@ -1981,6 +2025,10 @@ export function createCodingRun(
         return true;
       } catch (reason) {
         if (current !== incarnation) return false;
+        if (reason instanceof CodingOverlapError) {
+          update({ goalChanging: null, goalNotice: projectBusy });
+          return false;
+        }
         // Reconstruct stale/busy refusals, but never retarget a lost owner or
         // automatically retry a non-idempotent goal command.
         const requiresReopen = needsReopen(reason);

@@ -180,7 +180,10 @@ fn read_everything(checkout: &Checkout) {
             &checkout.source,
             r#"{"op":"patch","comparison":"uncommitted","path":"untracked","untracked":true}"#,
         ),
-        (&checkout.source, r#"{"op":"amend","title":"Refused"}"#),
+        (
+            &checkout.source,
+            r#"{"op":"amend","title":"Refused","selection":{"branch":"main","paths":{}}}"#,
+        ),
         (&checkout.source, r#"{"op":"push"}"#),
         (
             &checkout.source,
@@ -235,7 +238,10 @@ fn reads_start_no_repository_programs() {
 #[test]
 fn a_commit_runs_the_repository_hooks() {
     let checkout = hostile();
-    let reply = invoke(&checkout.source, r#"{"op":"commit","title":"Run hooks"}"#);
+    let request = serde_json::json!({"op":"commit","title":"Run hooks","selection":{
+        "branch":"main","head":git(&checkout.source, &["rev-parse","HEAD"]).trim(),"paths":{"tracked":crate::diff::file_version(checkout.source.to_str().unwrap(),"tracked")}
+    }});
+    let reply = invoke(&checkout.source, &request.to_string());
     assert!(reply.contains(r#""ok":true"#), "{reply}");
     let marks = ran(&checkout.marks);
     for expected in [

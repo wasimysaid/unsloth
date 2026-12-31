@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Check a Mimir terminal command, or launch one in the selected Linux checkout."""
+"""Check a Mimir terminal command, or launch one in the selected project checkout."""
 
 import json
 import os
@@ -8,6 +8,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 
 # Invoked as python -I with a user checkout as cwd. Import from the installed backend.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -23,17 +24,16 @@ from state import tool_policy
 
 
 def checkout(mode: str, path: str) -> str:
-    if sys.platform != "linux":
-        raise ValueError("The Studio coding terminal requires Linux.")
+    if sys.platform not in {"linux", "darwin", "win32"}:
+        raise ValueError("The Studio coding terminal requires Linux, macOS or Windows.")
     if installation_has_managed_accounts():
         raise ValueError("The Studio coding terminal requires a single-owner Studio installation.")
 
     tool_policy.require_tool_access(mode)
-    from core.inference import sandbox_linux
     from core.rag.folder_sync import validate_folder_path
 
     root = validate_folder_path(path)
-    if sandbox_linux._holds_studio_state(root):
+    if os_sandbox.overlaps_studio_state(os.path.realpath(root)):
         raise ValueError("Select a project checkout outside Studio storage.")
     return root
 
@@ -93,14 +93,19 @@ def launch(
 
     root = checkout(mode, root)
     cwd = os.getcwd()
-    safe_env = tools._build_safe_env(root, private_temp_dir = "/tmp")
+    windows = sys.platform == "win32"
+    temp = tempfile.gettempdir() if windows else "/tmp"
+    safe_env = tools._build_safe_env(root, private_temp_dir = temp)
     # HOME is the checkout here, so Git would not find who is committing.
     safe_env |= tools._git_identity_env(command[-1], root)
     if mode == "full" and session == "build":
+        if windows:
+            # The child inherits Mimir's Windows job. exec would lose its exit status.
+            return subprocess.call(command, stdin = subprocess.DEVNULL, env = safe_env | env)
         # In place, so the command stays in the process group Mimir owns.
         os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
         os.execvpe(command[0], command, safe_env | env)
-    start = cwd if os.path.commonpath((cwd, root)) == root else root
+    start = cwd if Path(cwd).is_relative_to(root) else root
     if start != cwd:
         print(
             f"Studio terminal: {cwd} is outside the sandbox, so this command starts in {root}.",
@@ -113,20 +118,28 @@ def launch(
     git_dirs = (repository,) if repository else ()
     # Mimir's timeout_seconds owns the launch's lifetime: a non-number leaves RLIMIT_CPU unset.
     os.environ["UNSLOTH_STUDIO_SANDBOX_CPU_S"] = "unlimited"
-    tools._refresh_sandbox_memory_limit()
+    if not windows:
+        tools._refresh_sandbox_memory_limit()
+    # Linux changes directory inside bubblewrap. Seatbelt starts there directly.
+    # MXC receives the executable, cwd and environment in the container policy.
+    argv = tuple(command)
+    if not windows:
+        argv = (
+            "/usr/bin/env",
+            *(("-C", start) if sys.platform == "linux" else ()),
+            *(f"{name}={value}" for name, value in env.items()),
+            *command,
+        )
     prepared = os_sandbox.prepare_tool_launch(
         os_sandbox.ToolLaunchPlan(
-            # env applies the listed variables after the sandbox sets HOME, PATH and TMPDIR.
-            argv = (
-                "env",
-                "-C",
-                start,
-                *(f"{name}={value}" for name, value in env.items()),
-                *command,
-            ),
+            argv = argv,
             workdir = root,
-            env = safe_env,
-            preexec_fn = tools._sandbox_preexec,
+            env = safe_env | env if windows else safe_env,
+            preexec_fn = None if windows else tools._sandbox_preexec,
+            private_temp_dir = os.path.join(temp, "studio-terminal") if windows else None,
+            read_only_workdir = session == "plan",
+            start_directory = start,
+            host_fallback = False,
             requested_mode = "required",
             execution_kind = "terminal",
             share_model_storage = False,
@@ -136,22 +149,20 @@ def launch(
     )
     proc = None
     try:
-        if session == "plan":
-            # Plan reads the project: remount its checkout bind read-only before the command starts.
-            separator = prepared.argv.index("--")
-            prepared.argv = (
-                *prepared.argv[:separator],
-                "--remount-ro",
-                root,
-                *prepared.argv[separator:],
-            )
+        if sys.platform == "darwin":
+            prepared.workdir = start
         options = tools._apply_prepared_launch(prepared, {"stdin": subprocess.DEVNULL})
         proc = os_sandbox.spawn_prepared_launch(prepared, **options)
+        if windows:
+            status = proc.wait()
+            proc._unsloth_completion_reason = "finished"
+            os_sandbox.verify_prepared_completion(prepared, proc)
+            return status
         signal.signal(signal.SIGTERM, lambda *_: tools._killpg_captured(proc.pid))
         status = proc.wait()
         return status if status >= 0 else 128 - status
     finally:
-        if proc is not None:
+        if proc is not None and not windows:
             # Each launch owns its process group, which can outlive its shell.
             tools._killpg_captured(proc.pid)
             proc.wait()

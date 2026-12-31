@@ -3626,6 +3626,7 @@ test("another tab switching the model during permission checks cannot redirect p
       const pending = action === "start" || action === "resume"
         ? h.run.changeGoal({ action, revision: "r", ...(action === "start" && { objective: "work" }) })
         : h.run.decidePlan(plan, action);
+      await new Promise(resolve => setImmediate(resolve)); // Let overlap preflight complete.
       assert.equal(checking, true);
       assert.deepEqual(calls, []);
       if (change === "disabled") disabled.push({ id: "p" });

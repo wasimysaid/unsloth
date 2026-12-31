@@ -18,14 +18,16 @@ The launcher builds the CLI and packages the three plugins under `mimir/target/s
 
 With `--watch`, set `MIMIR_WATCH_PASSWORD` in the launcher's environment for automatic restarts with an existing owner account. The watcher signs out its temporary device after each restart attempt. Without a password, restart Mimir from Code after a rebuild. Studio reserves `UNSLOTH_STUDIO_PASSWORD` for setting the initial owner password.
 
+To run the native workflow tests, point `UNSLOTH_MIMIR_EXECUTABLE` at the built CLI and `UNSLOTH_MIMIR_PLUGINS` at the directory containing all three built packages. From `studio/backend` run `python -m pytest tests/test_coding_workflows_native.py`. The tests use a temporary Mimir profile, a local Git remote and a loopback provider.
+
 Studio only checks Code setup when the signed-in owner opens Code. Chat does no plugin installation. The first development launch can take a minute to compile Wasm. Other tabs share that work. If a check fails, repair the installation and choose **Check again**.
 
 | Component | Minimum version | Responsibility |
 | --- | --- | --- |
 | Mimir CLI | 0.2.55 | Runs sessions and enforces host-required plugins |
-| `studio.frontend` | 0.2.2 | Connects Studio to Mimir through the headless runtime protocol |
+| `studio.frontend` | 0.2.3 | Connects Studio to Mimir through the headless runtime protocol |
 | `studio.sandbox-terminal` | 0.5.3 | Applies shell and file approval policy, even on hosts without terminal execution |
-| `dev.mimir.git-workspace` | 0.4.0 | Provides optional Git comparisons and actions |
+| `dev.mimir.git-workspace` | 0.5.0 | Provides optional Git comparisons and actions |
 
 For these pre-1.0 contracts Studio accepts stable patch updates within the listed minor versions. `mimir plugin list --json` reports the host version, compatibility, lifetime and enabled frontends. Each plugin must be enabled for `headless`. The frontend has runtime lifetime and the other two have session lifetime. A missing or incompatible Git plugin only removes dependent actions. Folder selection, files, ordinary edits and the independent checkout list remain available.
 
@@ -38,7 +40,7 @@ The local inference bridge has two settings.
 
 ## How Studio runs Mimir
 
-- Only a signed-in installation owner can use Code. A managed account or Studio API key cannot browse the host, read Mimir history, or start a session. Adding another account leaves the owner's work running. Studio keeps the terminal runner restricted to single-owner Linux hosts.
+- Only a signed-in installation owner can use Code. A managed account or Studio API key cannot browse the host, read Mimir history, or start a session. Adding another account leaves the owner's work running. Studio keeps the terminal runner restricted to single-owner Linux, macOS and Windows hosts.
 - Studio passes `MIMIR_REQUIRED_SESSION_PLUGINS=studio.sandbox-terminal` to its child. This generic host setting accepts a comma-separated list. Mimir checks actual session activation, including project settings. If a required plugin becomes inactive, tool execution stops for the session and its children until the plugin returns. A standalone CLI without this setting has no such requirement.
 - Studio starts the process on the first command with `mimir plugin run studio.frontend`. It writes length-prefixed JSON frames to stdin and reads replies and view events from stdout. It discards stderr, which can carry credentials. Each command has 60 seconds.
 - For the owner, Studio writes a capability file and points `MIMIR_HOST_CONFIG` at it. The file lists Studio's enabled shared HTTP MCP servers, reached through `coding_mcp_bridge.py`, and Studio's enabled skill folders. Studio refreshes it before each create and open.
@@ -130,6 +132,8 @@ The browser sends the reviewed provider and model as `expected_route` on prompt,
 
 ### Mode, plans and goals
 
+Starting or resuming a goal and implementing a plan wait for other active chats in the project to finish. Mimir checks again under the same lock as prompt admission. Saving a plan, pausing and clearing remain available.
+
 - `POST /conversations/{id}/mode` (G) selects `build` or `plan`. Studio sends Mimir's `configure` with only `mode` and returns `{conversation_id, mode}`. The next prompt uses the new mode.
 - `POST /conversations/{id}/plan-actions` (G) decides a reviewed plan with `implement`, `implement_fresh` or `save_and_stop`.
 - `POST /conversations/{id}/goal` (G) starts, edits, pauses, resumes or clears the conversation's goal.
@@ -201,7 +205,7 @@ Mimir's native `shell` tool is the only shell. The `studio.sandbox-terminal` plu
 
 ### Runner variables
 
-Studio supplies the signed-in owner's Linux process with two paths.
+Studio supplies the signed-in owner's Mimir process with two paths.
 
 - `UNSLOTH_CODING_SANDBOX_PYTHON` points to Studio's Python interpreter.
 - `UNSLOTH_CODING_SANDBOX_RUNNER` points to the launcher.
@@ -225,7 +229,7 @@ Before a run in any mode, the plugin calls `python -I <runner> <mode> check` in 
 | `off` | Run automatically | Skip command classification. Use the sandbox. |
 | `full` | Full access | Skip command classification. Build can run outside the sandbox. Plan stays read-only. |
 
-`auto` is the default. The command policy in `core/coding_command_policy.py` leaves credential files out of the read-only and test classifications. Redirects such as `2>&1` and `1>&2` do not write files. Approving a command in Ask or Auto retains the sandbox boundaries. Its `/tmp` is private, and writes outside the project can still fail.
+`auto` is the default. The command policy in `core/coding_command_policy.py` leaves credential files out of the read-only and test classifications. Redirects such as `2>&1` and `1>&2` do not write files. Approving a command in Ask or Auto retains the sandbox boundaries. The sandbox uses a private temporary directory, and writes outside the project can still fail.
 
 ### Launch a command
 
@@ -235,18 +239,18 @@ For an admitted run, the plugin returns the launcher `python -I <runner> <mode> 
 {"env": {"CI": "1", "MY_EXPORT": "value"}, "writable": ["/tmp/mimir-shell-1234.state"]}
 ```
 
-The launcher exits with 125 before running anything unless `env` and `writable` are the only keys, `env` maps names without `=` to strings, and every `writable` path is absolute. It also checks Linux, a single-owner installation, Full access rights for `full`, and a checkout outside Studio's own storage.
+The launcher exits with 125 before running anything unless `env` and `writable` are the only keys, `env` maps names without `=` to strings, and every `writable` path is absolute. It also checks the host platform, a single-owner installation, Full access rights for `full`, and a checkout outside Studio's own storage.
 
-`full` in Build mode replaces the launcher with the command in place. The command stays in the process group Mimir owns, gets Studio's safe environment plus `env`, reads `/dev/null`, and runs outside the sandbox.
+`full` in Build mode runs outside the sandbox. The command stays in Mimir's process group or Windows job and receives Studio's safe environment plus `env` with closed input.
 
-Every other case runs the command in the OS sandbox with the checkout as its root:
+Every other case requires OS isolation through bubblewrap on Linux, Seatbelt on macOS or MXC on Windows.
 
 - The launch fails with 125 when OS isolation is unavailable.
 - The command starts in the shell's directory if that is inside the checkout. Otherwise it starts in the checkout, and stderr says so.
 - `env` applies after the sandbox sets `HOME`, `PATH` and `TMPDIR`, so the session's exports win.
 - Each `writable` path is writable at the same path. Mimir records the shell's `cd` and `export` state there.
 - Studio's model folders are not mounted.
-- Stdin is `/dev/null`. Stdout and stderr belong to the command. Backend log lines never reach them.
+- Stdin is closed to input. Stdout and stderr belong to the command. Backend log lines never reach them.
 - In a linked worktree, the repository the worktree belongs to (its common Git directory, which holds the worktree's own Git directory) is mounted too, so Git works as in the repository's main checkout. The launcher mounts it only when the checkout's `.git` file names an entry `<repository>/worktrees/<name>` whose `gitdir` file names this checkout and whose `commondir` names a repository. Otherwise nothing extra is mounted and Git fails inside the sandbox.
 - In Plan mode the checkout is read-only, even under `full`, and so is a linked worktree's repository. The `writable` paths stay writable.
 
@@ -295,7 +299,9 @@ A restart asks Mimir to drain every hosted conversation, and Mimir refuses while
 
 ### Git workspace
 
-Studio reads Git for a project chat through the `git-workspace` command. The backend calls it by its qualified name, `dev.mimir.git-workspace:git-workspace`, so another plugin's command of the same name cannot take its place. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. Its draft button appears only while the conversation uses a Studio local model and no request runs.
+Studio reads Git for a project chat through the `git-workspace` command. The backend calls it by its qualified name, `dev.mimir.git-workspace:git-workspace`, so another plugin's command of the same name cannot take its place. The chat list shows each chat's branch and line counts from `git-summary`. Changes compares against `task`, which covers everything since the task started in a plugin worktree, or against `uncommitted`, which compares with `HEAD`. **Add to chat** puts selected diff lines in the draft. The commit box offers only the actions the plugin admits. To draft a message from the diff, select every file while the chat is idle and uses a Studio local model.
+
+Commit starts with an empty selection. Review uncommitted changes and select whole files. Studio sends the branch, HEAD and selected file versions to the plugin, which prepares a temporary Git index and refuses conflicting partial staging. A file version includes size and modification time, plus contents for regular files up to 128 KiB. If publication fails, the open panel can retry the failed step for that branch and commit. Amend requires an explicit menu selection.
 
 ### What Git runs on the host
 
@@ -307,7 +313,7 @@ Explicit actions such as committing, pushing, opening a pull request or creating
 
 ### Delete a chat
 
-`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. Removing a worktree can discard uncommitted changes. Deletion fails with 409 while the chat is working. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes it and calls Mimir's `delete`, which removes the saved conversation from this Mimir profile. The reply is `{"ok": true}`, also for a chat already deleted. When the removed worktree was on a detached HEAD whose commit no branch or tag holds, the reply adds `unreferenced_head`, that commit's ID. Git may delete it later. A chat another Mimir process has open is not deleted: `{"ok": false, "code": "busy", "message": ...}`. Git acts before the close because it needs the open session, so a refusal from the close or the delete can come after the worktree is removed. Then the reply is `{"ok": false, "code": "worktree_removed", "message": ...}`: the worktree is gone, the chat stays, and the message says what to do. A chat Studio opened only to reach Git is closed again however the delete ends.
+`DELETE /conversations/{id}` takes `{"remove_worktree": bool, "discard": bool}`. Removing a worktree can discard uncommitted changes. The dialog keeps the worktree by default. Deletion fails with 409 while the chat is working. Studio refuses worktree removal if another chat in the same profile uses the checkout or a subfolder, even with `discard` enabled. With `remove_worktree`, Studio asks the Git workspace plugin to remove the chat's worktree. If the plugin refuses, for example over uncommitted work without `discard`, the reply is `{"ok": false, "code": ..., "message": ...}` and the chat stays. Otherwise Studio closes it and calls Mimir's `delete`, which removes the saved conversation from this Mimir profile. The reply is `{"ok": true}`, also for a chat already deleted. When the removed worktree was on a detached HEAD whose commit no branch or tag holds, the reply adds `unreferenced_head`, that commit's ID. Git may delete it later. A chat another Mimir process has open is not deleted: `{"ok": false, "code": "busy", "message": ...}`. Git acts before the close because it needs the open session, so a refusal from the close or the delete can come after the worktree is removed. Then the reply is `{"ok": false, "code": "worktree_removed", "message": ...}`: the worktree is gone, the chat stays, and the message says what to do. A chat Studio opened only to reach Git is closed again however the delete ends.
 
 ### Files
 

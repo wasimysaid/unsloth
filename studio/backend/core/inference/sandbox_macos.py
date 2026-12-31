@@ -580,6 +580,8 @@ def build_profile(
     egress_port: int | None = None,
     approved_read_paths: tuple[str, ...] = (),
     approved_write_paths: tuple[str, ...] = (),
+    read_only_workdir: bool = False,
+    share_model_storage: bool = True,
 ) -> str:
     token = _render_spellings.set({})
     try:
@@ -591,6 +593,8 @@ def build_profile(
             egress_port = egress_port,
             approved_read_paths = approved_read_paths,
             approved_write_paths = approved_write_paths,
+            read_only_workdir = read_only_workdir,
+            share_model_storage = share_model_storage,
         )
     finally:
         _render_spellings.reset(token)
@@ -605,6 +609,8 @@ def _build_profile(
     egress_port: int | None,
     approved_read_paths: tuple[str, ...] = (),
     approved_write_paths: tuple[str, ...] = (),
+    read_only_workdir: bool = False,
+    share_model_storage: bool = True,
 ) -> str:
     state = studio_state_roots()
     granted_writes = _approved_grants(
@@ -613,7 +619,7 @@ def _build_profile(
     granted_reads = tuple(
         dict.fromkeys(_approved_grants(approved_read_paths, refused = state) + granted_writes)
     )
-    library = model_library_roots()
+    library = model_library_roots() if share_model_storage else ()
     readable_paths = (
         *_READ_ROOTS,
         *_TLS_TRUST_PATHS,
@@ -638,12 +644,13 @@ def _build_profile(
             for spelling in _sbpl_spellings(path, resolve = False)
         )
     )
-    write_filters = _path_filters((workdir, private_tmp))
+    writable = (private_tmp,) if read_only_workdir else (workdir, private_tmp)
+    write_filters = _path_filters(writable)
     device_filters = _path_filters(_DEVICES)
     # The workdir too: an AF_UNIX bind is network-bind, not a file operation.
     tmp_subpaths = tuple(
         f"(subpath {_sbpl_string(spelling)})"
-        for path in (private_tmp, workdir)
+        for path in writable
         for spelling in _sbpl_spellings(path)
     )
     mdns_filters = _literal_filters((_MDNSRESPONDER_SOCKET,))
@@ -690,6 +697,7 @@ def _build_profile(
             if (approved_write_filters := _path_filters(granted_writes))
             else []
         ),
+        *([_rule("deny file-write*", _path_filters((workdir,)))] if read_only_workdir else []),
         # This deny must follow the allowance.
         *(
             [_rule("deny file-write*", _path_filters(runtime_under))]
@@ -851,6 +859,8 @@ def prepare(plan: ToolLaunchPlan) -> PreparedSandboxLaunch:
                 egress_port = proxy.port if proxy else None,
                 approved_read_paths = tuple(plan.approved_read_paths or ()),
                 approved_write_paths = tuple(plan.approved_write_paths or ()),
+                read_only_workdir = plan.read_only_workdir,
+                share_model_storage = plan.share_model_storage,
             )
         except SandboxUnavailableError as exc:
             raise WorkdirUnsafeError(str(exc)) from exc

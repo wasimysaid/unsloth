@@ -32,7 +32,19 @@ fn repo() -> TempDir {
     dir
 }
 
-fn act(dir: &Path, request: Value) -> Value {
+fn act(dir: &Path, mut request: Value) -> Value {
+    if matches!(request["op"].as_str(), Some("commit" | "amend")) && request["selection"].is_null()
+    {
+        let workspace =
+            block_on(workspace::inspect(Git::default(), dir.to_str().unwrap())).unwrap();
+        let mut paths = json!({});
+        for item in request["paths"].as_array().into_iter().flatten() {
+            let path = item.as_str().unwrap();
+            paths[path] = json!(crate::diff::file_version(&workspace.checkout, path).unwrap());
+        }
+        request["selection"] = json!({"branch":workspace.branch.unwrap_or_default(),"head":workspace.head,"paths":paths});
+        request.as_object_mut().unwrap().remove("paths");
+    }
     block_on(dispatch(
         Git::default(),
         dir.to_str().unwrap(),
@@ -77,7 +89,7 @@ fn commit_and_amend_record_every_change_in_the_log() {
     assert_eq!(act(path, json!({"op":"capabilities"}))["commit"], true);
     let committed = act(
         path,
-        json!({"op":"commit","title":"Change both files","body":"Body line."}),
+        json!({"op":"commit","title":"Change both files","paths":["tracked","added"],"body":"Body line."}),
     );
     assert_eq!(committed["ok"], true);
     assert_eq!(committed["branch"], "main");
@@ -91,7 +103,7 @@ fn commit_and_amend_record_every_change_in_the_log() {
     fs::write(path.join("added"), "newer\n").unwrap();
     let amended = act(
         path,
-        json!({"op":"amend","title":"Change both files again"}),
+        json!({"op":"amend","title":"Change both files again","paths":["added"]}),
     );
     assert_eq!(amended["ok"], true);
     assert_eq!(
@@ -153,7 +165,10 @@ fn push_publishes_the_branch_and_never_forces() {
     );
     assert_eq!(act(path, json!({"op":"capabilities"}))["push"], true);
     assert_eq!(
-        act(path, json!({"op":"push"})),
+        act(
+            path,
+            json!({"op":"push","expected":{"branch":"main","head":git(path,&["rev-parse","HEAD"]).trim()}})
+        ),
         json!({"ok":true,"branch":"main","remote":"origin"})
     );
     let local = git(path, &["rev-parse", "HEAD"]);
@@ -220,7 +235,10 @@ fn a_large_untracked_tree_still_allows_a_commit() {
     }
     assert_eq!(act(path, json!({"op":"capabilities"}))["commit"], true);
     assert_eq!(
-        act(path, json!({"op":"commit","title":"Add the build"}))["ok"],
+        act(
+            path,
+            json!({"op":"commit","title":"Add a build file","paths":[format!("build/{name}0")]})
+        )["ok"],
         true
     );
 }
@@ -283,7 +301,10 @@ fn conflicts_and_operations_in_progress_say_what_blocks_a_commit() {
         "{refused}"
     );
     assert_eq!(
-        act(path, json!({"op":"commit","title":"Merge main"}))["ok"],
+        act(
+            path,
+            json!({"op":"commit","title":"Merge main","paths":["other"]})
+        )["ok"],
         true,
         "a commit concludes the merge"
     );
@@ -523,4 +544,108 @@ fn removing_a_worktree_refuses_uncommitted_changes_unless_discarded() {
         json!(null),
         "the branch still holds a detached worktree's commit"
     );
+}
+
+#[test]
+fn only_selected_files_enter_the_commit_and_partial_staging_survives() {
+    let dir = repo();
+    let path = dir.path();
+    fs::write(path.join("tracked"), "staged\n").unwrap();
+    git(path, &["add", "tracked"]);
+    fs::write(path.join("tracked"), "working\n").unwrap();
+    fs::write(path.join("new"), "wanted\n").unwrap();
+    fs::write(path.join("late"), "unrelated\n").unwrap();
+    let partial = act(
+        path,
+        json!({"op":"commit","title":"Partial","paths":["tracked"]}),
+    );
+    assert_eq!(partial["code"], "partial_staging");
+    let selected = act(
+        path,
+        json!({"op":"commit","title":"Selected","paths":["new"]}),
+    );
+    assert_eq!(selected["ok"], true, "{selected}");
+    assert_eq!(git(path, &["show", "HEAD:tracked"]), "one\n");
+    assert_eq!(git(path, &["show", ":tracked"]), "staged\n");
+    assert_eq!(git(path, &["show", "HEAD:new"]), "wanted\n");
+    assert_eq!(
+        git(path, &["status", "--porcelain"]),
+        "MM tracked\n?? late\n"
+    );
+    let amend = act(
+        path,
+        json!({"op":"amend","title":"Message only","paths":[]}),
+    );
+    assert_eq!(amend["ok"], true);
+    assert_eq!(
+        git(path, &["status", "--porcelain"]),
+        "MM tracked\n?? late\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hook_failure_leaves_the_real_index_untouched() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = repo();
+    let path = dir.path();
+    let hook = path.join(".git/hooks/pre-commit");
+    fs::write(&hook, "#!/bin/sh\ngit add -A\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(path.join("tracked"), "staged\n").unwrap();
+    git(path, &["add", "tracked"]);
+    fs::write(path.join("tracked"), "working\n").unwrap();
+    fs::write(path.join("other"), "new\n").unwrap();
+    let before = git(path, &["write-tree"]);
+    for op in ["commit", "amend"] {
+        let out = act(path, json!({"op":op,"title":"Refuse","paths":["other"]}));
+        assert_eq!(out["code"], "commit_failed", "{out}");
+        assert_eq!(git(path, &["write-tree"]), before);
+    }
+}
+
+#[test]
+fn a_stale_review_or_a_directory_cannot_expand_the_commit() {
+    let dir = repo();
+    let path = dir.path();
+    let expected = json!({"head":git(path,&["rev-parse","HEAD"]).trim(),"branch":"main"});
+    fs::create_dir(path.join("folder")).unwrap();
+    fs::write(path.join("folder/new"), "late").unwrap();
+    let out = act(
+        path,
+        json!({"op":"commit","title":"Select file","paths":["folder"]}),
+    );
+    assert_eq!(out["code"], "stale_selection");
+    git(path, &["commit", "--allow-empty", "-qm", "moved"]);
+    let mut selection = expected.clone();
+    selection["paths"] = json!({"folder/new":"stale"});
+    assert_eq!(
+        act(
+            path,
+            json!({"op":"commit","title":"Old","selection":selection})
+        )["code"],
+        "stale_selection"
+    );
+    for request in [
+        json!({"op":"push","expected":expected}),
+        json!({"op":"pull_request","title":"Old","expected":expected}),
+    ] {
+        assert_eq!(act(path, request)["code"], "stale_revision");
+    }
+}
+
+#[test]
+fn same_path_with_new_contents_requires_review() {
+    let dir = repo();
+    let path = dir.path();
+    fs::write(path.join("tracked"), "two").unwrap();
+    let version = crate::diff::file_version(path.to_str().unwrap(), "tracked").unwrap();
+    fs::write(path.join("tracked"), "new").unwrap();
+    let selection = json!({"branch":"main","head":git(path,&["rev-parse","HEAD"]).trim(),"paths":{"tracked":version}});
+    let result = act(
+        path,
+        json!({"op":"commit","title":"Stale","selection":selection}),
+    );
+    assert_eq!(result["code"], "stale_selection");
+    assert_eq!(git(path, &["show", "HEAD:tracked"]), "one\n");
 }

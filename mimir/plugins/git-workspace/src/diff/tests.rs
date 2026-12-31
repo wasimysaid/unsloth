@@ -49,7 +49,17 @@ fn lists_renames_deletions_and_untracked_files() {
     fs::remove_file(file("to delete")).unwrap();
     fs::write(file("ignored"), "should not appear").unwrap();
     fs::write(file("only local"), "hello\n").unwrap();
-    let changes = request(&dir, json!({"op":"changes","comparison":"uncommitted"}));
+    let mut changes = request(&dir, json!({"op":"changes","comparison":"uncommitted"}));
+    for row in changes["files"].as_array_mut().unwrap() {
+        let version = row.as_object_mut().unwrap().remove("version").unwrap();
+        assert_eq!(
+            version,
+            json!(file_version(
+                dir.path().to_str().unwrap(),
+                row["path"].as_str().unwrap()
+            ))
+        );
+    }
     assert_eq!(
         changes["files"],
         json!([
@@ -89,7 +99,17 @@ fn line_endings_and_modes_count_as_the_repositorys_own_settings_say() {
     run(dir.path(), &["commit", "-qm", "base"]);
     write("edited", "one\r\nTWO\r\n");
     write("saved again", "same\r\n");
-    let changes = request(&dir, json!({"op":"changes","comparison":"uncommitted"}));
+    let mut changes = request(&dir, json!({"op":"changes","comparison":"uncommitted"}));
+    for row in changes["files"].as_array_mut().unwrap() {
+        let version = row.as_object_mut().unwrap().remove("version").unwrap();
+        assert_eq!(
+            version,
+            json!(file_version(
+                dir.path().to_str().unwrap(),
+                row["path"].as_str().unwrap()
+            ))
+        );
+    }
     assert_eq!(
         changes["files"],
         json!([{"path":"edited","status":"modified","additions":1,"deletions":1}])

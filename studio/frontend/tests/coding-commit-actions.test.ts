@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   availableCommitActions,
+  publishCommit,
   runCommitAction,
 } from "../src/features/coding/commit-actions.ts";
 
@@ -71,20 +72,29 @@ test("commit and open PR stops at the first refusal and returns its message", as
   );
   assert.ok(action);
   const message = { title: "Resume downloads", body: "" };
-  assert.deepEqual(await runCommitAction(action, client, message), {
-    ok: false,
-    code: "push_rejected",
-    message: "The remote has newer commits.",
-  });
+  const selection = { branch: "b", head: "old", paths: { file: "version" } };
+  const failed = await runCommitAction(action, client, message, selection);
+  assert.ok(!failed.ok && failed.retry);
+  assert.equal(failed.code, "push_rejected");
+  assert.deepEqual(failed.retry.revision, { branch: "b", head: "h" });
   assert.deepEqual(calls, ["commit", "push"]);
   client.push = async () => {
     calls.push("push");
     return { ok: true, branch: "b", remote: "origin" } as never;
   };
   calls.length = 0;
-  assert.deepEqual(await runCommitAction(action, client, message), {
+  const open = client.pullRequest;
+  client.pullRequest = async () => {
+    calls.push("pull_request");
+    throw new Error("offline");
+  };
+  const prFailure = await publishCommit(client, failed.retry);
+  assert.ok(!prFailure.ok && prFailure.retry);
+  assert.equal(prFailure.retry.step, "pull_request");
+  client.pullRequest = open;
+  assert.deepEqual(await publishCommit(client, prFailure.retry), {
     ok: true,
     url: "https://example.test/pr/1",
   });
-  assert.deepEqual(calls, ["commit", "push", "pull_request"]);
+  assert.deepEqual(calls, ["push", "pull_request", "pull_request"]);
 });

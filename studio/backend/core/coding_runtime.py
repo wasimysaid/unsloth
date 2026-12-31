@@ -212,7 +212,7 @@ class CodingRuntime:
         return setup
 
     def _terminal_runner_supported(self) -> bool:
-        return self._owner_session and sys.platform == "linux"
+        return self._owner_session and sys.platform in {"linux", "darwin", "win32"}
 
     def _terminal_runner_allowed(self) -> bool:
         if not self._terminal_runner_supported():

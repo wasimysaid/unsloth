@@ -87,6 +87,10 @@ impl<'a> Review<'a> {
         })
     }
 
+    pub fn temporary_index(&self) -> String {
+        format!("{}/commit-index", self.directory)
+    }
+
     pub async fn run(&self, root: &str, args: &[&str], limit: usize) -> Result<GitOutput, String> {
         // Listing names does not convert file contents. Keep Git's normal
         // ignore rules, including info/exclude and the user's excludes file.

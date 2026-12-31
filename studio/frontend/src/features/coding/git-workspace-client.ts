@@ -19,6 +19,7 @@ export interface GitWorkspace {
 export type GitComparison = "uncommitted" | "task";
 export interface GitFile {
   path: string;
+  version?: string | null;
   old_path?: string;
   status:
     | "renamed"
@@ -66,6 +67,17 @@ export type GitResult<T = object> =
   | ({ ok: true } & T)
   | { ok: false; code: string; message: string };
 
+export interface GitRevision {
+  branch: string;
+  head: string;
+}
+
+export interface CommitSelection {
+  branch: string;
+  head: string | null;
+  paths: Record<string, string>;
+}
+
 export interface CommitMessage {
   title: string;
   body: string;
@@ -99,11 +111,12 @@ export function createGitWorkspaceClient(
   async function dispatch<T>(tail: string): Promise<T> {
     if (new TextEncoder().encode(tail).byteLength > 16 * 1024) {
       throw new Error(
-        "This request is too long for Git. Shorten the commit message.",
+        "This request is too long for Git. Select fewer files or shorten the commit message.",
       );
     }
     const key = createNavigationNonce();
-    const reply = await api.command!(id, COMMAND, tail, key);
+    if (!api.command) throw new Error("Git commands are unavailable.");
+    const reply = await api.command(id, COMMAND, tail, key);
     if (
       reply.conversation_id !== id ||
       reply.operation_id !== key ||
@@ -137,7 +150,8 @@ export function createGitWorkspaceClient(
 
   return {
     async available() {
-      const result = await api.commands!(id);
+      if (!api.commands) return false;
+      const result = await api.commands(id);
       return (
         result.conversation_id === id &&
         // Mimir lists the short name when no other plugin claims it.
@@ -166,16 +180,27 @@ export function createGitWorkspaceClient(
           );
           if (page.next_offset !== null && page.next_offset <= offset)
             throw new Error("Studio couldn't read the Git result. Try again.");
+          if (
+            pages.length > 0 &&
+            (page.base !== pages[0].base || page.total !== pages[0].total)
+          )
+            throw new Error(
+              "The checkout changed during review. Refresh the changes.",
+            );
           pages.push(page);
           offset = page.next_offset;
         }
         const { next_offset: _, ...listing } = pages[pages.length - 1];
-        // A file that moved between pages while Git was read is listed once.
+        // A duplicate between pages can hide a missing file. Require a complete list.
         const files = new Map(
           pages
             .flatMap((item) => item.files)
             .map((file) => [fileKey(file), file]),
         );
+        if (files.size !== listing.total)
+          throw new Error(
+            "The file list changed during review. Refresh the changes.",
+          );
         return { ...listing, files: [...files.values()] };
       }),
     patch: (comparison: GitComparison, file: GitFile) =>
@@ -190,21 +215,21 @@ export function createGitWorkspaceClient(
       dispatch<GitResult<GitCapabilities>>(
         JSON.stringify({ op: "capabilities" }),
       ),
-    commit: (message: CommitMessage) =>
+    commit: (message: CommitMessage & { selection: CommitSelection }) =>
       dispatch<GitResult<{ branch: string; head: string }>>(
         JSON.stringify({ op: "commit", ...message }),
       ),
-    amend: (message: CommitMessage) =>
+    amend: (message: CommitMessage & { selection: CommitSelection }) =>
       dispatch<GitResult<{ branch: string; head: string }>>(
         JSON.stringify({ op: "amend", ...message }),
       ),
-    push: () =>
+    push: (expected?: GitRevision) =>
       dispatch<GitResult<{ branch: string; remote: string }>>(
-        JSON.stringify({ op: "push" }),
+        JSON.stringify({ op: "push", expected }),
       ),
-    pullRequest: (message: CommitMessage) =>
+    pullRequest: ({ title, body }: CommitMessage, expected?: GitRevision) =>
       dispatch<GitResult<{ url: string | null; base: string }>>(
-        JSON.stringify({ op: "pull_request", ...message }),
+        JSON.stringify({ op: "pull_request", title, body, expected }),
       ),
     remove: (id: string, discard = false) =>
       dispatch<GitResult<{ checkout: string }>>(

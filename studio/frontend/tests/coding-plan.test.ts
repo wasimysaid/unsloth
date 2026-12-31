@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { goalActionDisabledReason } from "../src/features/coding/goal.ts";
-import { CodingHttpError } from "../src/features/coding/errors.ts";
+import { CodingHttpError, CodingOverlapError } from "../src/features/coding/errors.ts";
 import type {
   NativePlan,
   PlanDecision,
@@ -500,6 +500,7 @@ test("late mode or plan replies cannot reconnect a detached surface", async () =
       resolve = done;
     });
   const pending = h.run.decidePlan(plan, "implement");
+  await new Promise(resolve => setImmediate(resolve)); // Let overlap preflight complete.
   h.run.detach();
   resolve({
     conversation_id: "conversation",
@@ -718,5 +719,36 @@ test("/build leaves plan mode through the native mode API when the registry has 
   assert.deepEqual(h.calls, [{ id: "conversation", mode: "build" }]);
   await h.state(built());
   assert.equal(h.run.getSnapshot().native?.configuration.mode, "build");
+  h.run.detach();
+});
+
+
+test("implementing a plan checks the project, saving it remains available", async () => {
+  const h = harness();
+  await h.start();
+  h.api.checkOverlap = async () => ({ cwd: "/project", conversations: [{ id: "other" }] });
+  for (const decision of ["implement", "implement_fresh"] as const) {
+    await h.run.decidePlan(plan, decision);
+    assert.match(h.run.getSnapshot().planControlError ?? "", /Another chat/);
+  }
+  assert.deepEqual(h.calls, []);
+  await h.run.decidePlan(plan, "save_and_stop");
+  assert.equal(h.calls.length, 1);
+  h.run.detach();
+});
+
+
+test("native overlap after plan preflight leaves the plan reviewable", async () => {
+  const h = harness();
+  await h.start();
+  h.api.decidePlan = async () => {
+    throw new CodingOverlapError({ cwd: "/project", conversations: [{ id: "busy" }] });
+  };
+  await h.run.decidePlan(plan, "implement");
+  const state = h.run.getSnapshot();
+  assert.match(state.planControlError ?? "", /Another chat/);
+  assert.equal(state.planControl, null);
+  assert.equal(state.planControlReconciling, false);
+  assert.equal(state.native?.plan?.id, plan.id);
   h.run.detach();
 });

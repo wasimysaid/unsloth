@@ -296,6 +296,7 @@ export function CodingSurface({
     run?.subscribe ?? (() => () => {}),
     run?.getSnapshot ?? (() => null),
   );
+  const recovered = useSyncExternalStore(draft.subscribe, draft.recovered);
   const { refreshGit } = useCodingPanel();
   const requestId = state?.native?.active_request;
   const priorRequest = useRef(requestId);
@@ -690,6 +691,14 @@ export function CodingSurface({
                       className="flex flex-col gap-1 text-xs empty:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       data-testid="coding-event-status"
                     >
+                      {recovered && (
+                        <CodingUnsentDraft
+                          input={recovered}
+                          draft={draft}
+                          canEdit={canEdit}
+                          onRestore={draft.dismissRecovered}
+                        />
+                      )}
                       {state.rejectedSubmission && (
                         <CodingUnsentDraft
                           input={state.rejectedSubmission}

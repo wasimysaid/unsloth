@@ -770,15 +770,15 @@ rows, `filesBeingWritten`); the harness sends no path for anything else.
 
 Changes shows "branch into base branch", the file count and `+/−` totals, one
 row per file and the unified diff of the open row, which takes the same line
-picking. The commit box offers only the actions `capabilities` admits:
-Commit, Commit and push, Commit and open PR, Amend last commit. The first is the
-primary button (Cmd or Ctrl+Enter), the rest sit in its menu, and a flow stops at
-the first refusal and shows the plugin's message. The workspace reads
+picking. Select the files to commit in the uncommitted comparison, or in the task
+comparison before the first task commit. Commit and publish shortcuts act on the
+selection. Amend requires a menu choice. After a successful commit, retrying
+publication resumes at the failed step and checks the branch and commit again.
+The workspace reads
 `capabilities` with each Git listing and hands them to the panel and the status card,
 so one `CommitMenu` (`commit-box.tsx`) serves the commit box's chevron and the
 finished card's Commit. The write-from-diff button
-shows only while the conversation uses a Studio local model and no request is
-running; `POST /api/coding/conversations/{id}/commit-message` drafts a title
+requires all listed changes to be selected, a Studio local model and an idle chat. `POST /api/coding/conversations/{id}/commit-message` drafts a title
 and body from a bounded diff with that model, outside the conversation, and an
 `unavailable` reply hides the button until the model changes.
 

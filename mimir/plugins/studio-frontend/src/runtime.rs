@@ -25,6 +25,29 @@ use std::{
 
 const MAX_PENDING_COMMANDS: usize = 64;
 
+async fn project_overlap(
+    context: &CallContext,
+    target: &api::ViewState,
+    peers: Vec<std::rc::Weak<api::Session>>,
+) -> Result<Overlap, Error> {
+    let mut overlap = Overlap::new(target);
+    for peer in peers {
+        let Some(peer) = peer.upgrade() else {
+            continue;
+        };
+        let state = peer.state(context).await.map_err(|error| match error {
+            api::SessionError::Closed => Error::new(
+                "busy",
+                "Another conversation is closing. Wait for cleanup, then retry.",
+            ),
+            error => native_error(error),
+        })?;
+        overlap.include(&target.info.id, &state);
+    }
+    overlap.conversations.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok::<_, Error>(overlap)
+}
+
 // These futures borrow the live callback context and must never escape `Frontend::run`.
 enum Completion {
     Opened {
@@ -759,6 +782,14 @@ impl Runtime {
             Completion::Reply { id, attachment: Some((conversation, session)), result }
         }.boxed_local())
     }
+    fn peers(&self, conversation: &str) -> Vec<std::rc::Weak<api::Session>> {
+        self.sessions
+            .iter()
+            .filter(|(id, _)| id.as_str() != conversation)
+            .map(|(_, owner)| Rc::downgrade(&owner.session))
+            .collect()
+    }
+
     fn retain<'a>(
         &mut self,
         context: &'a CallContext,
@@ -784,6 +815,8 @@ impl Runtime {
             | Command::Project(_) => None,
             _ => unreachable!("only independent native waits are retained here"),
         };
+        let admission = self.prompt_admission.clone();
+        let peers = admission::launch_route(&command).map(|_| self.peers(conversation.unwrap()));
         let connections = self.connections.clone();
         let route = conversation
             .map(|id| self.owner(id).map(|owner| owner.route.clone()))
@@ -802,9 +835,11 @@ impl Runtime {
                 // Waiting inline would prevent the pending configure from completing.
                 let _launch = if let Some(expected) = admission::launch_route(&command) {
                     let guard = route.as_ref().unwrap().lock().await;
+                    let admission_guard = admission.lock().await;
                     let state = session.unwrap().state(context).await.map_err(native_error)?;
-                    admission::check_route(&state, Some(expected))?;
-                    Some(guard)
+                    admission::check_route(&state, expected)?;
+                    project_overlap(context, &state, peers.unwrap()).await?.check()?;
+                    Some((guard, admission_guard))
                 } else {
                     None
                 };
@@ -1388,12 +1423,7 @@ impl Runtime {
         self.interrupt(&conversation);
         let session = self.session(&conversation)?.clone();
         let route = self.owner(&conversation)?.route.clone();
-        let peers: Vec<_> = self
-            .sessions
-            .iter()
-            .filter(|(id, _)| *id != &conversation)
-            .map(|(_, owner)| Rc::downgrade(&owner.session))
-            .collect();
+        let peers = self.peers(&conversation);
         let admission = self.prompt_admission.clone();
         Ok(async move {
             let result = async {
@@ -1408,19 +1438,7 @@ impl Runtime {
                     return Ok(json!({"conversation_id":conversation,"submission_key":submission_key,"request_id":request_id}));
                 }
                 let target = session.state(context).await.map_err(native_error)?;
-                let overlap = async {
-                    let mut overlap = Overlap::new(&target);
-                    for peer in peers {
-                        let Some(peer) = peer.upgrade() else { continue; };
-                        let state = peer.state(context).await.map_err(|error| match error {
-                            api::SessionError::Closed => Error::new("busy", "Another conversation is closing. Wait for cleanup, then retry."),
-                            error => native_error(error),
-                        })?;
-                        overlap.include(&target.info.id, &state);
-                    }
-                    overlap.conversations.sort_by(|a, b| a.id.cmp(&b.id));
-                    Ok::<_, Error>(overlap)
-                };
+                let overlap = project_overlap(context, &target, peers);
                 match command {
                     Command::Overlap(_) => Ok(json!(overlap.await?)),
                     Command::Prompt { submission_key, input, delivery, overlap_confirmed, expected_route, .. } => {

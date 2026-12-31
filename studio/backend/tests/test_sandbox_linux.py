@@ -715,6 +715,18 @@ def test_coding_checkout_does_not_mount_model_storage_or_create_cache_directorie
         launch.cleanup()
 
 
+def test_code_plan_mounts_the_checkout_read_only(bwrap, tmp_path):
+    launch = sandbox_linux.prepare(
+        _plan(tmp_path, read_only_workdir = True, share_model_storage = False)
+    )
+    try:
+        workdir = os.path.realpath(tmp_path)
+        assert (workdir, workdir) in _pairs(launch.argv, "--ro-bind")
+        assert (workdir, workdir) not in _pairs(launch.argv, "--bind")
+    finally:
+        launch.cleanup()
+
+
 def test_the_cache_mount_points_are_made_here_and_left(bwrap, tmp_path, cache):
     workdir = tmp_path / "session"
     workdir.mkdir()

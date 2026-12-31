@@ -1184,6 +1184,34 @@ def _kept_chat(code: str, unreferenced_head) -> str:
     return "The worktree was removed. " + then
 
 
+# Serialize creating a new reference with checking and removing its checkout.
+_worktree_lock = asyncio.Lock()
+
+
+async def _check_worktree_users(runtime, conversation_id: str, checkout: str) -> None:
+    root = Path(checkout).resolve()
+    conflict = HTTPException(
+        409, "Another chat uses this worktree. Keep the worktree when deleting this chat."
+    )
+    cursor = None
+    seen = set()
+    while True:
+        page = await runtime.command("list", {"cursor": cursor})
+        for peer in page["sessions"]:
+            if peer["id"] != conversation_id and Path(peer["cwd"]).resolve().is_relative_to(root):
+                raise conflict
+        cursor = page.get("next_cursor")
+        if cursor is None:
+            break
+        if not isinstance(cursor, str) or not cursor or cursor in seen:
+            raise HTTPException(502, "Studio could not check all worktree users.")
+        seen.add(cursor)
+    # Live sessions can precede their first saved history entry.
+    live = await runtime.command("overlap", {"conversation_id": conversation_id})
+    if live["conversations"] != []:
+        raise conflict
+
+
 @_interactive.delete("/conversations/{conversation_id}")
 async def delete_conversation(
     request: Request,
@@ -1223,11 +1251,13 @@ async def delete_conversation(
                 workspace = await _git_workspace(runtime, conversation_id, {"op": "inspect"})
                 if not (workspace.get("base") and workspace.get("id")):
                     raise HTTPException(409, "This chat has no worktree to remove.")
-                removed = await _git_workspace(
-                    runtime,
-                    conversation_id,
-                    {"op": "remove", "id": workspace["id"], "discard": body.discard},
-                )
+                async with _worktree_lock:
+                    await _check_worktree_users(runtime, conversation_id, workspace["checkout"])
+                    removed = await _git_workspace(
+                        runtime,
+                        conversation_id,
+                        {"op": "remove", "id": workspace["id"], "discard": body.discard},
+                    )
             except (ValueError, KeyError, TypeError) as exc:
                 raise HTTPException(502, "Studio could not read this chat's worktree.") from exc
             if removed.get("ok") is not True:
@@ -1457,7 +1487,8 @@ async def create_conversation(body: ProjectSelection, request: Request):
     target = await asyncio.to_thread(get_app_setting, _SUMMARY_DEFAULT)
     if target is not None:
         params["summary_model"] = target
-    state = await _command(request, "create", params, generation = generation)
+    async with _worktree_lock:
+        state = await _command(request, "create", params, generation = generation)
     if target is not None:
         # Use the saved routing choice only for new chats.
         key = f"{_SUMMARY_DEFAULT}:{state['info']['id']}"

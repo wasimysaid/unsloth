@@ -575,7 +575,13 @@ def build_launch_request(
     limitations = _scan_workdir(workdir, required = required)
     selected_runtime = _selected_runtime(plan)
     runtime_roots = _runtime_read_roots(selected_runtime, _trusted_terminal_path_dirs(plan))
-    readonly = _without_nested(runtime_roots + _model_read_roots(workdir, runtime_roots))
+    # The capability probe uses a minimal plan with the default workdir policy.
+    model_roots = (
+        _model_read_roots(workdir, runtime_roots)
+        if getattr(plan, "share_model_storage", True)
+        else []
+    )
+    readonly = _without_nested(runtime_roots + model_roots)
     egress_rules = _egress_rules(plan)
     rc_dir = _download_rc_dir() if egress_rules else None
     if rc_dir:
@@ -592,7 +598,13 @@ def build_launch_request(
         if private_temp_dir is not None
         else []
     )
-    readwrite = [workdir, *approved_write, *private_temp]
+    if getattr(plan, "read_only_workdir", False):
+        readwrite = [*approved_write, *private_temp]
+        if any(_within(workdir, path) or _within(path, workdir) for path in readwrite):
+            raise MxcPolicyError("a writable path overlaps the read-only checkout")
+        readonly = _without_nested([*readonly, workdir])
+    else:
+        readwrite = [workdir, *approved_write, *private_temp]
     approved_read = [
         path
         for path in _approved_grants(getattr(plan, "approved_read_paths", ()))
@@ -616,6 +628,13 @@ def build_launch_request(
     workdir_identity = _object_identity(workdir, directory = True)
     if cwd_alias is not None:
         cwd_alias = _checked_cwd_alias(cwd_alias, workdir_identity)
+    start = cwd_alias or workdir
+    if start_directory := getattr(plan, "start_directory", None):
+        folder = _safe_canonical_path(start_directory, directory = True)
+        if not _within(folder, workdir):
+            raise MxcPolicyError("the starting directory is outside the checkout")
+        if folder != workdir:
+            start = os.path.join(start, os.path.relpath(folder, workdir))
     run_id = run_id or uuid.uuid4().hex
     workload_env = dict(plan.env)
     # Downloads must not see session-installed executables.
@@ -641,7 +660,7 @@ def build_launch_request(
         "process": {
             "commandLine": command_line,
             # Grants, scans and identities stay on the canonical workdir.
-            "cwd": cwd_alias or workdir,
+            "cwd": start,
             "env": [f"{key}={value}" for key, value in sorted(workload_env.items())],
             "timeout": 0
             if plan.timeout_seconds is None

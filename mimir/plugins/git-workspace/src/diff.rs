@@ -272,7 +272,9 @@ async fn changes(git: &Review<'_>, root: &str, base: &str, offset: usize) -> Res
     let mut page = Vec::new();
     let mut size = 0;
     for file in files.iter().skip(offset).take(100) {
-        let encoded = serde_json::to_vec(file).map_err(|e| e.to_string())?.len() + 1;
+        let mut row = json!(file);
+        row["version"] = json!(file_version(root, file.path));
+        let encoded = serde_json::to_vec(&row).map_err(|e| e.to_string())?.len() + 1;
         if size + encoded > PAGE_BYTES {
             if page.is_empty() {
                 return Err("A Git path exceeds the display limit.".into());
@@ -280,7 +282,7 @@ async fn changes(git: &Review<'_>, root: &str, base: &str, offset: usize) -> Res
             break;
         }
         size += encoded;
-        page.push(file);
+        page.push(row);
     }
     let next = offset.saturating_add(page.len());
     Ok(json!({
@@ -291,6 +293,31 @@ async fn changes(git: &Review<'_>, root: &str, base: &str, offset: usize) -> Res
         "deletions": deletions,
         "next_offset": (next < files.len()).then_some(next),
     }))
+}
+
+/// Bind a file selection to its working copy, including untracked files.
+pub(crate) fn file_version(root: &str, path: &str) -> Option<String> {
+    use std::{fs, io::ErrorKind, path::Path};
+    validate_path(path).ok()?;
+    #[cfg(target_os = "wasi")]
+    let root = mimir_plugin_sdk::raw::host_paths::to_guest(root).ok()?;
+    let file = Path::new(&root).join(path);
+    let meta = match fs::symlink_metadata(&file) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Some("deleted".into()),
+        Err(_) => return None,
+    };
+    // Bound the extra work on every panel refresh. Large files and gitlinks
+    // use size and modification time, as in the project file viewer.
+    let mut hash = Sha256::new();
+    hash.update(meta.len().to_le_bytes());
+    hash.update(format!("{:?}", meta.modified().ok()?));
+    if meta.is_file() && meta.len() <= 128 * 1024 {
+        hash.update(fs::read(file).ok()?);
+    } else if meta.is_symlink() {
+        hash.update(fs::read_link(file).ok()?.as_os_str().as_encoded_bytes());
+    }
+    Some(format!("{:x}", hash.finalize()))
 }
 
 fn validate_path(path: &str) -> Result<(), String> {

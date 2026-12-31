@@ -1079,10 +1079,11 @@ def prepare(plan: ToolLaunchPlan) -> PreparedSandboxLaunch:
                 argv += ["--ro-bind-try", path, path]
         for path in approved_writes:
             argv += ["--bind-try", path, path]
-        argv += ["--bind", workdir, inner]
+        workdir_bind = "--ro-bind" if plan.read_only_workdir else "--bind"
+        argv += [workdir_bind, workdir, inner]
         if inner != workdir:
-            argv += ["--bind", workdir, workdir]
-        # Must come after both writable binds.
+            argv += [workdir_bind, workdir, workdir]
+        # Must come after both workdir binds.
         for path in workdir_runtime_paths:
             argv += ["--ro-bind", path, path]
             if inner != workdir:

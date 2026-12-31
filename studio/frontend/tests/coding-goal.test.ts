@@ -580,3 +580,19 @@ test("typing to a blocked goal resumes it with the user's words; accepting sends
   );
   h.run.detach();
 });
+
+
+test("goal launches wait for a busy project while pause stays available", async () => {
+  const h = harness();
+  const view = native();
+  for (const entry of view.goal_controls!.actions) entry.admitted = true;
+  await h.start(view);
+  h.api.checkOverlap = async () => ({ cwd: "/project", conversations: [{ id: "other" }] });
+  for (const change of [{ action: "start", objective: "work" }, { action: "resume" }] as const) {
+    assert.equal(await h.run.changeGoal({ ...change, revision: "owner:goal:1" }), false);
+    assert.match(h.run.getSnapshot().goalNotice ?? "", /Another chat/);
+  }
+  assert.deepEqual(h.changes, []);
+  assert.equal(await h.run.changeGoal({ action: "pause", revision: "owner:goal:1" }), true);
+  h.run.detach();
+});

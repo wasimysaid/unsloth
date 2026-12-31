@@ -47,7 +47,7 @@ export function DeleteChatDialog({
   /** Draws the dialog in place inside this element, without a backdrop. */
   container?: HTMLElement | null;
 }) {
-  const [removeWorktree, setRemoveWorktree] = useState(true);
+  const [removeWorktree, setRemoveWorktree] = useState(false);
   const [worktreeGone, setWorktreeGone] = useState(false);
   const offered = worktree !== null && !worktreeGone;
   const [step, setStep] = useState<"confirm" | "discard" | "busy">(

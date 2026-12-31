@@ -35,7 +35,7 @@ pub fn check_change(state: &api::ViewState, change: &ConfigurationChange) -> Res
 
 // Only decisions that launch work need model admission. Saving or stopping
 // must remain possible when a provider disappears.
-pub fn launch_route(command: &Command) -> Option<&ExpectedRoute> {
+pub fn launch_route(command: &Command) -> Option<Option<&ExpectedRoute>> {
     match command {
         Command::DecidePlan {
             decision: api::PlanDecision::Implement | api::PlanDecision::ImplementFresh,
@@ -46,7 +46,7 @@ pub fn launch_route(command: &Command) -> Option<&ExpectedRoute> {
             change: api::GoalChange::Start(_) | api::GoalChange::Resume(_),
             expected_route,
             ..
-        } => expected_route.as_ref(),
+        } => Some(expected_route.as_ref()),
         _ => None,
     }
 }
@@ -190,7 +190,10 @@ mod tests {
                 .command()
             };
             let command = decode(params.clone()).unwrap().1;
-            let expected = launch_route(&command);
+            let mut legacy = params.clone();
+            legacy.as_object_mut().unwrap().remove("expected_route");
+            assert_eq!(launch_route(&decode(legacy).unwrap().1).is_some(), launches);
+            let expected = launch_route(&command).flatten();
             assert_eq!(expected.is_some(), launches);
             view.configuration.provider = Some("studio-local".into());
             check_route(&view, expected).unwrap();

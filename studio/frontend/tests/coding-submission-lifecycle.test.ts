@@ -1030,3 +1030,63 @@ test("a fresh plan waits for explicit Send if the owner changed after rendering"
   assert.match(runtime.text, /Keep this local/);
   h.run.detach();
 });
+
+
+test("switching chats during preflight retains rich input in its own draft only", async () => {
+  for (const newer of [false, true]) {
+    const session = createCodingSession(sessionApi(async (cwd) => ({ id: "created", cwd })), { memory: null });
+    await session.openConversation("conversation");
+    const draft = session.getSnapshot().draft;
+    const h = await harness();
+    let finish!: () => void;
+    h.api.checkOverlap = () => new Promise(resolve => {
+      finish = () => resolve({ cwd: "/project", conversations: [] });
+    });
+    const text = draftB(draft);
+    const expected = draft.input(text);
+    const sending = runRuntime.submitCodingDraft(h.run, text, draft);
+    await session.openConversation("other");
+    h.run.detach();
+    assert.equal(session.getSnapshot().draft.getSnapshot().text, "");
+    if (newer) {
+      await session.openConversation("conversation");
+      session.getSnapshot().draft.syncText("next");
+    }
+    finish();
+    await sending;
+    if (!newer) await session.openConversation("conversation");
+    assert.equal(h.calls.length, 0);
+    assert.equal(session.getSnapshot().draft, draft);
+    if (newer) {
+      assert.equal(draft.getSnapshot().text, "next");
+      assert.deepEqual(draft.recovered(), { text, ...expected });
+    } else {
+      assert.equal(draft.getSnapshot().text, text);
+      assert.deepEqual(draft.input(text), expected);
+    }
+  }
+});
+
+
+test("leaving an overlap dialog recovers input, leaving after dispatch never duplicates it", async () => {
+  const h = await harness();
+  const draft = createInputDraft();
+  h.api.checkOverlap = async () => ({ cwd: "/project", conversations: [{ id: "busy" }] });
+  await runRuntime.submitCodingDraft(h.run, "unsent", draft);
+  assert.equal(draft.hasPendingInput(), true);
+  h.run.detach();
+  assert.equal(draft.getSnapshot().text, "unsent");
+  assert.equal(h.calls.length, 0);
+  for (const accepted of [true, false]) {
+    const next = await harness();
+    next.holdSubmissions();
+    const sending = runRuntime.submitCodingDraft(next.run, "sent", draft);
+    await until(() => next.calls.length === 1);
+    next.run.detach();
+    next.release(accepted);
+    await sending;
+    assert.equal(draft.getSnapshot().text, "");
+    assert.equal(draft.recovered(), null);
+    assert.equal(draft.hasPendingInput(), false);
+  }
+});

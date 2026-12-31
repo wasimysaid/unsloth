@@ -21,6 +21,7 @@ import {
   GitBranch,
   GitBranchPlus,
   LoaderCircle,
+  RefreshCw,
 } from "lucide-react";
 import {
   type ReactNode,
@@ -113,6 +114,7 @@ function useGitChanges(
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey moves on each settled turn.
   useEffect(() => {
     if (!own || !active) return;
+    setRead({ phase: "loading" });
     let current = true;
     api
       .changes(comparison)
@@ -153,7 +155,7 @@ function NewWorktree({
         }
       }}
     >
-      <PopoverTrigger asChild>
+      <PopoverTrigger asChild={true}>
         <IconButton label="New worktree" size="sm" title="New worktree">
           <GitBranchPlus strokeWidth={1.75} />
         </IconButton>
@@ -197,7 +199,7 @@ function NewWorktree({
               placeholder="fix-parser"
               pattern="[a-z0-9][a-z0-9\-]{0,63}"
               maxLength={64}
-              required
+              required={true}
               title="Lowercase letters, numbers and hyphens"
               disabled={busy}
             />
@@ -331,10 +333,29 @@ export function GitReviewPanel({
   const file = changes?.files.find((item) => fileKey(item) === key) ?? null;
   const { patch, error: patchError } = usePatch(api, comparison, file);
   const branch = workspace.branch ?? workspace.head?.slice(0, 8);
-  // Commit stages everything, so the listing is the commit only when no task commit exists yet.
-  const allInCommit =
-    can?.commit &&
-    (comparison === "uncommitted" || workspace.head === workspace.base);
+  const [choice, setChoice] = useState<{
+    listing: GitChanges;
+    keys: Set<string>;
+  } | null>(null);
+  const included =
+    choice?.listing === changes ? choice.keys : new Set<string>();
+  const reviewable =
+    changes && (!workspace.head || changes.base === workspace.head);
+  const paths = new Map<string, string>();
+  for (const item of changes?.files ?? []) {
+    if (!included.has(fileKey(item)) || !item.version) continue;
+    if (item.status === "renamed" && item.old_path)
+      paths.set(item.old_path, "deleted");
+    paths.set(item.path, item.version);
+  }
+  const selection =
+    reviewable && workspace.branch
+      ? {
+          branch: workspace.branch,
+          head: workspace.head,
+          paths: Object.fromEntries(paths),
+        }
+      : null;
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-coding-panel text-foreground"
@@ -345,7 +366,7 @@ export function GitReviewPanel({
           <GitBranch
             className="size-3.5 shrink-0 text-muted-foreground"
             strokeWidth={1.75}
-            aria-hidden
+            aria-hidden={true}
           />
           {branch && (
             <span className="min-w-0 truncate font-mono text-ui-12 font-medium">
@@ -363,14 +384,14 @@ export function GitReviewPanel({
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {workspace.base && (
               <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+                <DropdownMenuTrigger asChild={true}>
                   <button
                     type="button"
                     aria-label={`Compare: ${comparisons[comparison].label}`}
                     className="flex h-6.5 items-center gap-1.25 rounded-full bg-secondary px-2.5 font-heading text-ui-12 font-medium text-secondary-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {comparisons[comparison].label}
-                    <ChevronDown className="size-3" aria-hidden />
+                    <ChevronDown className="size-3" aria-hidden={true} />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="unsloth-plus-menu">
@@ -386,7 +407,10 @@ export function GitReviewPanel({
                       >
                         {comparisons[value].label}
                         {value === comparison && (
-                          <Check className="ml-auto size-3.5" aria-hidden />
+                          <Check
+                            className="ml-auto size-3.5"
+                            aria-hidden={true}
+                          />
                         )}
                       </DropdownMenuItem>
                     ),
@@ -394,9 +418,24 @@ export function GitReviewPanel({
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            <IconButton label="Refresh Git changes" size="sm" onClick={refresh}>
+              <RefreshCw className="size-3.5" />
+            </IconButton>
             {worktree}
           </span>
         </div>
+        {changes && !reviewable && (can?.commit || can?.amend) && (
+          <button
+            type="button"
+            className="text-left text-ui-12 underline"
+            onClick={() => {
+              setComparison("uncommitted");
+              setSelected(undefined);
+            }}
+          >
+            Review uncommitted changes to commit
+          </button>
+        )}
         {changes && changes.total > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui-12p5 text-muted-foreground">
             <span>
@@ -407,7 +446,24 @@ export function GitReviewPanel({
               removed={changes.deletions}
               className="text-ui-12"
             />
-            {allInCommit && <span>· Commit includes all changes</span>}
+            {can?.commit && reviewable && (
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  disabled={changes.files.some((item) => !item.version)}
+                  checked={included.size === changes.total}
+                  onChange={(event) =>
+                    setChoice({
+                      listing: changes,
+                      keys: new Set(
+                        event.target.checked ? changes.files.map(fileKey) : [],
+                      ),
+                    })
+                  }
+                />
+                Include all ({included.size} selected)
+              </label>
+            )}
           </div>
         )}
       </div>
@@ -416,86 +472,118 @@ export function GitReviewPanel({
           <div role="alert" className="p-2 text-ui-12 text-destructive">
             {error}
           </div>
-        ) : !changes ? (
+        ) : changes ? (
+          changes.total === 0 ? (
+            <div className="flex min-h-32 flex-1 flex-col items-center justify-center gap-2 pb-6 text-center">
+              <Check className="size-5 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">
+                {comparisons[comparison].empty}
+              </p>
+            </div>
+          ) : (
+            changes.files.map((item) => {
+              const id = fileKey(item);
+              const expanded = id === key;
+              const slash = item.path.lastIndexOf("/");
+              const status = fileStatus[item.status];
+              return (
+                <div key={id} className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    {can?.commit && reviewable && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Include ${item.path} in commit`}
+                        disabled={!item.version}
+                        title={
+                          item.version
+                            ? undefined
+                            : "Refresh to confirm this file before committing."
+                        }
+                        checked={included.has(id)}
+                        onChange={(event) => {
+                          const keys = new Set(included);
+                          if (event.target.checked) keys.add(id);
+                          else keys.delete(id);
+                          setChoice({ listing: changes, keys });
+                        }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      title={
+                        item.old_path
+                          ? `${item.old_path} → ${item.path}`
+                          : item.path
+                      }
+                      onClick={() => setSelected(expanded ? null : id)}
+                      className={cn(
+                        "flex h-8 w-full min-w-0 items-center gap-2.25 rounded-lg px-2 text-left text-ui-13 transition-colors hover:bg-[var(--panel-input-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        expanded && "bg-[var(--panel-input-surface)]",
+                      )}
+                    >
+                      <span className="grid w-3 shrink-0 place-items-center text-muted-foreground">
+                        {expanded ? (
+                          <ChevronDown className="size-3" aria-hidden={true} />
+                        ) : (
+                          <ChevronRight className="size-3" aria-hidden={true} />
+                        )}
+                      </span>
+                      <span
+                        title={status.label}
+                        className={cn(
+                          "w-3.5 shrink-0 font-mono text-ui-11 font-semibold",
+                          status.tone,
+                        )}
+                      >
+                        <span aria-hidden={true}>{status.letter}</span>
+                        <span className="sr-only">{status.label}</span>
+                      </span>
+                      <span className="min-w-0 truncate font-medium">
+                        {item.path.slice(slash + 1)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-ui-12 text-muted-foreground">
+                        {slash >= 0 ? item.path.slice(0, slash) : ""}
+                      </span>
+                      <DiffCount
+                        added={item.additions}
+                        removed={item.deletions}
+                      />
+                    </button>
+                  </div>
+                  {expanded && (
+                    <PatchView
+                      patch={patch}
+                      error={patchError}
+                      path={item.path}
+                      onReference={onReference}
+                      onRefresh={refresh}
+                    />
+                  )}
+                </div>
+              );
+            })
+          )
+        ) : (
           <output className="flex items-center gap-2 p-2 text-ui-12 text-muted-foreground">
             <LoaderCircle className="size-3 animate-spin" />
             Reading changes…
           </output>
-        ) : changes.total === 0 ? (
-          <div className="flex min-h-32 flex-1 flex-col items-center justify-center gap-2 pb-6 text-center">
-            <Check className="size-5 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              {comparisons[comparison].empty}
-            </p>
-          </div>
-        ) : (
-          changes.files.map((item) => {
-            const id = fileKey(item);
-            const expanded = id === key;
-            const slash = item.path.lastIndexOf("/");
-            const status = fileStatus[item.status];
-            return (
-              <div key={id} className="min-w-0">
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  title={
-                    item.old_path
-                      ? `${item.old_path} → ${item.path}`
-                      : item.path
-                  }
-                  onClick={() => setSelected(expanded ? null : id)}
-                  className={cn(
-                    "flex h-8 w-full min-w-0 items-center gap-2.25 rounded-lg px-2 text-left text-ui-13 transition-colors hover:bg-[var(--panel-input-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    expanded && "bg-[var(--panel-input-surface)]",
-                  )}
-                >
-                  <span className="grid w-3 shrink-0 place-items-center text-muted-foreground">
-                    {expanded ? (
-                      <ChevronDown className="size-3" aria-hidden />
-                    ) : (
-                      <ChevronRight className="size-3" aria-hidden />
-                    )}
-                  </span>
-                  <span
-                    title={status.label}
-                    className={cn(
-                      "w-3.5 shrink-0 font-mono text-ui-11 font-semibold",
-                      status.tone,
-                    )}
-                  >
-                    <span aria-hidden>{status.letter}</span>
-                    <span className="sr-only">{status.label}</span>
-                  </span>
-                  <span className="min-w-0 truncate font-medium">
-                    {item.path.slice(slash + 1)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-ui-12 text-muted-foreground">
-                    {slash >= 0 ? item.path.slice(0, slash) : ""}
-                  </span>
-                  <DiffCount added={item.additions} removed={item.deletions} />
-                </button>
-                {expanded && (
-                  <PatchView
-                    patch={patch}
-                    error={patchError}
-                    path={item.path}
-                    onReference={onReference}
-                    onRefresh={refresh}
-                  />
-                )}
-              </div>
-            );
-          })
         )}
       </div>
       <CommitBox
         api={api}
         can={can}
+        selection={selection}
         first={git.commit}
-        writeFromDiff={writeFromDiff}
+        writeFromDiff={
+          reviewable && included.size === changes?.total ? writeFromDiff : null
+        }
         comparison={comparison}
-        onDone={refresh}
+        onDone={() => {
+          setChoice(null);
+          refresh();
+        }}
       />
     </div>
   );
@@ -527,7 +615,11 @@ function ChangesBody({ host, active }: PanelViewProps<"changes">) {
   const git = gitSource(host);
   const conversation = host.conversation;
   if (!git || !conversation)
-    return <p className="p-3 text-sm text-muted-foreground">Git review is unavailable.</p>;
+    return (
+      <p className="p-3 text-sm text-muted-foreground">
+        Git review is unavailable.
+      </p>
+    );
   const configuration = state?.native?.configuration;
   // A local model drafts the message; refused mid-turn, so the button waits for the turn to end.
   const canWrite =

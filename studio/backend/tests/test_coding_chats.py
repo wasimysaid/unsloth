@@ -436,6 +436,8 @@ class DeletableChats(RuntimeDouble):
                 ],
                 "next_cursor": None,
             }
+        if method == "overlap":
+            return {"cwd": "/w", "conversations": []}
         if method == "command" and params["name"] != "dev.mimir.git-workspace:git-workspace":
             self.calls.append((params["name"], json.loads(params["tail"])))
             return {
@@ -676,3 +678,28 @@ async def test_a_working_chat_or_one_without_a_worktree_is_not_deleted(chats_app
     for body in ({"remove_worktree": "yes"}, {"purge": True}):
         response, _ = await delete_chat(app, owner, DeletableChats(), body)
         assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("peer", ["busy", "saved", "subfolder"])
+async def test_shared_worktree_cannot_be_discarded(chats_app, peer):
+    app, owner, _ = chats_app
+
+    class Shared(DeletableChats):
+        async def command(self, method, params, **kwargs):
+            if method == "overlap" and peer == "busy":
+                return {"cwd": "/w", "conversations": [{"id": "second"}]}
+            if method == "list" and peer != "busy":
+                if params.get("cursor") == "more":
+                    return {"sessions": [{"id": "second", "cwd": "/w" if peer == "saved" else "/w/src"}]}
+                page = await super().command(method, params, **kwargs)
+                page["next_cursor"] = "more"
+                return page
+            return await super().command(method, params, **kwargs)
+
+    runtime = Shared(hosted = False)
+    response, _ = await delete_chat(app, owner, runtime, {"remove_worktree": True, "discard": True})
+    assert response.status_code == 409
+    assert runtime.calls == ["state", "open", "inspect", "close"]
+    response, _ = await delete_chat(app, owner, runtime, {})
+    assert response.status_code == 200 and runtime.gone

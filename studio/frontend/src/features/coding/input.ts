@@ -272,6 +272,10 @@ export function createInputDraft() {
     reading: [],
     attachmentErrors: [],
   };
+  // Session-owned, in memory only. An outgoing view can finish preflight
+  // after another view of this same chat has already opened.
+  const pending = new Set<symbol>();
+  let recovered: CodingInput[] = [];
   const listeners = new Set<(insertedText?: string) => void>();
   const publish = (next: InputDraft, insertedText?: string) => {
     state = next;
@@ -279,6 +283,24 @@ export function createInputDraft() {
   };
   return {
     getSnapshot: () => state,
+    hasPendingInput: () => pending.size > 0 || recovered.length > 0,
+    holdInput(owner: symbol, hold: boolean) {
+      if (hold) pending.add(owner);
+      else pending.delete(owner);
+    },
+    recovered: () => recovered[0] ?? null,
+    dismissRecovered() {
+      recovered = recovered.slice(1);
+      publish({ ...state });
+    },
+    recover(input: CodingInput) {
+      if (!state.text && !state.images.length && !state.reading.length) {
+        this.restore(input);
+      } else {
+        recovered = [...recovered, input];
+        publish({ ...state });
+      }
+    },
     subscribe(listener: (insertedText?: string) => void) {
       listeners.add(listener);
       return () => {

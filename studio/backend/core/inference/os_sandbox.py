@@ -209,6 +209,9 @@ class ToolLaunchPlan:
     host_fallback: bool = True
     # Owned by tools.py: a backend never deletes it.
     private_temp_dir: str | None = None
+    # Code Plan sessions may read the project and persist shell state outside it.
+    read_only_workdir: bool = False
+    start_directory: str | None = None
 
 
 @dataclass

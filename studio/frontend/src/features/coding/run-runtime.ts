@@ -26,6 +26,7 @@ export async function submitCodingDraft(
 ) {
   const command = parseCodingCommand(text);
   const extras = command ? undefined : draft?.input(text);
+  const release = draft && run.bindDraft(draft);
   if (command) draft?.syncText("");
   else draft?.clear();
   try {
@@ -44,6 +45,8 @@ export async function submitCodingDraft(
     await run.send(text, extras, delivery);
   } catch (reason) {
     run.retainUnsent({ text, ...extras }, reason);
+  } finally {
+    release?.();
   }
 }
 
