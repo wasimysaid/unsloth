@@ -2,6 +2,7 @@
 """Check a Mimir terminal command, or launch one in the selected project checkout."""
 
 import json
+import logging
 import os
 from pathlib import Path
 import signal
@@ -214,4 +215,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Checkout validation imports RAG. Its optional SQLite extension warning
+    # is unrelated to the command and must not enter the shell's stderr.
+    logging.getLogger("storage.rag_db").addHandler(logging.NullHandler())
     raise SystemExit(main())

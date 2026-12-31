@@ -110,6 +110,17 @@ def helper(tmp_path, cwd, *args, stdin, studio_home = None):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
+def test_helper_preserves_command_stderr_without_studio_warnings(tmp_path):
+    root = tmp_path / "checkout"
+    root.mkdir()
+    result = helper(
+        tmp_path, root, "full", "exec", "build", root, "/bin/sh", "-c", "echo oops >&2",
+        stdin = json.dumps({"env": {}, "writable": []}),
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "oops\n")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
 def test_owner_runner_follows_membership_without_restarting(monkeypatch, tmp_path):
     from auth import policy, storage
 
