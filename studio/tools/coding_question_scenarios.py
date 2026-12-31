@@ -451,6 +451,13 @@ def run_question_scenarios(
                     "button", name = QUESTION_SET[1]["options"][int(digit) - 1]["label"], exact = True
                 )
             ).to_have_attribute("aria-pressed", "true")
+        # A focused multi-select button still toggles, even with another
+        # answer checked. It must not submit or advance to the next page.
+        check = card.get_by_role("button", name = "Browser checks", exact = True)
+        check.press("Enter")
+        expect(check).to_have_attribute("aria-pressed", "false")
+        check.press("Enter")
+        expect(check).to_have_attribute("aria-pressed", "true")
         # Back keeps the earlier page's retained choice.
         card.get_by_role("button", name = "Previous question", exact = True).click()
         expect(card.get_by_text("1 of 3", exact = True)).to_be_visible()
@@ -552,6 +559,25 @@ def run_question_scenarios(
             "A2-A10-keyboard-accepted-restored",
             "Composer-slot wizard paged native single/multiple/freeform questions by Tab/Space/arrow keys, Enter, Back/Next and typing; accepted public input restored after reopen as a quiet answered record, desktop/narrow layouts captured, exact values retained once",
         )
+
+        # Clicking a single choice leaves its button focused. Enter must confirm
+        # that choice once, without requiring a focus change to Submit.
+        card, target = start_question("QUESTION_CLICK_ENTER", "question-click-enter", QUESTION_SET[:1])
+        option = card.get_by_role("button", name = "Careful change", exact = True)
+        count = len(evidence["answer_attempts"])
+        option.click()
+        expect(option).to_be_focused()
+        expect(option).to_have_attribute("aria-pressed", "true")
+        assert len(evidence["answer_attempts"]) == count
+        page.keyboard.press("Enter")
+        expect(card).to_have_count(0, timeout = 10000)
+        answers = [
+            {"question_id": "change", "selected_options": ["Careful change"], "freeform_text": None}
+        ]
+        remember(target, answers)
+        complete(result_request("question-click-enter", answers), "QUESTION_CLICK_ENTER_COMPLETED")
+        assert len(evidence["answer_attempts"]) == count + 1
+        audit()
 
         # Loss BEFORE delivery: fresh view confirms still waiting, retains the
         # draft, and permits only an explicit second user action with a new view.

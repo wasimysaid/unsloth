@@ -57,6 +57,7 @@ export function NumberedOptionCard({
   options,
   defaultSelected = 0,
   onChoose,
+  confirmOnEnter = false,
   typing = false,
   disabled = false,
   headingRef,
@@ -76,6 +77,8 @@ export function NumberedOptionCard({
   options: readonly NumberedOption[];
   defaultSelected?: number;
   onChoose: (option: NumberedOption, via: OptionChoice) => void;
+  /** Single-choice questions confirm on Enter, while a click only picks. */
+  confirmOnEnter?: boolean;
   /** The input outside the shell holds text. An input inside the shell is read on each key. */
   typing?: boolean;
   /** While an answer is on its way, nothing chooses again. */
@@ -179,6 +182,20 @@ export function NumberedOptionCard({
                   option.detail ? `${details}-${index}` : undefined
                 }
                 aria-pressed={option.checked}
+                onKeyDown={(event) => {
+                  if (
+                    !confirmOnEnter ||
+                    disabled ||
+                    event.key !== "Enter" ||
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    !optionKeyAction(event, options, index, typing)
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onChoose(option, "enter");
+                }}
                 onClick={() => {
                   setSelected(index);
                   onChoose(option, "pointer");
