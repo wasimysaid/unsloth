@@ -16,7 +16,7 @@ from routes import coding_connections
 from storage import providers_db
 from utils.account_context import run_as
 
-from .test_coding_connections import _create, _login
+from .test_coding_connections import _create, _key_connection, _login
 
 
 def _limit(account, cap = 50):
@@ -185,6 +185,71 @@ def test_responses_charges_native_usage_or_estimates_deltas(
     if charged == 50:
         assert caller.post("/subscription/v1/responses", json = payload).status_code == 429
     assert len(opened) == 1
+
+
+@pytest.mark.parametrize(
+    ("wire", "charged"),
+    [
+        (
+            b'data: {"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":30,"cache_creation_input_tokens":10,"output_tokens":1}}}\n\n'
+            b'data: {"type":"message_delta","delta":{},"usage":{"output_tokens":5}}\n\n',
+            50,
+        ),
+        (
+            b'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"abcdefgh"}}\n\n',
+            8,
+        ),
+        (b'data: {"type":"error","error":{"type":"overloaded_error"}}\n\n', 0),
+    ],
+)
+def test_messages_charges_native_usage_or_estimates_deltas(
+    accounts, caller, monkeypatch, wire, charged
+):
+    alice = accounts["alice"]
+    _create(alice, "claude", "anthropic")
+    http = httpx.AsyncClient(
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, content = wire))
+    )
+    monkeypatch.setattr(external_provider, "_client", lambda: http)
+    payload = {
+        "model": "my-model",
+        "max_tokens": 64,
+        "messages": [{"role": "user", "content": "abcd"}],
+    }
+    assert caller.post("/claude/v1/messages", json = payload).content == wire
+    assert _used(alice) == {"cloud": charged, "local": 0}
+
+
+@pytest.mark.parametrize(
+    ("wire", "charged"),
+    [
+        (
+            b'data: {"usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":5,"thoughtsTokenCount":7,"totalTokenCount":52}}\n\n',
+            52,
+        ),
+        (
+            b'data: {"candidates":[{"content":{"parts":[{"text":"abcdefghijklmnop"}]}}]}\n\n',
+            None,
+        ),
+        (b'data: {"error":{"code":503}}\n\n', 0),
+    ],
+)
+def test_gemini_charges_native_usage_or_estimates_text(
+    accounts, caller, monkeypatch, wire, charged
+):
+    alice = accounts["alice"]
+    url = "https://generativelanguage.googleapis.com/v1beta"
+    _key_connection(alice, "gemini", url, ["my-model"])
+    http = httpx.AsyncClient(
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, content = wire))
+    )
+    monkeypatch.setattr(external_provider, "_client", lambda: http)
+    path = "/gemini/v1/models/my-model:streamGenerateContent"
+    payload = {"contents": [{"role": "user", "parts": [{"text": "abcd"}]}]}
+    assert caller.post(path, json = payload).content == wire
+    used = _used(alice)
+    assert used["local"] == 0
+    assert used["cloud"] == charged if charged is not None else used["cloud"] > 0
 
 
 @pytest.mark.parametrize("partial", [False, True])
