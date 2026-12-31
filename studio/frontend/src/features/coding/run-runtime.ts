@@ -19,6 +19,38 @@ import {
   transcriptWindow,
 } from "./transcript-model.ts";
 
+/** Only the run can distinguish a refusal from a lost acknowledgement. */
+function trackSubmission(run: CodingRun, draft: CodingInputDraft) {
+  const attempt = draft.beginSubmission();
+  return {
+    attempt,
+    finish() {
+      const { rejectedSubmission, uncertainSubmission } = run.getSnapshot();
+      attempt.finish(uncertainSubmission ? null : rejectedSubmission ?? null);
+    },
+  };
+}
+
+export async function retryCodingDraft(run: CodingRun, draft: CodingInputDraft) {
+  const { attempt, finish } = trackSubmission(run, draft);
+  try {
+    await run.retrySubmission(attempt);
+  } finally {
+    finish();
+  }
+}
+
+export async function resolveCodingOverlap(run: CodingRun, draft: CodingInputDraft, proceed: boolean) {
+  if (!run.getSnapshot().overlapWarning) return;
+  const { attempt, finish } = trackSubmission(run, draft);
+  try {
+    if (proceed) await run.continueOverlap(attempt);
+    else run.cancelOverlap();
+  } finally {
+    finish();
+  }
+}
+
 /** Consume only the submitted draft before yielding. Slash commands leave
  * images attached for the next prompt, including when sent from the busy toolbar. */
 export async function submitCodingDraft(
@@ -26,6 +58,7 @@ export async function submitCodingDraft(
 ) {
   const command = parseCodingCommand(text);
   const extras = command ? undefined : draft?.input(text);
+  const tracking = !command && draft ? trackSubmission(run, draft) : undefined;
   if (command) draft?.syncText("");
   else draft?.clear();
   try {
@@ -41,9 +74,11 @@ export async function submitCodingDraft(
         return;
       }
     }
-    await run.send(text, extras, delivery);
+    await run.send(text, extras, delivery, tracking?.attempt);
   } catch (reason) {
     run.retainUnsent({ text, ...extras }, reason);
+  } finally {
+    tracking?.finish();
   }
 }
 
