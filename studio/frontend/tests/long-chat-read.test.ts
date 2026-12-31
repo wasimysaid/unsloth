@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as inferenceResponse from "../src/lib/inference-response.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 type Message = { id: string; text: string; metadata?: object };
@@ -107,7 +108,7 @@ function harness(perPage: number, { old = false, namesNext = true } = {}) {
       "../lib/load-request": {},
       "./generation-length.ts": {},
       "./gguf-variants-request": {},
-      "./padded-response": {},
+      "@/lib/inference-response": inferenceResponse,
       "../utils/chat-edited-sampling-keys": {},
       "@/features/hf-auth": {},
       "@/features/igpu-carveout": {},

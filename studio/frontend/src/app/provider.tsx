@@ -1079,6 +1079,7 @@ function TauriWrapper({ children }: { children: ReactNode }) {
           <LlamaUpdateBanner
             positioned={false}
             enabled={!WEB_UPDATE_HIDDEN_ROUTES.has(pathname)}
+            deferFirstInstall={pathname === "/code"}
           />
           <DownloadManagerPanel positioned={false} />
           <FloatingStopReading />
@@ -1111,6 +1112,7 @@ function TauriWrapper({ children }: { children: ReactNode }) {
               <LlamaUpdateBanner
                 positioned={false}
                 enabled={!hidesTitlebarSidebar}
+                deferFirstInstall={pathname === "/code"}
               />
               <DownloadManagerPanel positioned={false} />
               <FloatingStopReading />

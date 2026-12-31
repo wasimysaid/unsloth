@@ -12,6 +12,7 @@ import {
   LazyImportBoundary,
   LazyImportFailure,
 } from "@/components/lazy-import-boundary";
+import { useCodingAccess, watchCodingAccess } from "@/features/auth/coding-access";
 import { AppSidebar } from "@/components/app-sidebar";
 import { CommandPalette } from "@/components/command-palette";
 import { HolidaySnow } from "@/features/holiday";
@@ -407,6 +408,9 @@ function CredentialBootstrapGate({
 const CHAT_ONLY_ALLOWED = new Set([
   "/",
   "/chat",
+  "/code",
+  // The old address, which redirects to /code.
+  "/coding",
   "/projects",
   "/library",
   "/tasks",
@@ -486,6 +490,7 @@ function RootLayout() {
   const routeOwnsReloadReadiness =
     pathname === "/hub" ||
     pathname === "/projects" ||
+    pathname === "/code" ||
     pathname === "/export" ||
     pathname === "/studio" ||
     pathname === "/api-monitor" ||
@@ -564,6 +569,7 @@ function RootLayout() {
   }
   const shouldMountAudio = isAudioRoute || audioMounted;
   const isChatLike = isChatRoute || isImagesRoute || isVideoRoute || isAudioRoute;
+  const ownsItsShell = isChatLike || pathname === "/code";
   const mobileShell = useIsMobileShell();
   const nonChatTopInset = mobileShell
     ? ""
@@ -574,10 +580,12 @@ function RootLayout() {
   useTypeToActivate();
   useExportRuntimeLifecycle();
 
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
   const matchedTitle = useMatches({
     select: (matches) => {
       for (let i = matches.length - 1; i >= 0; i--) {
         const { titleKey } = matches[i].staticData;
+        if (titleKey === "routes.coding" && !codingEnabled) return null;
         if (titleKey) return t(titleKey);
       }
       return null;
@@ -597,6 +605,9 @@ function RootLayout() {
   // Desktop mounts before the port exists, and authFetch retries keep the original URL.
   const desktopShellReady = useDesktopShellReady();
   const updatePopupOpen = useUpdatePopupOpen();
+  useEffect(() => {
+    if (!isAuthFlowRoute && desktopShellReady) return watchCodingAccess();
+  }, [isAuthFlowRoute, desktopShellReady]);
 
   useEffect(() => {
     if (isAuthFlowRoute || !desktopShellReady) {
@@ -685,7 +696,7 @@ function RootLayout() {
   const settingsActions = Object.fromEntries(
     SETTINGS_TABS.map((tab) => [
       `settings-${tab}`,
-      !isAuthFlowRoute && settingsTabVisible(tab, isOwner)
+      !isAuthFlowRoute && settingsTabVisible(tab, isOwner, codingEnabled)
         ? () => useSettingsDialogStore.getState().openDialog(tab)
         : null,
     ]),
@@ -835,7 +846,7 @@ function RootLayout() {
           )}
           <SidebarInset
             className={
-              isChatLike
+              ownsItsShell
                 ? "overflow-hidden"
                 :
                   isLibraryRoute
@@ -847,7 +858,7 @@ function RootLayout() {
             <div
               ref={findScopeRef}
               {...{ [FIND_SCOPE_ATTRIBUTE]: "" }}
-              className={`relative flex min-h-0 min-w-0 flex-1 basis-0 flex-col ${isChatLike ? "overflow-hidden" : "overflow-visible"} ${isChatLike ? "" : nonChatTopInset}`}
+              className={`relative flex min-h-0 min-w-0 flex-1 basis-0 flex-col ${ownsItsShell ? "overflow-hidden" : "overflow-visible"} ${ownsItsShell ? "" : nonChatTopInset}`}
             >
               <FindInPage enabled={routeShortcutEnabled} />
               {/* Keep mounted across routes so generation survives. */}
