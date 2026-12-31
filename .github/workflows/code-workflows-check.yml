@@ -1,0 +1,79 @@
+name: Code v1 checks
+on:
+  push:
+    branches: [protect-code-workflows-ci]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Mimir CLI, plugins and Code backend
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Build the locked CLI
+        working-directory: mimir
+        run: |
+          rustup toolchain install
+          cargo build --locked -p mimir-cli --bin mimir
+      - name: Test the three plugins and build their Wasm packages
+        working-directory: mimir
+        run: |
+          for plugin in studio-frontend git-workspace studio-sandbox-terminal; do
+            cargo test --locked --manifest-path "plugins/$plugin/Cargo.toml" --target-dir target
+            python plugins/build.py "$plugin" --output "target/studio-plugins/$plugin"
+          done
+      - name: Prepare the Code backend and live Linux shell
+        run: |
+          bash .github/scripts/retry-with-apt-lock.sh sudo sh -c 'apt-get install -y --no-install-recommends bubblewrap || { apt-get update && apt-get install -y --no-install-recommends bubblewrap; }'
+          bwrap --ro-bind / / --unshare-user true
+          python -m pip install 'pytest<9.2' pytest-timeout pytest-asyncio structlog filelock psutil huggingface_hub httpx pydantic fastapi pyjwt python-multipart bcrypt cryptography pillow pyyaml python-dotenv markdown-it-py uvicorn websockets json5 jinja2 diceware requests 'fastmcp>=4.1.5,<5'
+      - name: Exercise all Code routes, native sessions, Git and shell modes
+        working-directory: studio/backend
+        run: |
+          export PYTHONPATH="$PWD:$GITHUB_WORKSPACE"
+          export HOME="$(mktemp -d)"
+          export UNSLOTH_HOME="$HOME" UNSLOTH_STUDIO_HOME="$HOME/studio"
+          export UNSLOTH_MIMIR_EXECUTABLE="$GITHUB_WORKSPACE/mimir/target/debug/mimir"
+          export UNSLOTH_MIMIR_PLUGINS="$GITHUB_WORKSPACE/mimir/target/studio-plugins"
+          python -m pytest -o addopts= -q -rs --tb=short --timeout=180 --junitxml="$RUNNER_TEMP/code.xml" tests/test_coding*.py
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          tests = list(ET.parse(os.environ['RUNNER_TEMP'] + '/code.xml').iter('testcase'))
+          native = [t for t in tests if 'test_coding_workflows_native' in t.get('classname', '')]
+          assert len(native) == 2, native
+          for test in tests:
+              if test in native or 'test_coding_sandbox_terminal' in test.get('classname', ''):
+                  assert test.find('skipped') is None, test.get('name')
+                  print('PASS', test.get('name'))
+          PY
+  frontend:
+    name: Code frontend tests and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - run: |
+          python3 scripts/lockfile_supply_chain_audit.py
+          python3 scripts/sync_allow_scripts_pins.py --check
+          npm install -g npm@^11 --no-fund --no-audit
+      - working-directory: studio/frontend
+        run: |
+          npm ci --strict-allow-scripts --no-fund --no-audit
+          node --experimental-strip-types --test 'tests/**/coding*.test.ts'
+          npm run typecheck
