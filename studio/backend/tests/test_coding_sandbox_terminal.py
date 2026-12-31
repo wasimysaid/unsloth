@@ -97,11 +97,11 @@ def test_full_access_rechecks_the_owner(monkeypatch, tmp_path):
 HELPER = Path(__file__).resolve().parents[1] / "coding_sandbox_terminal.py"
 
 
-def helper(tmp_path, cwd, *args, stdin):
+def helper(tmp_path, cwd, *args, stdin, studio_home = None):
     return subprocess.run(
         [sys.executable, "-I", str(HELPER), *map(str, args)],
         cwd = cwd,
-        env = {**os.environ, "UNSLOTH_STUDIO_HOME": str(tmp_path / "studio")},
+        env = {**os.environ, "UNSLOTH_STUDIO_HOME": str(studio_home or tmp_path / "studio")},
         input = stdin,
         capture_output = True,
         text = True,
@@ -540,33 +540,25 @@ def test_desktop_runner_requires_native_isolation(monkeypatch, tmp_path, platfor
         assert plan.argv == ("/usr/bin/env", "X=1", *shell)
 
 
-@pytest.mark.skipif(sys.platform not in {"darwin", "win32"}, reason = "requires Seatbelt or MXC")
-def test_desktop_shell_can_read_in_plan_and_write_in_build(tmp_path):
-    from core.inference import os_sandbox
-
+def assert_code_terminal_modes(tmp_path, argv):
+    """Run the actual Code helper with the native runtime staged in pytest's Studio home."""
     root = tmp_path / "project"
     subdir = root / "src"
     subdir.mkdir(parents = True)
     source = subdir / "draft"
     source.write_text("original")
-    if sys.platform == "win32":
-        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        argv = [
-            str(shell), "-NoProfile", "-Command",
-            "$ErrorActionPreference='Stop'; Get-Content draft; Set-Content draft revised",
-        ]
-    else:
-        argv = ["/bin/zsh", "-c", "cat draft && printf revised > draft"]
-    capability = os_sandbox.capability_snapshot(
-        execution_kind = "terminal", selected_executable = argv[0]
-    )
-    if not capability.available:
-        pytest.skip(capability.reason)
 
     def launch(session):
         return helper(
-            tmp_path, subdir, "auto", "exec", session, root, *argv,
+            tmp_path,
+            subdir,
+            "auto",
+            "exec",
+            session,
+            root,
+            *argv,
             stdin = json.dumps({"env": {}, "writable": []}),
+            studio_home = os.environ["UNSLOTH_STUDIO_HOME"],
         )
 
     planned = launch("plan")
@@ -574,4 +566,5 @@ def test_desktop_shell_can_read_in_plan_and_write_in_build(tmp_path):
     assert planned.returncode != 0 and source.read_text() == "original"
     built = launch("build")
     assert built.returncode == 0, built.stderr
+    assert built.stdout.strip() == "original"
     assert source.read_text().strip() == "revised"

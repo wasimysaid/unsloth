@@ -373,3 +373,24 @@ def test_code_plan_keeps_checkout_read_only_and_preserves_cwd(tmp_path, as_windo
     assert os.path.realpath(plan.workdir) in _filesystem(request)["readonlyPaths"]
     assert _filesystem(request)["readwritePaths"] == list(plan.approved_write_paths)
     assert request["config"]["process"]["cwd"] == os.path.realpath(subdir)
+
+
+@pytest.mark.native_mxc
+@pytest.mark.usefixtures("_stage_installed_native_runtime")
+def test_native_code_terminal_reads_in_plan_and_writes_in_build(tmp_path):
+    import shutil
+
+    from .test_coding_sandbox_terminal import assert_code_terminal_modes
+
+    _require_native_mxc()
+    shell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
+    assert shell, "PowerShell is required for the Windows Code terminal"
+    assert_code_terminal_modes(
+        tmp_path,
+        [
+            shell,
+            "-NoProfile",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Get-Content draft; Set-Content draft revised",
+        ],
+    )

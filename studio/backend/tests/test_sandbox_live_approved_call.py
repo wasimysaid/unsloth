@@ -168,3 +168,10 @@ def test_live_an_approved_host_binary_runs(layout, approved):
         tool.write_text('#!/bin/sh\necho "$1"\n')
     tool.chmod(0o755)
     assert "TOOL-RAN" in _run(f"{tool} TOOL-RAN", approved)
+
+
+def test_live_code_terminal_reads_in_plan_and_writes_in_build(base):
+    from .test_coding_sandbox_terminal import assert_code_terminal_modes
+
+    shell = "/bin/zsh" if sys.platform == "darwin" else "/bin/sh"
+    assert_code_terminal_modes(base, [shell, "-c", "cat draft && printf revised > draft"])
