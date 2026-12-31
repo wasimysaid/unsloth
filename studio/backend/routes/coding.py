@@ -1126,6 +1126,7 @@ class ChatMetaChange(BaseModel):
     archived: bool = False
     unread: bool = False
     seen: Literal[True] = True
+    handed_over: Literal[True] = True
 
 
 @_interactive.patch("/conversations/{conversation_id}/meta")
