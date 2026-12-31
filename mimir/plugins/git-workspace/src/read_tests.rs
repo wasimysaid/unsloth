@@ -238,6 +238,10 @@ fn reads_start_no_repository_programs() {
 #[test]
 fn a_commit_runs_the_repository_hooks() {
     let checkout = hostile();
+    // The plugin starts its own Git process, outside the fixture helper's -c options.
+    git(&checkout.source, &["config", "user.name", "Fixture"]);
+    git(&checkout.source, &["config", "user.email", "fixture@example.invalid"]);
+    git(&checkout.source, &["config", "commit.gpgsign", "false"]);
     let request = serde_json::json!({"op":"commit","title":"Run hooks","selection":{
         "branch":"main","head":git(&checkout.source, &["rev-parse","HEAD"]).trim(),"paths":{"tracked":crate::diff::file_version(checkout.source.to_str().unwrap(),"tracked")}
     }});

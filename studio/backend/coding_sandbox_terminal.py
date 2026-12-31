@@ -123,7 +123,23 @@ def launch(
     # Linux changes directory inside bubblewrap. Seatbelt starts there directly.
     # MXC receives the executable, cwd and environment in the container policy.
     argv = tuple(command)
-    if not windows:
+    if windows:
+        safe_env.update(env)
+        # PowerShell can reset its provider location to C:\ in an AppContainer
+        # even when the process cwd is correct. Keep the path out of shell syntax.
+        if (
+            len(argv) >= 3
+            and Path(argv[0]).stem.casefold() in {"powershell", "pwsh"}
+            and argv[-2].casefold() == "-command"
+        ):
+            safe_env["UNSLOTH_CODE_START_DIRECTORY"] = start
+            script = (
+                "Set-Location -LiteralPath $env:UNSLOTH_CODE_START_DIRECTORY -ErrorAction Stop; "
+                "Remove-Item Env:UNSLOTH_CODE_START_DIRECTORY -ErrorAction Stop; "
+                + argv[-1]
+            )
+            argv = (*argv[:-1], script)
+    else:
         argv = (
             "/usr/bin/env",
             *(("-C", start) if sys.platform == "linux" else ()),
@@ -134,7 +150,7 @@ def launch(
         os_sandbox.ToolLaunchPlan(
             argv = argv,
             workdir = root,
-            env = safe_env | env if windows else safe_env,
+            env = safe_env,
             preexec_fn = None if windows else tools._sandbox_preexec,
             private_temp_dir = os.path.join(temp, "studio-terminal") if windows else None,
             read_only_workdir = session == "plan",
