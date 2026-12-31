@@ -317,7 +317,7 @@ async fn run_streaming_turns(
 }
 
 const SAME_CALL_REASON: &str =
-    "The same tool call kept returning the same result, so the run ends with this answer";
+    "The same tool calls kept returning the same results, so the run ends with this answer";
 
 #[expect(
     clippy::too_many_arguments,
@@ -362,7 +362,7 @@ async fn run_turn_loop(
         else {
             break;
         };
-        if super::stop::repeats_one_call(&state.tool_calls[state.first_repeatable_call..])
+        if super::stop::brings_nothing_new(&state.tool_calls[state.first_repeatable_call..])
             && !agent.runtime.tools.tool_runtime.has_unsettled_shell()
         {
             if state.told_of_repeats {
