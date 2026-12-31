@@ -171,7 +171,7 @@ impl ExtensionInventory {
                 "available"
             };
             let details = vec![path.clone().map_or_else(
-                || ExtensionDetail::Field("Source", "bundled with Mimir".into()),
+                || ExtensionDetail::Field("Source", "built in".into()),
                 |path| ExtensionDetail::Path("Path", path),
             )];
             self.entries.push(ExtensionEntry {
@@ -299,10 +299,8 @@ fn skill_source(skill: &mimir_tools::prompt_context::PinnedSkill) -> ExtensionDe
         ExtensionDetail::Path("Path", PathBuf::from(path))
     } else if let Some(plugin) = skill.owner().guest_qualifier() {
         ExtensionDetail::Field("Source", format!("plugin {plugin}"))
-    } else if skill.bundled() {
-        ExtensionDetail::Field("Source", "bundled with Mimir".into())
     } else {
-        ExtensionDetail::Field("Source", "registered by Mimir".into())
+        ExtensionDetail::Field("Source", "built in".into())
     }
 }
 

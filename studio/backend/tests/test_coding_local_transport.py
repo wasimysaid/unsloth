@@ -415,11 +415,11 @@ async def test_private_bootstrap_pipe_never_exports_key_and_closes_on_every_spaw
 
 
 @pytest.mark.asyncio
-async def test_a_child_reads_the_handed_over_pipe_and_its_own_child_does_not():
-    import os
+async def test_a_child_reads_the_lent_key_and_its_own_child_does_not():
+    import json
     import sys
 
-    from core.coding_runtime import _hand_over
+    from core.coding_install import lend_local_models
 
     read = """
 import os, subprocess, sys
@@ -432,18 +432,17 @@ try: print(os.read(number, 4096).decode())
 except OSError: sys.exit("closed")
 if len(sys.argv) > 2: sys.exit(subprocess.run([sys.executable, "-c", sys.argv[2], sys.argv[1]], stdout = subprocess.DEVNULL).returncode + 40)
 """
-    read_fd, write_fd = os.pipe()
-    try:
-        os.write(write_fd, b"the key")
-        os.close(write_fd)
-        number, options = _hand_over(read_fd)
+    with lend_local_models("http://127.0.0.1:1", "the key", "one") as (variables, options):
+        number = variables["MIMIR_STUDIO_LOCAL_FD"]
         child = await asyncio.create_subprocess_exec(
-            sys.executable, "-c", read, str(number), read, stdout = asyncio.subprocess.PIPE, **options
+            sys.executable, "-c", read, number, read, stdout = asyncio.subprocess.PIPE, **options
         )
         output, _ = await child.communicate()
-    finally:
-        os.close(read_fd)
-    assert output.decode().strip() == "the key"
+    assert json.loads(output) == {
+        "origin": "http://127.0.0.1:1",
+        "key": "the key",
+        "incarnation": "one",
+    }
     assert child.returncode == 41
 
 

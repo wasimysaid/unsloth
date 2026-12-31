@@ -26,7 +26,7 @@ pub(crate) use self::skills::SkillPolicyDocument;
 
 use self::models_dev::{load_models_dev_catalog, refresh_models_dev_catalog};
 pub(crate) use self::provider_discovery::same_provider_endpoint;
-use self::provider_models::apply_models_file;
+use self::provider_models::{apply_host_file, apply_models_file};
 use self::settings::apply_settings_file;
 
 mod hooks;
@@ -171,7 +171,11 @@ impl ConfigStore {
     }
 
     pub(crate) fn context_window_is_configured(&self, provider_id: &str, model_id: &str) -> bool {
-        read_optional_json(&self.models_path(), &mut Vec::new())
+        // Whoever lends a provider also sets its limits.
+        let lent = mimir_tools::host_config::path()
+            .and_then(|host| read_optional_json(&host, &mut Vec::new()))
+            .is_some_and(|host| host["providers"].get(provider_id).is_some());
+        lent || read_optional_json(&self.models_path(), &mut Vec::new())
             .as_ref()
             .and_then(|root| {
                 root.get("providers")?
@@ -272,6 +276,9 @@ impl ConfigStore {
             cached_catalog.as_ref()
         };
         apply_models_file(&self.models_path(), &mut settings, &mut warnings, catalog);
+        if let Some(host) = mimir_tools::host_config::path() {
+            apply_host_file(&host, &mut settings, &mut warnings, catalog);
+        }
 
         provider_discovery::apply_cached_provider_discovery(
             &self.provider_discovery_cache_path(),

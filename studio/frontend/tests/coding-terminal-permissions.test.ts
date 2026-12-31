@@ -215,13 +215,17 @@ const { permissionsLabel, TerminalPermissionMenu } = loadWithStubs<typeof import
   new URL("../src/features/coding/terminal-permission-pill.tsx", import.meta.url),
   {
     "react/jsx-runtime": stubJsxRuntime(),
-    react: { useEffect() {}, useState: () => [false, () => {}] },
+    // The folder Studio said it cannot sandbox is the only state that starts as null.
+    react: { useEffect() {}, useState: (initial: unknown) => [initial ?? "/home/me", () => {}] },
+    "./api": {},
     "lucide-react": {},
     "@/i18n": { translate: (key: string) => key, useT: () => (key: string) => key },
     "@/components/ui/alert-dialog": {}, "@/components/ui/dropdown-menu": {},
     "@/features/auth": { useFullAccessAllowed: () => true }, "@/features/chat": {}, "./run-session": {},
     "@/features/chat/permission-mode-select": {
-      PERMISSION_MODE_OPTIONS: [{ value: "full", labelKey: "Full access" }],
+      PERMISSION_MODE_OPTIONS: ["ask", "auto", "off", "full"].map((value) => ({
+        value, labelKey: value === "full" ? "Full access" : `mode:${value}`,
+      })),
     },
   },
 );
@@ -233,6 +237,29 @@ test("without terminal commands the permissions menu still offers edit approval"
   assert.match(menu("auto"), /Commands/);
   assert.doesNotMatch(menu(null), /Commands|Run commands/);
   assert.match(menu(null), /Ask before edits/);
+});
+
+test("without a sandbox the menu offers no mode that depends on one", () => {
+  const menu = (mode: PermissionMode, sandboxed?: boolean) => JSON.stringify(
+    TerminalPermissionMenu({ mode, sandboxed, onChange() {} }),
+  );
+  assert.match(menu("auto"), /mode:off.*outside the sandbox/);
+  assert.doesNotMatch(menu("auto", false), /mode:off|sandbox/);
+  assert.match(menu("auto", false), /Run tests, builds and known commands, ask about the rest.*Run every command without asking/);
+  // A chat that already uses it still shows its own choice.
+  assert.match(menu("off", false), /mode:off.*Run tests, builds and known commands, ask about the rest/);
+  assert.doesNotMatch(menu("off", false), /sandbox/);
+});
+
+test("a folder the sandbox cannot hold names the two commands that run without asking", () => {
+  const menu = (folder: string, sandboxed = true) => JSON.stringify(
+    TerminalPermissionMenu({ mode: "auto", sandboxed, folder, onChange() {} }),
+  );
+  assert.match(menu("/home/me"), /mode:auto.*Ask except for pwd and ls, since this folder can't be sandboxed/);
+  assert.doesNotMatch(menu("/home/me"), /mode:off|look risky|outside the sandbox/);
+  assert.match(menu("/home/me/project"), /look risky.*mode:off/);
+  // Windows and macOS have no sandbox to miss.
+  assert.doesNotMatch(menu("/home/me", false), /can't be sandboxed/);
 });
 
 test("the permission label distinguishes goal-only grants from persistent approval", () => {
