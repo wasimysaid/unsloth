@@ -535,7 +535,11 @@ def test_desktop_runner_requires_native_isolation(monkeypatch, tmp_path, platfor
     assert not plan.share_model_storage
     assert plan.start_directory == str(subdir.resolve())
     if platform == "win32":
-        assert plan.argv == tuple(shell) and plan.env["X"] == "1"
+        assert plan.argv[:-1] == tuple(shell[:-1]) and plan.env["X"] == "1"
+        assert plan.env["UNSLOTH_CODE_START_DIRECTORY"] == plan.start_directory
+        assert plan.argv[-1].startswith("Set-Location -LiteralPath $env:UNSLOTH_CODE_START_DIRECTORY ")
+        assert plan.argv[-1].endswith("-ErrorAction Stop; pwd")
+        assert plan.start_directory not in plan.argv[-1]
     else:
         assert plan.argv == ("/usr/bin/env", "X=1", *shell)
 
