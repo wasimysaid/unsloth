@@ -32,8 +32,13 @@ CMD_PROFILE_LIMITATION = "terminal_cmd_profile_git_hooks_pager_editor_disabled"
 
 
 def _workdir_alias(plan):
-    """(lease, limitations) for a cmd Terminal launch: stock git needs the workdir as a drive root."""
-    if plan.execution_kind != "terminal" or not mxc_policy.is_cmd_argv(plan.argv):
+    """Stock Git and AppContainer PowerShell cannot traverse the checkout's parents."""
+    if plan.execution_kind != "terminal":
+        return None, ()
+    cmd = mxc_policy.is_cmd_argv(plan.argv)
+    if not cmd and not (
+        mxc_policy.is_code_powershell(plan) and mxc_policy.dacl_fallback_enabled()
+    ):
         return None, ()
     try:
         workdir = mxc_policy._safe_canonical_path(plan.workdir, directory = True)
@@ -42,7 +47,7 @@ def _workdir_alias(plan):
     lease = mxc_drive_alias.acquire(workdir)
     if lease is None:
         return None, (mxc_drive_alias.LIMITATION_UNAVAILABLE,)
-    return lease, (CMD_PROFILE_LIMITATION,)
+    return lease, (CMD_PROFILE_LIMITATION,) if cmd else ()
 
 
 def _capability_fingerprint(identity: str, execution_kind: str, selected_executable: str) -> str:

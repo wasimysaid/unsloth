@@ -377,12 +377,13 @@ def test_code_plan_keeps_checkout_read_only_and_preserves_cwd(tmp_path, as_windo
 
 @pytest.mark.native_mxc
 @pytest.mark.usefixtures("_stage_installed_native_runtime")
-def test_native_code_terminal_reads_in_plan_and_writes_in_build(tmp_path):
+def test_native_code_terminal_reads_in_plan_and_writes_in_build(tmp_path, monkeypatch):
     import shutil
 
     from .test_coding_sandbox_terminal import assert_code_terminal_modes
 
     _require_native_mxc()
+    monkeypatch.delenv("UNSLOTH_MXC_DRIVE_ALIAS", raising = False)
     shell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
     assert shell, "PowerShell is required for the Windows Code terminal"
     assert_code_terminal_modes(
@@ -394,3 +395,32 @@ def test_native_code_terminal_reads_in_plan_and_writes_in_build(tmp_path):
             "$ErrorActionPreference='Stop'; Get-Content draft; Set-Content draft revised",
         ],
     )
+
+
+def test_powershell_starts_on_checkout_drive_and_retains_canonical_root(tmp_path, as_windows, monkeypatch):
+    from .test_mxc_cmd_command_line import _alias_identity
+
+    plan = _plan(tmp_path)
+    subdir = Path(plan.workdir) / "nested [folder]"
+    subdir.mkdir()
+    plan = replace(
+        plan,
+        argv = ("pwsh.exe", "-Command", "pwd"),
+        execution_kind = "terminal",
+        start_directory = str(subdir),
+        read_only_workdir = True,
+    )
+    _alias_identity(monkeypatch, plan.workdir)
+    monkeypatch.setattr(mxc_policy, "_selected_runtime", lambda plan: sys.executable)
+    alias = "Z:\\"
+    request = mxc_policy.build_launch_request(plan, cwd_alias = alias)
+    proc = request["config"]["process"]
+    env = dict(item.split("=", 1) for item in proc["env"])
+    assert proc["cwd"] == os.path.join(alias, subdir.name)
+    assert env["UNSLOTH_CODE_START_DIRECTORY"] == proc["cwd"]
+    assert env["MIMIR_INTERNAL_CWD_ALIAS"] == alias
+    assert env["MIMIR_INTERNAL_CWD_ROOT"] == os.path.realpath(plan.workdir)
+    assert "Set-Location -LiteralPath $env:UNSLOTH_CODE_START_DIRECTORY" in proc["commandLine"]
+    assert subdir.name not in proc["commandLine"]
+    assert os.path.realpath(plan.workdir) in _filesystem(request)["readonlyPaths"]
+    assert not _filesystem(request)["readwritePaths"]

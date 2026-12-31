@@ -432,6 +432,7 @@ impl PreparedShellCommand {
             && let Some(mut payload) = parse_state_payload(&payload)
         {
             if self.launcher.is_some() {
+                restore_launcher_cwd(&mut payload);
                 payload.env = self.rebase_launched_env(std::mem::take(&mut payload.env));
             }
             let state = shell_state_from_payload(
@@ -1551,6 +1552,28 @@ fn create_private_state_dir(path: &Path) -> std::io::Result<()> {
     builder.create(path)
 }
 
+/// A Windows launcher can lend a drive letter to a checkout for one command.
+/// Persist a directory that still exists after the launcher releases that drive.
+fn restore_launcher_cwd(payload: &mut ShellStatePayload) {
+    let mut alias = None;
+    let mut root = None;
+    payload.env.retain(|(key, value)| {
+        if key.eq_ignore_ascii_case("MIMIR_INTERNAL_CWD_ALIAS") {
+            alias = Some(PathBuf::from(value));
+        } else if key.eq_ignore_ascii_case("MIMIR_INTERNAL_CWD_ROOT") {
+            root = Some(PathBuf::from(value));
+        } else {
+            return true;
+        }
+        false
+    });
+    if let (Some(alias), Some(root)) = (alias, root)
+        && let Ok(relative) = Path::new(&payload.cwd).strip_prefix(alias)
+    {
+        payload.cwd = root.join(relative).to_string_lossy().into_owned();
+    }
+}
+
 fn shell_state_from_payload(payload: &ShellStatePayload, case_insensitive: bool) -> ShellState {
     let path = PathBuf::from(&payload.cwd);
     ShellState {
@@ -1668,6 +1691,29 @@ mod launcher_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_drive_is_temporary_but_subdirectory_survives() {
+        let project = tempfile::tempdir().unwrap();
+        let subdir = project.path().join("src");
+        std::fs::create_dir(&subdir).unwrap();
+        let alias = if cfg!(windows) { "Z:\\" } else { "/temporary" };
+        let mut payload = ShellStatePayload::new(
+            Path::new(alias).join("src").display().to_string(),
+            vec![
+                ("MIMIR_INTERNAL_CWD_ALIAS".into(), alias.into()),
+                (
+                    "MIMIR_INTERNAL_CWD_ROOT".into(),
+                    project.path().display().to_string(),
+                ),
+                ("EXPORTED".into(), "kept".into()),
+            ],
+            0,
+        );
+        restore_launcher_cwd(&mut payload);
+        assert_eq!(shell_state_from_payload(&payload, true).cwd, Some(subdir));
+        assert_eq!(payload.env, vec![("EXPORTED".into(), "kept".into())]);
+    }
 
     #[tokio::test]
     async fn streamed_batches_preserve_bytes_through_deadline_eof_and_log_truncation() {

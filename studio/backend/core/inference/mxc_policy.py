@@ -334,6 +334,15 @@ def _approved_grants(paths) -> list[str]:
     return _without_nested(list(dict.fromkeys(result)))
 
 
+def is_code_powershell(plan) -> bool:
+    return (
+        bool(getattr(plan, "start_directory", None))
+        and len(plan.argv) >= 3
+        and ntpath.basename(plan.argv[0]).casefold() in {"pwsh.exe", "powershell.exe", "pwsh", "powershell"}
+        and plan.argv[-2].casefold() == "-command"
+    )
+
+
 def is_cmd_argv(argv) -> bool:
     if len(argv) < 3 or not all(isinstance(part, str) for part in argv):
         return False
@@ -619,12 +628,6 @@ def build_launch_request(
         mxc_read_grants.ensure(runtime_roots)
     else:
         mxc_read_grants.revoke_recorded()
-    execution_argv = list(plan.argv)
-    execution_argv[0] = selected_runtime
-    if plan.execution_kind == "terminal" and is_cmd_argv(plan.argv):
-        command_line = cmd_command_line(selected_runtime, plan.argv[-1])
-    else:
-        command_line = subprocess.list2cmdline(execution_argv)
     workdir_identity = _object_identity(workdir, directory = True)
     if cwd_alias is not None:
         cwd_alias = _checked_cwd_alias(cwd_alias, workdir_identity)
@@ -636,7 +639,28 @@ def build_launch_request(
         if folder != workdir:
             start = os.path.join(start, os.path.relpath(folder, workdir))
     run_id = run_id or uuid.uuid4().hex
+    execution_argv = list(plan.argv)
     workload_env = dict(plan.env)
+    if start_directory and plan.execution_kind == "terminal":
+        if is_code_powershell(plan):
+            # PowerShell can reset its provider location to the drive root in an
+            # AppContainer. Set it explicitly, keeping the path out of shell syntax.
+            workload_env["UNSLOTH_CODE_START_DIRECTORY"] = start
+            execution_argv[-1] = (
+                "try { Set-Location -LiteralPath $env:UNSLOTH_CODE_START_DIRECTORY -ErrorAction Stop } "
+                "catch { Write-Error $_; exit 1 }; "
+                "Remove-Item Env:UNSLOTH_CODE_START_DIRECTORY -ErrorAction Stop; "
+                + execution_argv[-1]
+            )
+        if cwd_alias:
+            # Mimir records the shell's final directory after this temporary drive is gone.
+            workload_env["MIMIR_INTERNAL_CWD_ALIAS"] = cwd_alias
+            workload_env["MIMIR_INTERNAL_CWD_ROOT"] = workdir
+    execution_argv[0] = selected_runtime
+    if plan.execution_kind == "terminal" and is_cmd_argv(plan.argv):
+        command_line = cmd_command_line(selected_runtime, plan.argv[-1])
+    else:
+        command_line = subprocess.list2cmdline(execution_argv)
     # Downloads must not see session-installed executables.
     if not rc_dir:
         workload_env = _with_session_packages(workload_env, workdir)
