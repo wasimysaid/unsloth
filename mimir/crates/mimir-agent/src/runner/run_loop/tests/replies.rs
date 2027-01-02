@@ -6,6 +6,8 @@ struct ReplyScriptProvider {
     window: u64,
     replies: Arc<Mutex<VecDeque<Vec<StreamEvent>>>>,
     requests: Arc<Mutex<Vec<CompletionRequest>>>,
+    /// Holds back the reply to a request without tools.
+    hold_answer: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl ReplyScriptProvider {
@@ -14,6 +16,7 @@ impl ReplyScriptProvider {
             window: TEST_CONTEXT_WINDOW,
             replies: Arc::new(Mutex::new(replies.into_iter().collect())),
             requests: Arc::new(Mutex::new(Vec::new())),
+            hold_answer: None,
         }
     }
 
@@ -42,7 +45,11 @@ impl Provider for ReplyScriptProvider {
     }
 
     async fn complete(&self, request: CompletionRequest) -> Result<CompletionStream> {
+        let no_tools = request.options.tool_choice == mimir_provider::ToolChoice::None;
         self.requests.lock().expect("reply requests").push(request);
+        if let Some(hold) = self.hold_answer.as_ref().filter(|_| no_tools) {
+            hold.notified().await;
+        }
         let events = self
             .replies
             .lock()
@@ -441,6 +448,44 @@ async fn one_call_repeated_without_end_is_named_once_and_then_ends_the_run() {
                 .any(|request| told(request) || last(request))
         );
     }
+}
+
+#[tokio::test]
+async fn a_message_during_the_last_answer_of_a_repeating_run_gets_its_tools() {
+    let limit = crate::runner::stop::SAME_CALL_LIMIT;
+    let mut provider = ReplyScriptProvider::new(
+        (0..=limit).map(|_| probe("{}")).chain([
+            reply(vec![answer("Nothing was found.")], StopReason::EndTurn),
+            probe("{\"x\": 1}"),
+            reply(vec![answer("Found it.")], StopReason::EndTurn),
+        ]),
+    );
+    let hold = Arc::new(tokio::sync::Notify::new());
+    provider.hold_answer = Some(Arc::clone(&hold));
+    let captured = provider.clone();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let agent = Arc::new(
+        Agent::builder()
+            .provider(provider)
+            .tool(ProbeTool {
+                changes: false,
+                runs: Arc::clone(&runs),
+            })
+            .build()
+            .unwrap(),
+    );
+    let mut stream = agent.run_stream(RunInput::new("Look it up"));
+    wait_for_stream_event(&mut stream, "the last answer", |event| {
+        matches!(event, SessionEvent::Run(RunEvent::Status(text)) if text == super::SAME_CALL_REASON)
+    })
+    .await;
+    assert!(stream.control().steer(RunInput::new("Try x = 1")));
+    hold.notify_one();
+
+    let output = wait_for_stream_completion(&mut stream, "the second answer").await;
+    assert_eq!(output.text(), "Found it.");
+    assert_eq!(runs.load(Ordering::SeqCst), limit + 2);
+    assert_eq!(captured.requests().len(), limit + 4);
 }
 
 #[tokio::test]

@@ -345,9 +345,7 @@ async fn run_turn_loop(
         )
         .await?
         {
-            state.goal_idle_rounds = 0;
-            state.first_repeatable_call = state.tool_calls.len();
-            state.told_of_repeats = false;
+            state.user_wrote();
         }
         let Some(turn) = prepare_next_turn(
             agent,
@@ -414,6 +412,7 @@ async fn run_turn_loop(
                 )
                 .await?
             {
+                state.user_wrote();
                 continue;
             }
             break;
@@ -684,6 +683,14 @@ struct StreamingRunState {
 }
 
 impl StreamingRunState {
+    /// New guidance is a new start: nothing the run repeated before it counts.
+    fn user_wrote(&mut self) {
+        self.goal_idle_rounds = 0;
+        self.first_repeatable_call = self.tool_calls.len();
+        self.told_of_repeats = false;
+        self.last_request = false;
+    }
+
     fn new(
         agent: &Agent,
         input: &RunInput,
