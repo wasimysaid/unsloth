@@ -1513,7 +1513,14 @@ impl HistoryProcessor {
                 Ok(mut prepared) => {
                     prepared.timing.background_wait = Some(wait_started.elapsed());
                     let current = load_snapshot(memory(agent)?, agent.session_id()).await?;
-                    if prepared.source_revision == current.revision() {
+                    // The prompt that starts this run is already queued.
+                    if prepared.source_revision == current.revision()
+                        || memory(agent)?.only_queued_input_since(
+                            agent.session_id(),
+                            &prepared.source_revision,
+                            &current.revision(),
+                        )
+                    {
                         return Ok(terminal_candidate(
                             prepared,
                             &current,
@@ -5322,6 +5329,65 @@ mod tests {
             .await
             .expect("dropping the agent should promptly abort preparation")
             .expect("background preparation should be dropped");
+    }
+
+    #[tokio::test]
+    async fn a_queued_prompt_keeps_the_background_preparation() {
+        let (_, provider) = summary_capture(Duration::ZERO, "unused");
+        let agent = Agent::builder()
+            .provider(provider)
+            .memory(mimir_memory::JsonlSessionStore::temporary())
+            .session_id("queued-prompt")
+            .build()
+            .expect("agent should build");
+        let store = memory(&agent).expect("the agent has a store");
+        let append = async |item| {
+            store
+                .append_entries(
+                    "queued-prompt",
+                    mimir_memory::SessionAppendParent::Active,
+                    &[item],
+                )
+                .await
+                .expect("the entry should be stored");
+        };
+        append(SessionAppendItem::Message(Message::user("request"))).await;
+        let source_revision = store.session_revision("queued-prompt").await.unwrap();
+        let queued = crate::RunInput::new("next")
+            .prompt_command("prompt-next", mimir_memory::PromptCommandStatus::Queued);
+        let reused = async || {
+            let prepared = PreparedCheckpoint {
+                source_revision: source_revision.clone(),
+                source_boundary: "background".to_string(),
+                observation_messages: Vec::new(),
+                facts: CheckpointFacts::default(),
+                usage: Usage::default(),
+                kind: CheckpointKind::Completed,
+                status: None,
+                represented_observation_sequence: None,
+                timing: CheckpointTiming::default(),
+            };
+            let processor = &agent.runtime.history_compression;
+            *processor.preparation.lock() =
+                Some(PreparationTask::new(tokio::spawn(async { Ok(prepared) })));
+            let candidate = processor
+                .prepared_checkpoint(
+                    &agent,
+                    SessionCompactionTrigger::Manual,
+                    &test_cancellation(),
+                )
+                .await
+                .expect("the preparation should settle");
+            matches!(candidate, PreparedCandidate::Ready(prepared) if prepared.source_boundary == "background")
+        };
+
+        append(SessionAppendItem::PromptCommand(queued)).await;
+        assert!(reused().await);
+        append(SessionAppendItem::Message(Message::user(
+            "edited elsewhere",
+        )))
+        .await;
+        assert!(!reused().await);
     }
 
     #[tokio::test]
