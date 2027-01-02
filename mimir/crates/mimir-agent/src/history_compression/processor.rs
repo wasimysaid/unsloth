@@ -3,7 +3,10 @@
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -51,6 +54,8 @@ const TOOL_SUMMARY_MAX_TOKENS: u32 = 512;
 
 const TOOL_SUMMARY_CONCURRENCY: usize = 4;
 const TOOL_SUMMARY_TIMEOUT: Duration = Duration::from_secs(30);
+/// A server that runs out of time this often in a row is too slow to ask about the other results.
+const TOOL_SUMMARY_TIMEOUTS: usize = TOOL_SUMMARY_CONCURRENCY;
 /// A preparation that ends sooner is not shown, to avoid flicker.
 const PREPARATION_NOTICE_DELAY: Duration = Duration::from_millis(300);
 const TOOL_SUMMARY_MAX_CHARS: usize = 2_000;
@@ -62,6 +67,8 @@ const SHORT_ANSWER_CHARS: usize = 100;
 
 // Keeps one verbose task record from crowding out more recent actionable tasks.
 const TASK_RECORD_CHARS: usize = 4_000;
+/// The running task's request is what the work is checked against, so it gets more room.
+const CURRENT_TASK_CHARS: usize = 16_000;
 const COMMAND_SECTION_CHARS: usize = 40_000;
 const VIEWED_SECTION_CHARS: usize = 60_000;
 const CHANGE_SECTION_CHARS: usize = 12_000;
@@ -1511,7 +1518,14 @@ impl HistoryProcessor {
                 Ok(mut prepared) => {
                     prepared.timing.background_wait = Some(wait_started.elapsed());
                     let current = load_snapshot(memory(agent)?, agent.session_id()).await?;
-                    if prepared.source_revision == current.revision() {
+                    // The prompt that starts this run is already queued.
+                    if prepared.source_revision == current.revision()
+                        || memory(agent)?.only_queued_input_since(
+                            agent.session_id(),
+                            &prepared.source_revision,
+                            &current.revision(),
+                        )
+                    {
                         return Ok(terminal_candidate(
                             prepared,
                             &current,
@@ -2504,20 +2518,16 @@ impl CheckpointFacts {
         self.subagents.push(incoming);
     }
 
-    fn merge_command(&mut self, incoming: CommandFact) {
-        if let Some(existing) = self
+    fn merge_command(&mut self, mut incoming: CommandFact) {
+        if let Some(index) = self
             .commands
-            .iter_mut()
-            .find(|existing| existing.command == incoming.command)
+            .iter()
+            .position(|old| old.command == incoming.command)
         {
-            existing.count = existing.count.saturating_add(incoming.count);
-            existing.exit_code = incoming.exit_code;
-            existing.timed_out = incoming.timed_out;
-            existing.outcome = incoming.outcome;
-            existing.failures = incoming.failures;
-        } else {
-            self.commands.push(incoming);
+            let old = self.commands.remove(index);
+            incoming.count = incoming.count.saturating_add(old.count);
         }
+        self.commands.push(incoming);
     }
 
     fn merge_viewed(&mut self, incoming: ViewedCodeFact) {
@@ -2585,10 +2595,13 @@ impl CheckpointFacts {
             CheckpointKind::Active => output.push_str("\nDeterministic facts checkpointed during the active task. Continue the same task from these facts and the retained recent tool rounds.\n"),
         }
         let tasks = selected_tasks(&self.tasks, trigger);
+        let current_chars = self
+            .request_room()
+            .clamp(TASK_RECORD_CHARS, CURRENT_TASK_CHARS);
         let (older, newest) = match tasks.split_last() {
             Some((newest, older)) => (
                 older,
-                serde_json::to_string(&bounded_task_record(newest, true)).ok(),
+                serde_json::to_string(&bounded_task_record(newest, Some(current_chars))).ok(),
             ),
             None => (tasks.as_slice(), None),
         };
@@ -2832,10 +2845,10 @@ fn push_task_section(
     };
     let mut older_requests = older
         .iter()
-        .map(|task| line_chars(&line(&without_answers(bounded_task_record(task, false)))))
+        .map(|task| line_chars(&line(&without_answers(bounded_task_record(task, None)))))
         .sum::<usize>();
     for task in older.iter().rev() {
-        let mut task = bounded_task_record(task, false);
+        let mut task = bounded_task_record(task, None);
         let mut record = line(&task);
         let bare = without_answers(task.clone());
         let bare_record = line(&bare);
@@ -2882,7 +2895,8 @@ fn push_task_section(
 }
 
 /// The current task's newest follow-up is the latest user instruction: never shortened, outside the budget.
-fn bounded_task_record(task: &TaskFact, current: bool) -> TaskFact {
+fn bounded_task_record(task: &TaskFact, current_chars: Option<usize>) -> TaskFact {
+    let current = current_chars.is_some();
     let mut task = task.clone();
     let protected_chars = task
         .follow_ups
@@ -2890,10 +2904,17 @@ fn bounded_task_record(task: &TaskFact, current: bool) -> TaskFact {
         .filter(|_| current)
         .and_then(|follow_up| serde_json::to_string(&follow_up.prompt).ok())
         .map_or(0, |prompt| prompt.chars().count());
-    while task_record_chars(&task) > TASK_RECORD_CHARS.saturating_add(protected_chars) {
+    let limit = current_chars
+        .unwrap_or(TASK_RECORD_CHARS)
+        .saturating_add(protected_chars);
+    loop {
+        let excess = task_record_chars(&task).saturating_sub(limit);
+        if excess == 0 {
+            break;
+        }
         if task.follow_ups.len() > 1 {
             task.follow_ups.remove(0);
-        } else if !shorten_longest_task_field(&mut task, current) {
+        } else if !shorten_longest_task_field(&mut task, current.then_some(excess)) {
             break;
         }
     }
@@ -2904,7 +2925,8 @@ fn task_record_chars(task: &TaskFact) -> usize {
     serde_json::to_string(task).map_or(usize::MAX, |record| record.chars().count())
 }
 
-fn shorten_longest_task_field(task: &mut TaskFact, keep_newest_follow_up: bool) -> bool {
+/// Halves the longest field. The current task's loses only the `excess`, from its middle, and its newest follow-up nothing.
+fn shorten_longest_task_field(task: &mut TaskFact, excess: Option<usize>) -> bool {
     let newest_follow_up = task.follow_ups.len().checked_sub(1);
     let mut longest = (0usize, task.request.chars().count());
     if task
@@ -2922,7 +2944,7 @@ fn shorten_longest_task_field(task: &mut TaskFact, keep_newest_follow_up: bool) 
     }
     for (index, follow_up) in task.follow_ups.iter().enumerate() {
         let prompt_slot = index.saturating_mul(2).saturating_add(2);
-        let protected = keep_newest_follow_up && Some(index) == newest_follow_up;
+        let protected = excess.is_some() && Some(index) == newest_follow_up;
         if !protected && follow_up.prompt.chars().count() > longest.1 {
             longest = (prompt_slot, follow_up.prompt.chars().count());
         }
@@ -2964,7 +2986,13 @@ fn shorten_longest_task_field(task: &mut TaskFact, keep_newest_follow_up: bool) 
     if chars <= TRUNCATION_MARKER.chars().count().saturating_add(1) {
         text.clear();
     } else {
-        *text = if is_follow_up_prompt {
+        *text = if let Some(excess) = excess {
+            mimir_types::text::truncate_middle_with_marker(
+                text,
+                chars.saturating_sub(excess).max(chars / 2),
+                TRUNCATION_MARKER,
+            )
+        } else if is_follow_up_prompt {
             bounded_follow_up_prompt(text, chars / 2)
         } else {
             bounded(text, chars / 2)
@@ -3179,15 +3207,23 @@ async fn summarize_jobs<'a, T: AsRef<str> + Send>(
     cancellation: &CompressionCancellation,
 ) -> Result<(Vec<(Option<String>, Usage)>, Duration)> {
     let summary = summary.into();
+    let timeouts = &AtomicUsize::new(0);
     let mut pending = Vec::with_capacity(jobs.len());
     for (text, eligible) in jobs {
         let cancellation = cancellation.clone();
         pending.push(async move {
             let started = Instant::now();
             let result = if eligible {
-                summarize_tool_response(summary, text.as_ref(), timeout, &cancellation)
-                    .await
-                    .map(|(text, usage)| (Some(text), usage))
+                let text = text.as_ref();
+                let summary =
+                    summary.filter(|_| timeouts.load(Ordering::Relaxed) < TOOL_SUMMARY_TIMEOUTS);
+                let result = summarize_tool_response(summary, text, timeout, &cancellation).await;
+                if started.elapsed() >= timeout {
+                    timeouts.fetch_add(1, Ordering::Relaxed);
+                } else if summary.is_some() && !short_response(text) {
+                    timeouts.store(0, Ordering::Relaxed);
+                }
+                result.map(|(text, usage)| (Some(text), usage))
             } else {
                 Ok((None, Usage::default()))
             };
@@ -4187,6 +4223,26 @@ mod tests {
         assert_eq!(facts.tool_outcomes.len(), 2);
         assert_eq!(facts.tool_outcomes[0].tool, "ue.blueprint");
         assert_eq!(facts.tool_outcomes[1].tool, "ue.level");
+    }
+
+    #[tokio::test]
+    async fn a_server_too_slow_for_summaries_is_not_asked_about_every_result() {
+        let (runtime, provider) = summary_capture(Duration::from_secs(60), "late");
+        let jobs = (0..40).map(|_| ("x".repeat(2_000), true)).collect();
+        let (results, _) = summarize_jobs(
+            &runtime,
+            jobs,
+            Duration::from_millis(20),
+            &test_cancellation(),
+        )
+        .await
+        .expect("timeouts fall back");
+        assert_eq!(results.len(), 40);
+        assert!(results.iter().all(|(result, _)| result.is_some()));
+        assert!(
+            provider.requests.lock().expect("capture lock").len()
+                < TOOL_SUMMARY_TIMEOUTS + TOOL_SUMMARY_CONCURRENCY
+        );
     }
 
     #[tokio::test]
@@ -5309,6 +5365,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_queued_prompt_keeps_the_background_preparation() {
+        let (_, provider) = summary_capture(Duration::ZERO, "unused");
+        let agent = Agent::builder()
+            .provider(provider)
+            .memory(mimir_memory::JsonlSessionStore::temporary())
+            .session_id("queued-prompt")
+            .build()
+            .expect("agent should build");
+        let store = memory(&agent).expect("the agent has a store");
+        let append = async |item| {
+            store
+                .append_entries(
+                    "queued-prompt",
+                    mimir_memory::SessionAppendParent::Active,
+                    &[item],
+                )
+                .await
+                .expect("the entry should be stored");
+        };
+        append(SessionAppendItem::Message(Message::user("request"))).await;
+        let source_revision = store.session_revision("queued-prompt").await.unwrap();
+        let queued = crate::RunInput::new("next")
+            .prompt_command("prompt-next", mimir_memory::PromptCommandStatus::Queued);
+        let reused = async || {
+            let prepared = PreparedCheckpoint {
+                source_revision: source_revision.clone(),
+                source_boundary: "background".to_string(),
+                observation_messages: Vec::new(),
+                facts: CheckpointFacts::default(),
+                usage: Usage::default(),
+                kind: CheckpointKind::Completed,
+                status: None,
+                represented_observation_sequence: None,
+                timing: CheckpointTiming::default(),
+            };
+            let processor = &agent.runtime.history_compression;
+            *processor.preparation.lock() =
+                Some(PreparationTask::new(tokio::spawn(async { Ok(prepared) })));
+            let candidate = processor
+                .prepared_checkpoint(
+                    &agent,
+                    SessionCompactionTrigger::Manual,
+                    &test_cancellation(),
+                )
+                .await
+                .expect("the preparation should settle");
+            matches!(candidate, PreparedCandidate::Ready(prepared) if prepared.source_boundary == "background")
+        };
+
+        append(SessionAppendItem::PromptCommand(queued)).await;
+        assert!(reused().await);
+        append(SessionAppendItem::Message(Message::user(
+            "edited elsewhere",
+        )))
+        .await;
+        assert!(!reused().await);
+    }
+
+    #[tokio::test]
     async fn cancelled_wait_settles_background_preparation() {
         let (_, provider) = summary_capture(Duration::ZERO, "unused");
         let agent = Agent::builder()
@@ -5493,6 +5608,31 @@ mod tests {
         assert_eq!(final_facts.commands[0].command, "cargo test -p demo");
         assert_eq!(final_facts.commands[0].count, 2);
         assert_eq!(final_facts.commands[0].outcome, "tests passed again");
+    }
+
+    #[test]
+    fn the_newest_run_of_a_repeated_command_stays() {
+        let mut facts = CheckpointFacts::default();
+        let mut run = |command: &str, outcome: &str| {
+            facts.merge_command(CommandFact {
+                command: command.to_string(),
+                count: 1,
+                exit_code: Some(0),
+                timed_out: false,
+                outcome: outcome.to_string(),
+                failures: Vec::new(),
+            });
+        };
+        run("pytest", "2 failed");
+        for index in 0..COMMANDS {
+            run(&format!("command-{index}"), "done");
+        }
+        run("pytest", "all passed");
+        facts.limit();
+        let newest = facts.commands.last().expect("commands stay");
+        assert_eq!((newest.command.as_str(), newest.count), ("pytest", 2));
+        assert_eq!(newest.outcome, "all passed");
+        assert_eq!(facts.commands.len(), COMMANDS);
     }
 
     #[test]
@@ -6216,10 +6356,10 @@ mod tests {
                     outcome: Some("done".to_string()),
                 },
                 TaskFact {
-                    request: "active request ".repeat(400),
+                    request: "active request ".repeat(1_600),
                     follow_ups: vec![
                         FollowUpFact {
-                            prompt: "older follow-up ".repeat(400),
+                            prompt: "older follow-up ".repeat(1_600),
                             response: Some("acknowledged".to_string()),
                         },
                         FollowUpFact {
@@ -6269,6 +6409,47 @@ mod tests {
             recovered.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Stopped);
         assert!(!terminal.contains("## CURRENT TASK"));
         assert_eq!(CheckpointFacts::recover(&terminal).tasks, recovered.tasks);
+    }
+
+    /// The end of a request often holds the rules, and it cannot be read again.
+    #[test]
+    fn a_long_current_request_loses_only_what_has_no_room_and_from_its_middle() {
+        for (window, chars, kept) in [
+            (8_192, 5_000, 5_000),
+            (32_768, 15_000, 15_000),
+            (262_144, 15_000, 15_000),
+            (262_144, 40_000, 15_500),
+            (8_192, 40_000, 5_500),
+        ] {
+            let request = format!(
+                "Fix x.rs. {} Do not touch \"y.rs\".",
+                "log ".repeat(chars / 4)
+            );
+            let mut facts = CheckpointFacts {
+                tasks: vec![TaskFact {
+                    request: request.clone(),
+                    follow_ups: Vec::new(),
+                    outcome: None,
+                }],
+                budget_divisor: checkpoint_budget_divisor(window),
+                ..CheckpointFacts::default()
+            };
+            let mut before = None;
+            // Each checkpoint starts from the text of the one before it.
+            for _ in 0..3 {
+                facts.tasks = CheckpointFacts::recover(
+                    &facts.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Active),
+                )
+                .tasks;
+                let text = &facts.tasks[0].request;
+                assert!(text.starts_with("Fix x.rs."), "{window}");
+                assert!(text.ends_with("Do not touch \"y.rs\"."), "{window}");
+                assert!(text.chars().count() >= kept, "{window}");
+                assert!(text.chars().count() <= CURRENT_TASK_CHARS);
+                assert_eq!(*text == request, kept == chars, "{window}");
+                assert_eq!(before.replace(text.clone()).unwrap_or(text.clone()), *text);
+            }
+        }
     }
 
     #[test]

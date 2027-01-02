@@ -150,7 +150,7 @@ impl JsonlSessionStore {
     }
 
     /// Pending input never enters the model projection, so a checkpoint after it neither hides nor reorders it.
-    fn only_queued_input_since(
+    pub fn only_queued_input_since(
         &self,
         session_id: &str,
         source: &SessionRevision,
