@@ -18,8 +18,8 @@ const DOOM_LOOP_WINDOW: usize = 6;
 const DOOM_LOOP_IDENTICAL_FAILURES: usize = 3;
 /// Far above any run seen to end with a right answer.
 pub(super) const SAME_CALL_LIMIT: usize = 100;
-/// A call that takes this long may be waiting for something, as a poll does.
-const WAITING_CALL: Duration = Duration::from_secs(1);
+/// That many calls take longer only if they wait for something, as a poll does.
+const WAITING_CALLS: Duration = Duration::from_secs(100);
 // Bounded so loop detection stays cheap on long commands or generated JSON.
 const MAX_SIGNATURE_STRING_CHARS: usize = 256;
 const MAX_SIGNATURE_ARRAY_ITEMS: usize = 16;
@@ -168,18 +168,22 @@ impl StopPolicy {
     }
 }
 
-/// True if the last calls are one call with one result, over and over, and none of them waited.
-pub(super) fn repeats_one_call(tool_calls: &[FinishedTool]) -> bool {
+/// True if the last calls brought nothing new: each was made before with the same result, alone or in a circle of several.
+pub(super) fn brings_nothing_new(tool_calls: &[FinishedTool]) -> bool {
     let Some(first) = tool_calls.len().checked_sub(SAME_CALL_LIMIT) else {
         return false;
     };
-    let last = &tool_calls[tool_calls.len() - 1];
-    // From the end, so a run that does not repeat itself costs one comparison.
-    tool_calls[first..].iter().rev().skip(1).all(|call| {
-        call.name == last.name && call.input == last.input && call.result == last.result
+    // From the end, so a run that gets on costs one look through its calls.
+    (first + 1..tool_calls.len()).rev().all(|at| {
+        let call = &tool_calls[at];
+        tool_calls[..at].iter().rev().any(|before| {
+            call.name == before.name && call.input == before.input && call.result == before.result
+        })
     }) && tool_calls[first..]
         .iter()
-        .all(|call| call.duration < WAITING_CALL)
+        .map(|call| call.duration)
+        .sum::<Duration>()
+        < WAITING_CALLS
 }
 
 /// True if the answer is only a tool-call envelope; text may precede a tagged one that names a known tool.
@@ -467,13 +471,24 @@ mod tests {
         };
         let quick = Duration::from_millis(20);
         let mut calls = vec![call("empty", quick); SAME_CALL_LIMIT];
-        assert!(repeats_one_call(&calls));
-        assert!(!repeats_one_call(&calls[1..]));
+        assert!(brings_nothing_new(&calls));
+        assert!(!brings_nothing_new(&calls[1..]));
         calls[40] = call("done", quick);
-        assert!(!repeats_one_call(&calls));
-        calls[40] = call("empty", Duration::from_secs(5));
-        assert!(!repeats_one_call(&calls), "a poll");
-        calls.extend(vec![call("empty", quick); 41]);
-        assert!(repeats_one_call(&calls));
+        assert!(!brings_nothing_new(&calls));
+        let poll = vec![call("empty", Duration::from_secs(1)); SAME_CALL_LIMIT];
+        assert!(!brings_nothing_new(&poll), "a poll");
+        calls.extend(vec![call("empty", quick); 40]);
+        assert!(brings_nothing_new(&calls));
+
+        // Nine calls in changing order, one of them slow.
+        let mixed = (0..SAME_CALL_LIMIT + 8).map(|n| {
+            let which = if n < 9 { n } else { n * n % 9 };
+            let slow = Duration::from_secs(if which == 4 { 3 } else { 0 });
+            call(&which.to_string(), slow)
+        });
+        let mut calls: Vec<_> = mixed.collect();
+        assert!(brings_nothing_new(&calls));
+        calls.push(call("new", quick));
+        assert!(!brings_nothing_new(&calls));
     }
 }
