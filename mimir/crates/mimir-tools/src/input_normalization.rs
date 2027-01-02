@@ -17,12 +17,14 @@ mod json;
 pub(crate) enum Policy {
     Schema,
     Edit,
+    Read,
+    Write,
 }
 
 impl Policy {
     pub(crate) fn rejection_hint(self, input: &Value) -> Option<&'static str> {
         match self {
-            Self::Schema => None,
+            Self::Schema | Self::Read | Self::Write => None,
             Self::Edit => input
                 .get("edits")
                 .and_then(Value::as_array)
@@ -31,6 +33,38 @@ impl Policy {
                     "edit_file makes one replacement per call: send one edit_file call per replacement; calls in one response apply in order.",
                 ),
         }
+    }
+
+    fn aliases(self) -> &'static [(&'static str, &'static [&'static str])] {
+        match self {
+            Self::Schema => &[],
+            Self::Edit => EDIT_ALIASES,
+            Self::Read => READ_ALIASES,
+            Self::Write => WRITE_ALIASES,
+        }
+    }
+
+    fn repair_shape(self, candidate: &mut Value, repairs: &mut Vec<String>) {
+        let Some(call) = candidate.as_object_mut() else {
+            return;
+        };
+        if self == Self::Edit {
+            flatten_single_edit(call, repairs);
+        }
+        rename_aliases(call, self.aliases(), repairs);
+        if self == Self::Read {
+            offset_and_limit_as_range(call, repairs);
+        }
+    }
+
+    /// Whether `key` is another name of `field`, or of its singular.
+    fn names(self, key: &str, field: &str) -> bool {
+        let name = self
+            .aliases()
+            .iter()
+            .find(|(_, aliases)| aliases.contains(&key))
+            .map_or(key, |(name, _)| *name);
+        name == field || is_plural_of(field, name)
     }
 }
 
@@ -75,16 +109,25 @@ pub(crate) fn normalize_with_extras(
     if extras == ExtraOptions::Reject || !repairs.is_empty() || validator.is_valid(&input) {
         return (input, repairs);
     }
+    let mut candidate = input.clone();
+    let mut repairs = Vec::new();
+    policy.repair_shape(&mut candidate, &mut repairs);
     let mut facts = ValidationFacts::default();
-    for error in validator.iter_errors(&input) {
+    for error in validator.iter_errors(&candidate) {
         collect_facts(&error, &mut facts);
     }
-    let mut candidate = input.clone();
+    // Another name of a missing field is repaired or refused, never left out.
+    let names_missing = |key: &str| {
+        let mut missing = facts.missing.iter();
+        missing.any(|(at, field)| at.is_empty() && policy.names(key, field))
+    };
     let mut left_out = Vec::new();
     if let Some(call) = candidate.as_object_mut() {
         for (_, keys) in facts.forbidden.iter().filter(|(at, _)| at.is_empty()) {
             for key in keys {
-                if call.get(key).is_some_and(|value| extras.allows(key, value)) {
+                if !names_missing(key)
+                    && call.get(key).is_some_and(|value| extras.allows(key, value))
+                {
                     call.remove(key);
                     left_out.push(format!("unknown option \"{key}\" ignored"));
                 }
@@ -94,10 +137,11 @@ pub(crate) fn normalize_with_extras(
     if left_out.is_empty() {
         return (input, Vec::new());
     }
-    let (candidate, mut repairs) = normalize(validator, schema, candidate, policy);
+    let (candidate, more) = normalize(validator, schema, candidate, policy);
     if !validator.is_valid(&candidate) {
         return (input, Vec::new());
     }
+    repairs.extend(more);
     repairs.extend(left_out);
     (candidate, repairs)
 }
@@ -140,10 +184,7 @@ pub(crate) fn normalize(
             return (original, Vec::new());
         }
         let repairs_before = repairs.len();
-        match policy {
-            Policy::Schema => {}
-            Policy::Edit => repair_edit_shape(&mut candidate, &mut repairs),
-        }
+        policy.repair_shape(&mut candidate, &mut repairs);
         let mut facts = ValidationFacts::default();
         for error in validator.iter_errors(&candidate) {
             collect_facts(&error, &mut facts);
@@ -346,7 +387,7 @@ fn apply_repairs(
             continue;
         };
         for key in keys {
-            if property == &format!("{key}s") || property == &format!("{key}es") {
+            if is_plural_of(property, key) {
                 if singular_to_array(candidate, at, key, property) {
                     repairs.push(format!(
                         "\"{key}\" converted to required array \"{property}\""
@@ -395,21 +436,44 @@ fn within_depth_budget(value: &Value) -> bool {
     true
 }
 
+fn is_plural_of(plural: &str, name: &str) -> bool {
+    plural
+        .strip_prefix(name)
+        .is_some_and(|ending| ending == "s" || ending == "es")
+}
+
+const PATH_ALIASES: (&str, &[&str]) = (
+    "path",
+    &[
+        "file_path",
+        "filePath",
+        "filepath",
+        "target_file",
+        "targetFile",
+        "file",
+        "absolute_path",
+        "pathname",
+    ],
+);
+
+/// `path` itself then becomes `paths`, as the schema repair does for any singular.
+const READ_ALIASES: &[(&str, &[&str])] = &[
+    PATH_ALIASES,
+    ("start_line", &["startLine"]),
+    ("end_line", &["endLine"]),
+];
+
+const WRITE_ALIASES: &[(&str, &[&str])] = &[
+    PATH_ALIASES,
+    (
+        "content",
+        &["contents", "file_content", "fileContent", "file_text"],
+    ),
+];
+
 /// Names models use for `edit_file` fields, adapted from k0valik's table. See NOTICE.
 const EDIT_ALIASES: &[(&str, &[&str])] = &[
-    (
-        "path",
-        &[
-            "file_path",
-            "filePath",
-            "filepath",
-            "target_file",
-            "targetFile",
-            "file",
-            "absolute_path",
-            "pathname",
-        ],
-    ),
+    PATH_ALIASES,
     (
         "old_string",
         &[
@@ -442,12 +506,31 @@ const EDIT_ALIASES: &[(&str, &[&str])] = &[
     ("replace_all", &["replaceAll"]),
 ];
 
-fn repair_edit_shape(candidate: &mut Value, repairs: &mut Vec<String>) {
-    let Some(call) = candidate.as_object_mut() else {
-        return;
-    };
-    flatten_single_edit(call, repairs);
-    rename_edit_aliases(call, repairs);
+/// Read tools of other agents take a first line and a number of lines.
+fn offset_and_limit_as_range(call: &mut serde_json::Map<String, Value>, repairs: &mut Vec<String>) {
+    fn number(call: &serde_json::Map<String, Value>, key: &str) -> Option<u64> {
+        match call.get(key)? {
+            Value::String(text) => text.trim().parse().ok(),
+            value => value.as_u64(),
+        }
+    }
+    if !call.contains_key("start_line")
+        && let Some(offset) = number(call, "offset")
+    {
+        call.remove("offset");
+        call.insert("start_line".into(), offset.max(1).into());
+        repairs.push("offset read as start_line".into());
+    }
+    if !call.contains_key("end_line")
+        && !call.contains_key("offset")
+        && let Some(limit) = number(call, "limit").filter(|limit| *limit > 0)
+    {
+        let start = number(call, "start_line").unwrap_or(1);
+        let end = start.saturating_add(limit - 1);
+        call.remove("limit");
+        call.insert("end_line".into(), end.into());
+        repairs.push(format!("limit {limit} read as end_line {end}"));
+    }
 }
 
 /// Fields the call already holds must agree; a differing nested `path` stays rejected.
@@ -475,8 +558,12 @@ fn flatten_single_edit(call: &mut serde_json::Map<String, Value>, repairs: &mut 
 }
 
 /// An alias that differs from the present field or another alias stays rejected.
-fn rename_edit_aliases(call: &mut serde_json::Map<String, Value>, repairs: &mut Vec<String>) {
-    for (field, aliases) in EDIT_ALIASES {
+fn rename_aliases(
+    call: &mut serde_json::Map<String, Value>,
+    fields: &[(&str, &[&str])],
+    repairs: &mut Vec<String>,
+) {
+    for (field, aliases) in fields {
         let present = aliases
             .iter()
             .copied()
@@ -806,6 +893,66 @@ mod tests {
         ] {
             assert_eq!(edit(conflicting.clone()), (conflicting, Vec::new()));
         }
+    }
+
+    /// The call as its tool gets it, or `None` if it is refused.
+    fn accepted(tool: impl crate::Tool + 'static, input: Value) -> Option<Value> {
+        let name = tool.name().to_string();
+        let catalog = crate::catalog::ToolCatalog::new();
+        let owner = crate::catalog::ToolOwner::new("test");
+        catalog.add(owner, std::sync::Arc::new(tool)).unwrap();
+        let descriptor = catalog.inspect(&name).unwrap().descriptor().clone();
+        let (value, _) = descriptor.normalize_input(input);
+        descriptor.validate_input(&value).is_ok().then_some(value)
+    }
+
+    #[test]
+    fn read_and_write_understand_the_names_other_agents_use() {
+        let write = |input| accepted(crate::file_write::WriteFileTool, input);
+        let written = json!({"path": "a", "content": "x"});
+        for input in [
+            written.clone(),
+            json!({"file_path": "a", "content": "x"}),
+            json!({"filePath": "a", "contents": "x", "description": "New file"}),
+        ] {
+            assert_eq!(write(input).as_ref(), Some(&written));
+        }
+        for refused in [
+            json!({"path": "a", "file_path": "b", "content": "x"}),
+            json!({"file_path": "a", "content": "x", "append": true}),
+        ] {
+            assert_eq!(write(refused), None);
+        }
+
+        let read = |input| accepted(crate::file_read::ReadFileTool, input);
+        for (input, expected) in [
+            (json!({"file_path": "a"}), json!({"paths": ["a"]})),
+            (json!({"path": "a", "x": 1}), json!({"paths": ["a"]})),
+            (
+                json!({"path": "a", "offset": 100, "limit": 50}),
+                json!({"paths": ["a"], "start_line": 100, "end_line": 149}),
+            ),
+            (
+                json!({"paths": ["a"], "offset": "0", "limit": "50", "x": 1}),
+                json!({"paths": ["a"], "start_line": 1, "end_line": 50}),
+            ),
+            (
+                json!({"paths": ["a"], "start_line": 5, "offset": 9}),
+                json!({"paths": ["a"], "start_line": 5}),
+            ),
+            (
+                json!({"paths": ["a"], "offset": -5, "limit": 5}),
+                json!({"paths": ["a"]}),
+            ),
+            (
+                json!({"paths": ["a"], "file_path": "b"}),
+                json!({"paths": ["a"]}),
+            ),
+        ] {
+            assert_eq!(read(input), Some(expected));
+        }
+        assert_eq!(read(json!({"path": "a", "file_path": "b"})), None);
+        assert_eq!(read(json!({"offset": 5})), None);
     }
 
     #[test]

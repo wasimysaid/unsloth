@@ -548,9 +548,16 @@ fn both_ends(output: &str, savings: usize) -> Option<String> {
         return None;
     }
     let head = &output[..output.floor_char_boundary(keep / 2)];
-    let head = head.rfind('\n').map_or(head, |end| &head[..end]);
+    // A line break is only worth it if most of the part stays.
+    let head = head
+        .rfind('\n')
+        .filter(|end| *end >= head.len() / 2)
+        .map_or(head, |end| &head[..end]);
     let tail = &output[output.ceil_char_boundary(output.len() - keep / 2)..];
-    let tail = tail.find('\n').map_or(tail, |end| &tail[end + 1..]);
+    let tail = tail
+        .find('\n')
+        .filter(|end| *end <= tail.len() / 2)
+        .map_or(tail, |end| &tail[end + 1..]);
     Some(format!("{head}\n{GAP}\n{tail}"))
 }
 
@@ -893,6 +900,14 @@ mod tests {
         assert!(clear_oldest_tool_output_for_pressure(&mut messages, 100_000, 8_192).is_some());
         assert_eq!(text(&messages), hint);
         assert!(clear_oldest_tool_output_for_pressure(&mut messages, 100_000, 8_192).is_none());
+    }
+
+    #[test]
+    fn both_ends_of_a_long_line_stay() {
+        let long = "x".repeat(20_000);
+        let shown = super::both_ends(&format!("200 OK\n{long}\nDone"), 10_000).expect("room");
+        assert!(shown.starts_with("200 OK\nx") && shown.ends_with("x\nDone"));
+        assert!((9_900..=10_012).contains(&shown.len()), "{}", shown.len());
     }
 
     #[test]

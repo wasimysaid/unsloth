@@ -46,6 +46,8 @@ pub struct GrepMatches {
     pub capped: bool,
     /// The pattern was not a valid regex and was searched as literal text.
     pub literal_fallback: Option<String>,
+    /// Nothing matched `\|` as a plain bar, so it was searched as "or".
+    pub bars_as_or: bool,
     pub case_sensitive: bool,
 }
 
@@ -258,7 +260,72 @@ fn prefilter_safe(pattern: &str) -> bool {
     !(disables_multi_line || pattern.contains("\\A") || pattern.contains("\\z"))
 }
 
+pub(crate) fn has_escape(pattern: &str, wanted: char) -> bool {
+    let mut chars = pattern.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.next() == Some(wanted) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Reads `\|` as "or", as plain `grep` does. `None` if the pattern has none, or if the bars look
+/// like text: one between spaces (`A \| B`) or next to nothing (`\|\|`), which would match every line.
+fn bars_as_or(pattern: &str, literal: bool) -> Option<String> {
+    let mut sides = vec![String::new()];
+    let mut chars = pattern.chars();
+    while let Some(ch) = chars.next() {
+        let escaped = if ch == '\\' { chars.next() } else { None };
+        if escaped == Some('|') {
+            sides.push(String::new());
+        } else {
+            let side = sides.last_mut()?;
+            side.push(ch);
+            side.extend(escaped);
+        }
+    }
+    let text = sides.iter().any(String::is_empty)
+        || sides
+            .windows(2)
+            .any(|pair| pair[0].ends_with(' ') && pair[1].starts_with(' '));
+    if sides.len() < 2 || text {
+        return None;
+    }
+    if literal {
+        for side in &mut sides {
+            *side = regex::escape(side);
+        }
+    }
+    Some(sides.join("|"))
+}
+
 pub async fn grep(
+    request: GrepRequest,
+    root: &Path,
+    workspace: &Path,
+    cancel: &CancellationToken,
+) -> Result<GrepMatches, SearchError> {
+    let found = grep_once(request.clone(), root, workspace, cancel).await?;
+    if found.total > 0 || found.files_searched == 0 {
+        return Ok(found);
+    }
+    let Some(pattern) = bars_as_or(&request.pattern, found.literal_fallback.is_some()) else {
+        return Ok(found);
+    };
+    let request = GrepRequest {
+        pattern,
+        case_sensitive: Some(found.case_sensitive),
+        ..request
+    };
+    Ok(GrepMatches {
+        literal_fallback: found.literal_fallback,
+        bars_as_or: true,
+        ..grep_once(request, root, workspace, cancel).await?
+    })
+}
+
+async fn grep_once(
     request: GrepRequest,
     root: &Path,
     workspace: &Path,

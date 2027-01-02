@@ -94,13 +94,7 @@ impl ToolDescriptor {
         })?;
         Ok(Self {
             validator: Arc::new(validator),
-            normalization: if tool.type_id()
-                == std::any::TypeId::of::<crate::file_edit::EditFileTool>()
-            {
-                crate::input_normalization::Policy::Edit
-            } else {
-                crate::input_normalization::Policy::Schema
-            },
+            normalization: normalization(tool),
             contract,
             permission_level: tool.permission_level(),
             extra_options: extra_options(tool),
@@ -142,6 +136,22 @@ impl ToolDescriptor {
     #[must_use]
     pub const fn permission_level(&self) -> PermissionLevel {
         self.permission_level
+    }
+}
+
+fn normalization(tool: &dyn Tool) -> crate::input_normalization::Policy {
+    use crate::input_normalization::Policy;
+    use std::any::TypeId;
+
+    let kind = tool.type_id();
+    if kind == TypeId::of::<crate::file_edit::EditFileTool>() {
+        Policy::Edit
+    } else if kind == TypeId::of::<crate::file_read::ReadFileTool>() {
+        Policy::Read
+    } else if kind == TypeId::of::<crate::file_write::WriteFileTool>() {
+        Policy::Write
+    } else {
+        Policy::Schema
     }
 }
 
