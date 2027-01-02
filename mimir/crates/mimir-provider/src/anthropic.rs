@@ -4,7 +4,7 @@
 
 use crate::body_params::apply_body_params;
 use crate::registry::{HeaderSpec, ReasoningEffort, ResolvedModel, ThinkingLevelMap};
-use crate::sse::{SseByteStream, drive_sse};
+use crate::sse::{self, SseByteStream, drive_sse};
 use crate::tool_names::ProviderToolNameMapper;
 use crate::*;
 use mimir_types::*;
@@ -431,10 +431,10 @@ fn parse_sse_event(raw: &str, usage_state: &mut AnthropicUsageState) -> Option<S
     let mut data = String::new();
 
     for line in raw.lines() {
-        if let Some(rest) = line.strip_prefix("event: ") {
-            event_type = rest.trim().to_string();
-        } else if let Some(rest) = line.strip_prefix("data: ") {
-            data = rest.trim().to_string();
+        if let Some(rest) = sse::field(line, "event") {
+            event_type = rest.to_string();
+        } else if let Some(rest) = sse::field(line, "data") {
+            data = rest.to_string();
         }
     }
 
@@ -528,10 +528,10 @@ fn parse_message_start_usage_event(
     let mut data = String::new();
 
     for line in raw.lines() {
-        if let Some(rest) = line.strip_prefix("event: ") {
-            event_type = rest.trim().to_string();
-        } else if let Some(rest) = line.strip_prefix("data: ") {
-            data = rest.trim().to_string();
+        if let Some(rest) = sse::field(line, "event") {
+            event_type = rest.to_string();
+        } else if let Some(rest) = sse::field(line, "data") {
+            data = rest.to_string();
         }
     }
     if event_type != "message_start" {
@@ -658,3 +658,19 @@ const ANTHROPIC_RESERVED_BODY_PARAMS: &[&str] = &[
     "tools",
     "tool_choice",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_space_after_a_field_name_is_optional() {
+        for raw in [
+            "event: message_stop\ndata: {}",
+            "event:message_stop\ndata:{}",
+        ] {
+            let event = parse_sse_event(raw, &mut AnthropicUsageState::default());
+            assert!(matches!(event, Some(StreamEvent::MessageStop)), "{raw}");
+        }
+    }
+}
