@@ -609,3 +609,25 @@ async def test_concurrent_close_retries_transient_key_revocation(
     if started:
         assert runtime.status()["cleanup"]["confirmed"] is confirm
         assert (tmp_path / "native-command-trace").read_text().splitlines() == ["shutdown"]
+
+
+@pytest.mark.asyncio
+async def test_an_agent_installed_while_studio_runs_is_found(monkeypatch):
+    from core import coding_components, coding_install
+
+    asked = []
+
+    async def prepare(executable, environment, bundle):
+        asked.append((executable, bundle))
+        return coding_components.Setup("ready" if bundle else "missing")
+
+    found = None
+    monkeypatch.setattr(coding_install, "locate", lambda: found)
+    monkeypatch.setattr(coding_components, "prepare", prepare)
+    runtime, chosen = CodingRuntime(), CodingRuntime("/own/mimir")
+    assert (await runtime._check_components(wait = True)).state == "missing"
+    found = coding_install.Agent("/app/mimir", "/app/plugins")
+    assert (await runtime._check_components(wait = True)).state == "ready"
+    await runtime._check_components(wait = True)
+    await chosen._check_components(wait = True)
+    assert asked == [("mimir", None), ("/app/mimir", "/app/plugins"), ("/own/mimir", None)]

@@ -390,7 +390,7 @@ async def test_cold_restart_sets_up_local_provider_before_native_launch(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("exit_code", [0, 9])
-async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit(
+async def test_a_crash_keeps_the_model_held_until_restart_is_asked_for(
     coding_app, monkeypatch, tmp_path, exit_code
 ):
     from core.coding_local_models import LocalOperation
@@ -415,15 +415,15 @@ async def test_unconfirmed_local_hold_blocks_replacement_even_after_process_exit
         old = runtime.process
         assert old.returncode == exit_code
         assert storage.validate_api_key(key) is None
-        with pytest.raises(CodingRuntimeError) as failure:
-            await runtime.restart()
-        assert failure.value.code == "cleanup_failed"
         assert runtime.status()["state"] == "cleanup_failed"
-        assert runtime.process is old and runtime.local_serving is serving
         assert serving.inspect("unconfirmed-owner")["state"] == "protected"
         assert kw._coding_holds["unconfirmed-owner"] is hold
-        assert kw.coding_model_protection_count(backend) == 1
         assert not (tmp_path / "replacement-commands.jsonl").exists()
+
+        assert (await runtime.restart())["state"] == "running"
+        assert runtime.process is not old and runtime.local_serving is not serving
+        assert serving.inspect("unconfirmed-owner")["state"] == "released"
+        assert kw.coding_model_protection_count(backend) == 0
     finally:
         await runtime.close()
         kw.release_coding_model("unconfirmed-owner")  # Dispose only this test-owned receipt.
