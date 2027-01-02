@@ -3,7 +3,10 @@
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
 use std::{
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -51,6 +54,8 @@ const TOOL_SUMMARY_MAX_TOKENS: u32 = 512;
 
 const TOOL_SUMMARY_CONCURRENCY: usize = 4;
 const TOOL_SUMMARY_TIMEOUT: Duration = Duration::from_secs(30);
+/// A server that runs out of time this often in a row is too slow to ask about the other results.
+const TOOL_SUMMARY_TIMEOUTS: usize = TOOL_SUMMARY_CONCURRENCY;
 /// A preparation that ends sooner is not shown, to avoid flicker.
 const PREPARATION_NOTICE_DELAY: Duration = Duration::from_millis(300);
 const TOOL_SUMMARY_MAX_CHARS: usize = 2_000;
@@ -3202,15 +3207,23 @@ async fn summarize_jobs<'a, T: AsRef<str> + Send>(
     cancellation: &CompressionCancellation,
 ) -> Result<(Vec<(Option<String>, Usage)>, Duration)> {
     let summary = summary.into();
+    let timeouts = &AtomicUsize::new(0);
     let mut pending = Vec::with_capacity(jobs.len());
     for (text, eligible) in jobs {
         let cancellation = cancellation.clone();
         pending.push(async move {
             let started = Instant::now();
             let result = if eligible {
-                summarize_tool_response(summary, text.as_ref(), timeout, &cancellation)
-                    .await
-                    .map(|(text, usage)| (Some(text), usage))
+                let text = text.as_ref();
+                let summary =
+                    summary.filter(|_| timeouts.load(Ordering::Relaxed) < TOOL_SUMMARY_TIMEOUTS);
+                let result = summarize_tool_response(summary, text, timeout, &cancellation).await;
+                if started.elapsed() >= timeout {
+                    timeouts.fetch_add(1, Ordering::Relaxed);
+                } else if summary.is_some() && !short_response(text) {
+                    timeouts.store(0, Ordering::Relaxed);
+                }
+                result.map(|(text, usage)| (Some(text), usage))
             } else {
                 Ok((None, Usage::default()))
             };
@@ -4210,6 +4223,26 @@ mod tests {
         assert_eq!(facts.tool_outcomes.len(), 2);
         assert_eq!(facts.tool_outcomes[0].tool, "ue.blueprint");
         assert_eq!(facts.tool_outcomes[1].tool, "ue.level");
+    }
+
+    #[tokio::test]
+    async fn a_server_too_slow_for_summaries_is_not_asked_about_every_result() {
+        let (runtime, provider) = summary_capture(Duration::from_secs(60), "late");
+        let jobs = (0..40).map(|_| ("x".repeat(2_000), true)).collect();
+        let (results, _) = summarize_jobs(
+            &runtime,
+            jobs,
+            Duration::from_millis(20),
+            &test_cancellation(),
+        )
+        .await
+        .expect("timeouts fall back");
+        assert_eq!(results.len(), 40);
+        assert!(results.iter().all(|(result, _)| result.is_some()));
+        assert!(
+            provider.requests.lock().expect("capture lock").len()
+                < TOOL_SUMMARY_TIMEOUTS + TOOL_SUMMARY_CONCURRENCY
+        );
     }
 
     #[tokio::test]
