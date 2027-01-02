@@ -129,6 +129,7 @@ class CodingRuntime:
         # An opaque random epoch scopes browser observation, not execution authority.
         self.observation_epoch = uuid.uuid4().hex
         agent = coding_install.locate()
+        self._fixed_executable = bool(executable)
         self.executable = executable or (agent.executable if agent else "mimir")
         self.bundle = agent.plugins if agent else None
         # Lets the terminal plugin ask Studio about a command, and nothing else.
@@ -187,6 +188,14 @@ class CodingRuntime:
     async def _check_components(self, *, wait: bool) -> coding_components.Setup:
         # Share cold compilation across simultaneous tabs and first commands.
         # A browser disconnect must not interrupt another tab's setup.
+        if self._component_task is None:
+            # The desktop app can install or update the agent while Studio runs.
+            if (
+                self.process is None
+                and not self._fixed_executable
+                and (agent := await asyncio.to_thread(coding_install.locate))
+            ):
+                self.executable, self.bundle = agent
         if self._component_task is None:
             self._component_task = asyncio.create_task(
                 coding_components.prepare(self.executable, self._environment(), self.bundle)
@@ -1140,7 +1149,7 @@ class CodingRuntime:
         async with self._maintenance_lock:
             if self._closing:
                 raise CodingRuntimeError("unavailable", "Studio is shutting down.")
-            if self._cleanup_failed:
+            if self._cleanup_failed and not await self._release_after_exit():
                 raise CodingRuntimeError(
                     "cleanup_failed",
                     "Coding didn't finish cleaning up after it last stopped. Check the Studio host before restarting it.",
@@ -1162,7 +1171,9 @@ class CodingRuntime:
                     else:
                         await self._finish_process(False)
                     # After a crash, only an unconfirmed cleanup blocks the replacement.
-                    if self._cleanup_failed or (self._cleanup and self._cleanup["forced"]):
+                    if self._cleanup_failed and not await self._release_after_exit():
+                        raise CodingRuntimeError("cleanup_failed", self._cleanup["message"])
+                    if self._cleanup and self._cleanup["forced"]:
                         self._cleanup_failed = True
                         raise CodingRuntimeError("cleanup_failed", self._cleanup["message"])
                 elif self.process is not None:
@@ -1265,6 +1276,24 @@ class CodingRuntime:
                 self._cleanup = None
             else:
                 cleanup.update(confirmed = True, message = "Coding stopped cleanly.")
+
+    async def _release_after_exit(self) -> bool:
+        """Let an asked-for restart free the models a crashed process still held.
+
+        Its key is gone and its subagents ran inside it, so nothing can use those models through it."""
+        if (
+            not self._failure
+            or self.process is None
+            or self.process.returncode is None
+            or (self._cleanup and self._cleanup["forced"])
+        ):
+            return False
+        if self._shutdown_task:
+            await asyncio.shield(self._shutdown_task)
+        if not await self._finish_local_cleanup(clean = True):
+            return False
+        self._cleanup_failed = False
+        return True
 
     async def _finish_local_cleanup(self, *, clean: bool) -> bool:
         try:
