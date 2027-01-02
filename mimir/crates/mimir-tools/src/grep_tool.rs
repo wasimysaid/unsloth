@@ -228,6 +228,11 @@ impl SearchHeader<'_> {
                 error.lines().last().unwrap_or(error).trim()
             );
         }
+        if found.bars_as_or {
+            output.push_str(
+                "Nothing matched \\| as a plain |, so it was searched as \"or\", which is written | here.\n",
+            );
+        }
         output
     }
 }
@@ -256,6 +261,12 @@ fn no_matches(header: &SearchHeader<'_>) -> ToolResult {
             output,
             "\nNo matches found. Try a broader regex, a different case, or search_paths_by_glob to locate candidate files."
         );
+        if !found.bars_as_or && psearch::has_escape(header.pattern, '|') {
+            output.push_str(" \\| is a plain | here; write | for \"or\".");
+        }
+        if header.pattern.contains('\n') || psearch::has_escape(header.pattern, 'n') {
+            output.push_str(" A pattern matches within one line, never across a line break.");
+        }
         header.pattern
     };
     ToolResult::success(output).with_presentation(ToolPresentationOverride {
@@ -451,4 +462,58 @@ fn grep_output_profile(
         shown: Some(matches.len() as u64),
         anchors,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn search(pattern: &str) -> String {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("a.rs"),
+            "// TODO one\n// FIXME two\nlet a = b | c;\nopen(x)\nclose(x)\n",
+        )
+        .unwrap();
+        let ctx = crate::test_support::tool_context(temp.path());
+        let input = serde_json::json!({"pattern": pattern});
+        let result = GrepTool.execute(input, &ctx).await;
+        assert!(!result.is_error, "{}", result.content);
+        result.content
+    }
+
+    #[tokio::test]
+    async fn an_escaped_bar_means_or_only_when_nothing_matches_it_as_text() {
+        for (pattern, rows) in [
+            (r"TODO\|FIXME", ["1:", "2:"]),
+            (r"open(\|close(", ["4:", "5:"]),
+        ] {
+            let found = search(pattern).await;
+            assert!(found.contains("Results 2/2 in 1 of 1"), "{found}");
+            assert!(found.contains("searched as \"or\""), "{found}");
+            assert!(rows.iter().all(|row| found.contains(row)), "{found}");
+        }
+
+        let text = search(r"b \| c").await;
+        assert!(text.contains("Results 1/1 in 1 of 1"), "{text}");
+        assert!(!text.contains("\"or\""), "{text}");
+
+        // As "or" these would match lines that have nothing to do with the text asked for.
+        for pattern in [r"one \| two", r"x\|\|y", r"\|TODO\|"] {
+            let none = search(pattern).await;
+            assert!(none.contains("No matches found"), "{none}");
+            assert!(none.contains("write | for \"or\""), "{none}");
+        }
+        let none = search(r"absent\\|missing").await;
+        assert!(!none.contains("\"or\""), "{none}");
+    }
+
+    #[tokio::test]
+    async fn a_pattern_across_lines_is_told_why_it_finds_nothing() {
+        for pattern in ["one\n// FIXME", r"one\n// FIXME"] {
+            let none = search(pattern).await;
+            assert!(none.contains("never across a line break"), "{none}");
+        }
+        assert!(!search("absent").await.contains("line break"));
+    }
 }
