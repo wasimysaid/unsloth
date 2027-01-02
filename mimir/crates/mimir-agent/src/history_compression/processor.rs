@@ -62,6 +62,8 @@ const SHORT_ANSWER_CHARS: usize = 100;
 
 // Keeps one verbose task record from crowding out more recent actionable tasks.
 const TASK_RECORD_CHARS: usize = 4_000;
+/// The running task's request is what the work is checked against, so it gets more room.
+const CURRENT_TASK_CHARS: usize = 16_000;
 const COMMAND_SECTION_CHARS: usize = 40_000;
 const VIEWED_SECTION_CHARS: usize = 60_000;
 const CHANGE_SECTION_CHARS: usize = 12_000;
@@ -2585,10 +2587,13 @@ impl CheckpointFacts {
             CheckpointKind::Active => output.push_str("\nDeterministic facts checkpointed during the active task. Continue the same task from these facts and the retained recent tool rounds.\n"),
         }
         let tasks = selected_tasks(&self.tasks, trigger);
+        let current_chars = self
+            .request_room()
+            .clamp(TASK_RECORD_CHARS, CURRENT_TASK_CHARS);
         let (older, newest) = match tasks.split_last() {
             Some((newest, older)) => (
                 older,
-                serde_json::to_string(&bounded_task_record(newest, true)).ok(),
+                serde_json::to_string(&bounded_task_record(newest, Some(current_chars))).ok(),
             ),
             None => (tasks.as_slice(), None),
         };
@@ -2832,10 +2837,10 @@ fn push_task_section(
     };
     let mut older_requests = older
         .iter()
-        .map(|task| line_chars(&line(&without_answers(bounded_task_record(task, false)))))
+        .map(|task| line_chars(&line(&without_answers(bounded_task_record(task, None)))))
         .sum::<usize>();
     for task in older.iter().rev() {
-        let mut task = bounded_task_record(task, false);
+        let mut task = bounded_task_record(task, None);
         let mut record = line(&task);
         let bare = without_answers(task.clone());
         let bare_record = line(&bare);
@@ -2882,7 +2887,8 @@ fn push_task_section(
 }
 
 /// The current task's newest follow-up is the latest user instruction: never shortened, outside the budget.
-fn bounded_task_record(task: &TaskFact, current: bool) -> TaskFact {
+fn bounded_task_record(task: &TaskFact, current_chars: Option<usize>) -> TaskFact {
+    let current = current_chars.is_some();
     let mut task = task.clone();
     let protected_chars = task
         .follow_ups
@@ -2890,10 +2896,17 @@ fn bounded_task_record(task: &TaskFact, current: bool) -> TaskFact {
         .filter(|_| current)
         .and_then(|follow_up| serde_json::to_string(&follow_up.prompt).ok())
         .map_or(0, |prompt| prompt.chars().count());
-    while task_record_chars(&task) > TASK_RECORD_CHARS.saturating_add(protected_chars) {
+    let limit = current_chars
+        .unwrap_or(TASK_RECORD_CHARS)
+        .saturating_add(protected_chars);
+    loop {
+        let excess = task_record_chars(&task).saturating_sub(limit);
+        if excess == 0 {
+            break;
+        }
         if task.follow_ups.len() > 1 {
             task.follow_ups.remove(0);
-        } else if !shorten_longest_task_field(&mut task, current) {
+        } else if !shorten_longest_task_field(&mut task, current.then_some(excess)) {
             break;
         }
     }
@@ -2904,7 +2917,8 @@ fn task_record_chars(task: &TaskFact) -> usize {
     serde_json::to_string(task).map_or(usize::MAX, |record| record.chars().count())
 }
 
-fn shorten_longest_task_field(task: &mut TaskFact, keep_newest_follow_up: bool) -> bool {
+/// Halves the longest field. The current task's loses only the `excess`, from its middle, and its newest follow-up nothing.
+fn shorten_longest_task_field(task: &mut TaskFact, excess: Option<usize>) -> bool {
     let newest_follow_up = task.follow_ups.len().checked_sub(1);
     let mut longest = (0usize, task.request.chars().count());
     if task
@@ -2922,7 +2936,7 @@ fn shorten_longest_task_field(task: &mut TaskFact, keep_newest_follow_up: bool) 
     }
     for (index, follow_up) in task.follow_ups.iter().enumerate() {
         let prompt_slot = index.saturating_mul(2).saturating_add(2);
-        let protected = keep_newest_follow_up && Some(index) == newest_follow_up;
+        let protected = excess.is_some() && Some(index) == newest_follow_up;
         if !protected && follow_up.prompt.chars().count() > longest.1 {
             longest = (prompt_slot, follow_up.prompt.chars().count());
         }
@@ -2964,7 +2978,13 @@ fn shorten_longest_task_field(task: &mut TaskFact, keep_newest_follow_up: bool) 
     if chars <= TRUNCATION_MARKER.chars().count().saturating_add(1) {
         text.clear();
     } else {
-        *text = if is_follow_up_prompt {
+        *text = if let Some(excess) = excess {
+            mimir_types::text::truncate_middle_with_marker(
+                text,
+                chars.saturating_sub(excess).max(chars / 2),
+                TRUNCATION_MARKER,
+            )
+        } else if is_follow_up_prompt {
             bounded_follow_up_prompt(text, chars / 2)
         } else {
             bounded(text, chars / 2)
@@ -6216,10 +6236,10 @@ mod tests {
                     outcome: Some("done".to_string()),
                 },
                 TaskFact {
-                    request: "active request ".repeat(400),
+                    request: "active request ".repeat(1_600),
                     follow_ups: vec![
                         FollowUpFact {
-                            prompt: "older follow-up ".repeat(400),
+                            prompt: "older follow-up ".repeat(1_600),
                             response: Some("acknowledged".to_string()),
                         },
                         FollowUpFact {
@@ -6269,6 +6289,47 @@ mod tests {
             recovered.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Stopped);
         assert!(!terminal.contains("## CURRENT TASK"));
         assert_eq!(CheckpointFacts::recover(&terminal).tasks, recovered.tasks);
+    }
+
+    /// The end of a request often holds the rules, and it cannot be read again.
+    #[test]
+    fn a_long_current_request_loses_only_what_has_no_room_and_from_its_middle() {
+        for (window, chars, kept) in [
+            (8_192, 5_000, 5_000),
+            (32_768, 15_000, 15_000),
+            (262_144, 15_000, 15_000),
+            (262_144, 40_000, 15_500),
+            (8_192, 40_000, 5_500),
+        ] {
+            let request = format!(
+                "Fix x.rs. {} Do not touch \"y.rs\".",
+                "log ".repeat(chars / 4)
+            );
+            let mut facts = CheckpointFacts {
+                tasks: vec![TaskFact {
+                    request: request.clone(),
+                    follow_ups: Vec::new(),
+                    outcome: None,
+                }],
+                budget_divisor: checkpoint_budget_divisor(window),
+                ..CheckpointFacts::default()
+            };
+            let mut before = None;
+            // Each checkpoint starts from the text of the one before it.
+            for _ in 0..3 {
+                facts.tasks = CheckpointFacts::recover(
+                    &facts.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Active),
+                )
+                .tasks;
+                let text = &facts.tasks[0].request;
+                assert!(text.starts_with("Fix x.rs."), "{window}");
+                assert!(text.ends_with("Do not touch \"y.rs\"."), "{window}");
+                assert!(text.chars().count() >= kept, "{window}");
+                assert!(text.chars().count() <= CURRENT_TASK_CHARS);
+                assert_eq!(*text == request, kept == chars, "{window}");
+                assert_eq!(before.replace(text.clone()).unwrap_or(text.clone()), *text);
+            }
+        }
     }
 
     #[test]
