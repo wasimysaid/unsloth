@@ -1361,22 +1361,36 @@ fn read_terminal_head_and_tail(
         let output = normalize_terminal_output(&String::from_utf8_lossy(&bytes));
         return Ok((output.into(), consumed));
     }
-    // Cut at line ends so neither part starts or ends mid-line.
-    let head_end = bytes[..FINISHED_OUTPUT_HEAD_BYTES]
+    // Cut at line ends, but inside a line so long that this would drop most of a part.
+    let inside_line = |at: usize| {
+        let mut starts = (at - 3..=at).rev();
+        starts
+            .find(|at| bytes[*at] & 0b1100_0000 != 0b1000_0000)
+            .unwrap_or(at)
+    };
+    let half_head = FINISHED_OUTPUT_HEAD_BYTES / 2;
+    let head_end = bytes[half_head..FINISHED_OUTPUT_HEAD_BYTES]
         .iter()
         .rposition(|byte| *byte == b'\n')
-        .map_or(FINISHED_OUTPUT_HEAD_BYTES, |index| index + 1);
+        .map_or_else(
+            || inside_line(FINISHED_OUTPUT_HEAD_BYTES),
+            |index| half_head + index + 1,
+        );
     let tail_window = bytes.len() - FINISHED_OUTPUT_TAIL_BYTES;
-    let tail_start = bytes[tail_window..]
+    let tail_start = bytes[tail_window..][..FINISHED_OUTPUT_TAIL_BYTES / 2]
         .iter()
         .position(|byte| *byte == b'\n')
-        .map_or(tail_window, |index| tail_window + index + 1);
+        .map_or_else(|| inside_line(tail_window), |index| tail_window + index + 1);
     let omitted = &bytes[head_end..tail_start];
-    let omitted_lines = omitted.split(|byte| *byte == b'\n').count() - 1;
+    let omitted = if bytes[head_end - 1] == b'\n' && omitted.ends_with(b"\n") {
+        format!("{} lines", omitted.split(|byte| *byte == b'\n').count() - 1)
+    } else {
+        format!("{} bytes", omitted.len())
+    };
     let head = normalize_terminal_output(&String::from_utf8_lossy(&bytes[..head_end]));
     let tail = normalize_terminal_output(&String::from_utf8_lossy(&bytes[tail_start..]));
     let text = format!(
-        "{head}{}[... {omitted_lines} lines omitted ...]\n{tail}",
+        "{head}{}[... {omitted} omitted ...]\n{tail}",
         if head.ends_with('\n') || head.is_empty() {
             ""
         } else {
@@ -2872,6 +2886,36 @@ mod tests {
             "{}",
             ended.content
         );
+    }
+
+    #[test]
+    fn output_in_one_long_line_keeps_its_start_and_end() {
+        let temp = tempfile::tempdir().unwrap();
+        let log = temp.path().join("log");
+        let line = "\u{e9}".repeat(25_000);
+        for (output, start, end) in [
+            (format!("a{line}the end\n"), "a\u{e9}", "the end\n"),
+            (
+                format!("200 OK\n{line}\nDone\n"),
+                "200 OK\n\u{e9}",
+                "\u{e9}\nDone\n",
+            ),
+        ] {
+            std::fs::write(&log, &output).unwrap();
+            let length = output.len() as u64;
+            let (read, consumed) = read_terminal_head_and_tail(&log, 0, length).unwrap();
+            assert_eq!(consumed, length);
+            assert_eq!(read.full.as_deref(), Some(output.as_str()));
+            let shown = FINISHED_OUTPUT_HEAD_BYTES + FINISHED_OUTPUT_TAIL_BYTES;
+            assert!(
+                (shown - 8..shown + 64).contains(&read.text.len()),
+                "{}",
+                read.text.len()
+            );
+            assert!(read.text.starts_with(start) && read.text.ends_with(end));
+            assert!(read.text.contains(" bytes omitted ...]\n"));
+            assert!(!read.text.contains('\u{fffd}'));
+        }
     }
 
     #[cfg(unix)]
