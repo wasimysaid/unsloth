@@ -80,6 +80,17 @@ def no_sandbox(monkeypatch):
         ("git -c core.pager=cat status", None, False, None),
         ("git diff --output=patch.diff", None, False, None),
         ("git fetch --upload-pack=helper origin", None, False, None),
+        ("git fetch --upload-pac=helper origin", None, False, None),
+        ("git pull --upload-pa helper origin", None, False, None),
+        ("git fetch --unshallow", "writes", False, "git fetch"),
+        ("git log --until=2026-01-01 --text", "read_only", False, "git log"),
+        ("make test --eval=x!=helper", None, False, None),
+        ("make test -kE x!=helper", None, False, None),
+        ("make test 'CC=$(shell helper)'", None, False, None),
+        ("make test V=1 -j4", "runs_tests", False, "make test"),
+        ("cargo test --config a=b", None, False, None),
+        ("go test -exec x ./...", None, False, None),
+        ("npm test --script-shel=x", None, False, None),
         ("git rebase -x 'make test' main", None, False, None),
         ("git switch -f main", None, False, None),
         ("tree -o listing.txt", None, False, None),
@@ -769,6 +780,13 @@ def repository(tmp_path):
         "ln -s .git g",
         "sort -o .git/config hook.sh",
         "git log > .git/hooks/pre-commit",
+        "git config core.hooksPath hooks",
+        "git -C sub config --local core.fsmonitor ./hook.sh",
+        "git config set core.editor ./hook.sh",
+        "git config alias.st '!./hook.sh'",
+        'git config "$name" x',
+        "git init --templ=sub",
+        "cd sub; " * 8 + "cd .git && cp ../hook.sh hooks/pre-commit",
     ],
 )
 def test_a_command_that_writes_in_the_git_folder_asks(repository, command, sandboxed):
@@ -805,6 +823,41 @@ def test_a_link_into_the_git_folder_asks(repository, tmp_path, sandboxed):
 )
 def test_git_itself_and_everything_else_asks_no_more_than_before(repository, command, sandboxed):
     assert not repository(command, sandboxed)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git config user.email me@example.invalid && git commit -m x",
+        "git config --local pull.rebase true",
+        "git config --get core.hooksPath",
+        "git config get core.hooksPath",
+        "git config core.hooksPath",
+        "git config --list --show-origin",
+        "git init -q -b main",
+    ],
+)
+def test_everyday_git_settings_run_in_the_sandbox(repository, command):
+    assert not repository(command, True)
+
+
+def test_many_folders_stay_cheap_to_follow(tmp_path):
+    from core.coding_command_policy import _parse, _with_folders
+
+    parts = _parse(" && ".join(f"cd packages/p{i} && npm test && cd ../.." for i in range(7)))
+    *_, (_, folders) = _with_folders(parts, str(tmp_path))
+    assert len(folders) < 40
+    assert folders[0] == str(tmp_path)
+
+
+def test_find_deletes_in_any_of_its_commands():
+    from core.coding_command_policy import classify
+    for command in (
+        "find . -exec grep -q x {} ';' -exec rm {} ';'",
+        "find . -exec sh -c 'rm x' ';'",
+        "find . -exec env find . -exec rm {} ';'",
+    ):
+        assert classify(command, "/p")["effect"] == "deletes"
 
 
 def test_a_star_does_not_name_the_git_folder(tmp_path):

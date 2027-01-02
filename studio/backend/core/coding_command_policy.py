@@ -120,6 +120,13 @@ _UNSURE = {
     "--pre",
     "--upload-pack",
 }
+# The same for one program each. Git and npm also take an option that is cut short.
+_STARTS_ANOTHER = re.compile(
+    r"git --((up|ou|tem).*|te)|cargo --config.*|\S+ --scr.*"
+    r"|\S+ --?(exec|toolexec|vettool)(=.*)?|make (--ev|-[a-zA-Z]*E).*",
+    re.DOTALL,
+)
+_PROJECT_ARGUMENT = re.compile(r"[\w@%+=:,./-]+")
 _FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
 # Options whose argument find matches names against, rather than a file it reads.
 _FIND_PATTERNS = {
@@ -346,9 +353,9 @@ def _deletes(words: list[str | None]) -> bool:
     if program in _DELETERS:
         return True
     if program == "find":
-        return "-delete" in words or any(
-            _deletes(words[i + 1 :]) for i, word in enumerate(words[:-1]) if word in _FIND_RUNS
-        )
+        runs = [i for i, word in enumerate(words) if word in _FIND_RUNS]
+        commands = [words[i + 1 : end] for i, end in zip(runs, [*runs[1:], None])]
+        return "-delete" in words or any(map(_deletes, filter(None, commands)))
     if program in _RUNNERS:
         # The first word naming a known program is the one this runner runs.
         inner = next((i for i, word in enumerate(words[1:], 1) if _name(word) in _PROGRAMS), None)
@@ -364,6 +371,10 @@ def _deletes(words: list[str | None]) -> bool:
     return key is not None and _EFFECTS[key] == "deletes"
 
 
+def _starts_another(words: list[str]) -> bool:
+    return any(_STARTS_ANOTHER.fullmatch(f"{words[0]} {word}") for word in words[1:])
+
+
 def _effect(part: _Part) -> Effect | None:
     words = part.words
     while words and words[0] in _KEYWORDS:
@@ -376,7 +387,10 @@ def _effect(part: _Part) -> Effect | None:
     if not words:
         return "writes" if part.writes else "read_only"
     key = _key(words)
-    if key is None:
+    if key is None or _starts_another(words):
+        return None
+    # make runs what a variable holds, such as `x=$(shell ...)`.
+    if words[0] == "make" and not all(map(_PROJECT_ARGUMENT.fullmatch, words)):
         return None
     return max(_EFFECTS[key], "writes" if part.writes else "read_only", key = _RANK.index)
 
@@ -461,6 +475,9 @@ def _within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
+_MAX_FOLDERS = 16
+
+
 def _with_folders(parts: list[_Part], cwd: str) -> Iterator[tuple[_Part, list[str]]]:
     """Each command with every folder it may start in, since a `cd` can fail or sit in a subshell."""
     folders = [cwd]
@@ -468,7 +485,12 @@ def _with_folders(parts: list[_Part], cwd: str) -> Iterator[tuple[_Part, list[st
         yield part, folders
         if part.words[:1] == ["cd"]:
             targets = [word for word in part.words[1:] if word and word[:1] != "-"]
-            folders = folders + [os.path.join(old, new) for old in folders for new in targets]
+            if len(folders) > _MAX_FOLDERS:
+                # Too many to follow them all: the last is where the command ends up when every `cd` works.
+                last = [os.path.normpath(os.path.join(folders[-1], new)) for new in targets[-1:]]
+                folders = folders[:_MAX_FOLDERS] + (last or folders[-1:])
+            else:
+                folders = folders + [os.path.join(old, new) for old in folders for new in targets]
 
 
 # These reach files the command doesn't name: links found in a folder can lead anywhere, and so can a list of files.
@@ -508,7 +530,7 @@ def _outside(parts: list[_Part], cwd: str) -> bool | None:
     for part, folders in _with_folders(parts, cwd):
         if part.words[:1] == ["cd"] and (len(part.words) == 1 or "-" in part.words):
             return True
-        if len(folders) > 16:
+        if len(folders) > _MAX_FOLDERS:
             return None
         for word in part.words[1:] + part.paths:
             if word is None:
@@ -588,7 +610,6 @@ _PROJECT_RUNS = {
 _SHOWS_VERSION = {prefix[0] for prefix in _PROJECT_RUNS} | set(
     "bash clang cmake deno docker dotnet g++ gcc gh java javac jest php pip pip3 pytest ruby rustc uv zsh".split()
 )
-_PROJECT_ARGUMENT = re.compile(r"[\w@%+=:,./-]+")
 _RUN_PREFIXES = {("uv", "run"), ("poetry", "run"), ("pipenv", "run")}
 _PROJECT_PROGRAM = re.compile(r"(?:\./)?(?:\.?venv/(?:bin|scripts)|node_modules/\.bin)/([\w.-]+)")
 # Packages come from the internet and can run their own code while they install.
@@ -597,10 +618,6 @@ _INSTALLS = {
     for key, effect in _EFFECTS.items()
     if effect == "writes" and key[0] in ("bun", "npm", "pip", "pnpm", "uv", "yarn")
 }
-# Options that make a build or test run start another program.
-_STARTS_ANOTHER = re.compile(
-    r"cargo --config.*|\S+ --?(exec|toolexec|vettool|script-shell)(=.*)?", re.DOTALL
-)
 _PYTHON = re.compile(r"python(\d(\.\d+)?)?|py")
 _SED_PRINT = re.compile(r"(\d+|\$)(,(\d+|\$))?p")
 
@@ -620,7 +637,7 @@ def _runs_project(part: _Part) -> bool:
 def _is_known(part: _Part) -> bool:
     if part.assigns or None in part.words or _key(part.words) in _INSTALLS:
         return False
-    if any(_STARTS_ANOTHER.fullmatch(f"{part.words[0]} {word}") for word in part.words[1:]):
+    if _starts_another(part.words):
         return False
     if _effect(part) in ("read_only", "runs_tests", "writes"):
         return True
@@ -672,6 +689,32 @@ def _in_git_folder(path: str, folder: str, root: str) -> bool:
     )
 
 
+# Settings that only describe the user or the project. Others can name a program that Git starts.
+_GIT_SETTING = re.compile(
+    r"(user|author|committer|pull|push|color|advice|branch)\..+|init\.defaultbranch|commit\.gpgsign"
+    r"|core\.(autocrlf|eol|filemode|ignorecase|longpaths|quotepath|safecrlf)",
+    re.IGNORECASE,
+)
+
+
+def _changes_git_settings(words: list[str | None]) -> bool:
+    """Whether Git is told to keep a setting or a hook that can start a program later."""
+    if words[:1] != ["git"]:
+        return False
+    rest = words[1:]
+    while rest and (rest[0] or "").startswith("-"):
+        rest = rest[2 if rest[0] in ("-C", "-c") else 1 :]
+    if rest[:1] == ["init"]:
+        return any((word or "").startswith("--te") for word in rest)
+    if rest[:1] != ["config"] or rest[1:2] in (["get"], ["list"]):
+        return False
+    if any((word or "").startswith(("--ge", "--li")) or word == "-l" for word in rest):
+        return False
+    named = [word for word in rest[1:] if (word or "")[:1] != "-" and word != "set"]
+    # A name alone prints its value.
+    return len(named) != 1 and not _GIT_SETTING.fullmatch((named or [None])[0] or "")
+
+
 def writes_git_folder(command: str, cwd: str, powershell: bool) -> bool:
     """Whether the command itself writes in a `.git` folder, which a review of the changes doesn't show."""
     try:
@@ -680,6 +723,8 @@ def writes_git_folder(command: str, cwd: str, powershell: bool) -> bool:
             return bool(_WRITES_GIT_FOLDER.search(command))
         for part, folders in _with_folders(parts, cwd):
             words = part.words
+            if _changes_git_settings(words):
+                return True
             # Git keeps its own files in order.
             writes = words[:1] != ["git"] and (
                 _EFFECTS.get(_key(words)) == "writes" or words[:1] in (["sort"], ["uniq"])
