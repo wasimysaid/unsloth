@@ -13,6 +13,11 @@ pub(crate) enum SseRead<T> {
     Failed,
 }
 
+/// The space after the colon is optional in SSE, and some servers leave it out.
+pub(crate) fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    Some(line.strip_prefix(name)?.strip_prefix(':')?.trim())
+}
+
 pub(crate) struct SseByteStream<S> {
     stream: S,
     buffer: Vec<u8>,
@@ -42,8 +47,8 @@ impl<S> SseByteStream<S> {
         loop {
             match self.next_segment("\n", tx).await {
                 SseRead::Item(line) => {
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        return SseRead::Item(data.trim().to_string());
+                    if let Some(data) = field(&line, "data") {
+                        return SseRead::Item(data.to_string());
                     }
                 }
                 SseRead::End => return SseRead::End,

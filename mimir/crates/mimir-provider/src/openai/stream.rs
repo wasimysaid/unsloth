@@ -111,7 +111,7 @@ async fn parse_byte_stream_with_idle_timeout<S, B, E>(
     let mut lines = SseByteStream::new(stream, idle_timeout, "OpenAI Chat Completions");
     let mut state = OpenAiStreamState::default();
 
-    drive_sse!(lines.next_data_line(&tx), data, return, {
+    drive_sse!(lines.next_data_line(&tx), data, break, {
         if data == "[DONE]" {
             finish_stream(&tx, &state).await;
             return;
@@ -123,6 +123,11 @@ async fn parse_byte_stream_with_idle_timeout<S, B, E>(
             state.stop_reason = Some(reason);
         }
     });
+
+    // Some servers close a finished reply without `[DONE]`.
+    if state.stop_reason.is_some() {
+        finish_stream(&tx, &state).await;
+    }
 }
 
 async fn finish_stream(tx: &mpsc::Sender<StreamEvent>, state: &OpenAiStreamState) {
@@ -235,8 +240,8 @@ async fn handle_chunk(
     if let Some(tc_array) = delta["tool_calls"].as_array() {
         if !tc_array.is_empty() {
             end_thinking(tx, state).await;
+            state.has_tool_calls = true;
         }
-        state.has_tool_calls = true;
         for tool_call in tc_array {
             merge_tool_call_delta(tx, state, tool_call).await;
         }
@@ -452,10 +457,14 @@ fn reasoning_tokens_from_details(
 }
 
 fn final_stream_stop_reason(state: &OpenAiStreamState) -> StopReason {
-    if state.has_tool_calls && matches!(state.stop_reason, None | Some(StopReason::EndTurn)) {
-        return StopReason::ToolUse;
+    match state.stop_reason.clone() {
+        None | Some(StopReason::EndTurn | StopReason::ToolUse) if state.has_tool_calls => {
+            StopReason::ToolUse
+        }
+        // Without a call to run, the same request would be sent again and again.
+        None | Some(StopReason::ToolUse) => StopReason::EndTurn,
+        Some(reason) => reason,
     }
-    state.stop_reason.clone().unwrap_or(StopReason::EndTurn)
 }
 
 fn openai_stop_reason(reason: &str, has_tool_calls: bool) -> Option<StopReason> {
@@ -669,6 +678,53 @@ mod tests {
 
         assert!(saw_text);
         assert!(saw_timeout);
+    }
+
+    async fn response_to(wire: &str) -> Option<crate::CompletionResponse> {
+        let stream = futures::stream::iter([Ok::<_, String>(wire.as_bytes().to_vec())]);
+        let (tx, mut rx) = mpsc::channel(64);
+        parse_byte_stream_with_idle_timeout(stream, tx, Duration::from_secs(1)).await;
+        let mut accumulator = StreamAccumulator::new();
+        while let Some(event) = rx.recv().await {
+            if matches!(event, StreamEvent::MessageStop) {
+                return accumulator.into_response().ok();
+            }
+            accumulator.process_event(event);
+        }
+        None
+    }
+
+    #[tokio::test]
+    async fn a_reply_without_tool_calls_never_asks_for_a_tool_round() {
+        for (tool_calls, reason) in [("[]", "stop"), ("[]", "tool_calls"), ("null", "tool_calls")] {
+            let wire = format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"hi\",\"tool_calls\":{tool_calls}}},\"finish_reason\":\"{reason}\"}}]}}\n\ndata: [DONE]\n\n"
+            );
+            let response = response_to(&wire).await.expect("a complete reply");
+            assert_eq!(response.stop_reason, StopReason::EndTurn, "{wire}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_space_after_data_is_optional() {
+        let wire = "data:{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata:[DONE]\n\n";
+        let response = response_to(wire).await.expect("a complete reply");
+        assert_eq!(response.message.model_text(), "hi");
+    }
+
+    #[tokio::test]
+    async fn a_finished_reply_needs_no_done_line() {
+        let chunk = |reason: &str| {
+            format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"hi\"}},\"finish_reason\":{reason}}}]}}\n\n"
+            )
+        };
+        let response = response_to(&chunk("\"length\"")).await;
+        assert_eq!(
+            response.expect("a complete reply").stop_reason,
+            StopReason::MaxTokens
+        );
+        assert!(response_to(&chunk("null")).await.is_none(), "cut off");
     }
 
     #[tokio::test]
