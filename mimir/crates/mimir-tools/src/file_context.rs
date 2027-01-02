@@ -131,6 +131,7 @@ impl FileContextStore {
             .collect()
     }
 
+    /// Leaves out files that are gone: they can't be read again. One that comes back counts again.
     #[must_use]
     pub fn stale_paths(&self) -> Vec<PathBuf> {
         let _ = self.refresh_stale_files();
@@ -138,7 +139,7 @@ impl FileContextStore {
             .inner
             .contexts
             .iter()
-            .filter(|entry| entry.value().requires_reread)
+            .filter(|entry| entry.value().requires_reread && !is_gone(&entry.value().path))
             .map(|entry| entry.value().path.clone())
             .collect::<Vec<_>>();
         paths.sort();
@@ -230,6 +231,14 @@ impl Drop for MimirFileWriteGuard {
     }
 }
 
+fn is_gone(path: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::metadata(path) {
+        Ok(metadata) => metadata.is_dir(),
+        Err(error) => matches!(error.kind(), NotFound | NotADirectory),
+    }
+}
+
 fn canonical_runtime_path(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
@@ -263,4 +272,38 @@ fn unreadable_fingerprint(path: &Path) -> String {
 
 fn timestamp() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deleted_file_is_stale_only_once_it_is_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("folder");
+        let path = folder.join("tmp_test.py");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&path, "one").unwrap();
+        let store = FileContextStore::default();
+        store.record_content(&path, "one", FileContextSource::ReadTool);
+        assert!(store.stale_paths().is_empty());
+
+        std::fs::write(&path, "two").unwrap();
+        assert_eq!(store.stale_paths().len(), 1);
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(store.stale_paths().is_empty());
+        let resumed = FileContextStore::default();
+        resumed.restore(store.snapshot());
+        assert!(resumed.stale_paths().is_empty());
+        std::fs::write(&folder, "a file in place of the folder").unwrap();
+        assert!(store.stale_paths().is_empty());
+
+        std::fs::remove_file(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&path, "three").unwrap();
+        assert_eq!(store.stale_paths().len(), 1);
+        assert_eq!(resumed.stale_paths().len(), 1);
+    }
 }
