@@ -2506,20 +2506,16 @@ impl CheckpointFacts {
         self.subagents.push(incoming);
     }
 
-    fn merge_command(&mut self, incoming: CommandFact) {
-        if let Some(existing) = self
+    fn merge_command(&mut self, mut incoming: CommandFact) {
+        if let Some(index) = self
             .commands
-            .iter_mut()
-            .find(|existing| existing.command == incoming.command)
+            .iter()
+            .position(|old| old.command == incoming.command)
         {
-            existing.count = existing.count.saturating_add(incoming.count);
-            existing.exit_code = incoming.exit_code;
-            existing.timed_out = incoming.timed_out;
-            existing.outcome = incoming.outcome;
-            existing.failures = incoming.failures;
-        } else {
-            self.commands.push(incoming);
+            let old = self.commands.remove(index);
+            incoming.count = incoming.count.saturating_add(old.count);
         }
+        self.commands.push(incoming);
     }
 
     fn merge_viewed(&mut self, incoming: ViewedCodeFact) {
@@ -5513,6 +5509,31 @@ mod tests {
         assert_eq!(final_facts.commands[0].command, "cargo test -p demo");
         assert_eq!(final_facts.commands[0].count, 2);
         assert_eq!(final_facts.commands[0].outcome, "tests passed again");
+    }
+
+    #[test]
+    fn the_newest_run_of_a_repeated_command_stays() {
+        let mut facts = CheckpointFacts::default();
+        let mut run = |command: &str, outcome: &str| {
+            facts.merge_command(CommandFact {
+                command: command.to_string(),
+                count: 1,
+                exit_code: Some(0),
+                timed_out: false,
+                outcome: outcome.to_string(),
+                failures: Vec::new(),
+            });
+        };
+        run("pytest", "2 failed");
+        for index in 0..COMMANDS {
+            run(&format!("command-{index}"), "done");
+        }
+        run("pytest", "all passed");
+        facts.limit();
+        let newest = facts.commands.last().expect("commands stay");
+        assert_eq!((newest.command.as_str(), newest.count), ("pytest", 2));
+        assert_eq!(newest.outcome, "all passed");
+        assert_eq!(facts.commands.len(), COMMANDS);
     }
 
     #[test]
